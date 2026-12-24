@@ -2,8 +2,12 @@
 
 GymLog is a personal gym workout tracker and progress analytics app for Android
 and the web. Phase 1 provides the Croatian app shell, responsive navigation and
-theme controls. Workout logging, the exercise catalog, history imports and
-analytics are future work. There are no example workouts or prefilled metrics.
+theme controls. Phase 2 adds the exercise catalog, multi-select picker and
+workout data models. Workout logging, history imports and analytics are future
+work. There are no example workouts or prefilled metrics.
+
+See the [project context](docs/PROJECT_CONTEXT.md) for requirements and design
+decisions and the [roadmap](docs/ROADMAP.md) for current status and planned work.
 
 ## Local setup
 

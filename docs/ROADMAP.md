@@ -23,11 +23,14 @@ recommended next development task.
   plus successful separate
   [Android](https://github.com/matijaburic/gymlog/actions/runs/51549716037) and
   [Web](https://github.com/matijaburic/gymlog/actions/runs/51549780074) builds.
-## In review
 
-- **Development coordination and documentation.**
-  [Issue #3](https://github.com/matijaburic/gymlog/issues/3) tracks the
-  version-controlled protocol, project context and roadmap.
+## Development coordination
+
+[PR #4](https://github.com/matijaburic/gymlog/pull/4) introduces the
+version-controlled development protocol, project context and roadmap as tracked
+in [issue #3](https://github.com/matijaburic/gymlog/issues/3). See the
+[open pull requests](https://github.com/matijaburic/gymlog/pulls) for live review
+status.
 
 ## Recommended next task
 
