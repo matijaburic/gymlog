@@ -1,8 +1,21 @@
+import java.io.File
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+val signingMode = providers.environmentVariable("GYMLOG_ANDROID_SIGNING")
+    .orElse("debug")
+    .get()
+require(signingMode == "debug" || signingMode == "persistent") {
+    "GYMLOG_ANDROID_SIGNING must be debug or persistent."
+}
+
+fun signingInput(name: String): String =
+    providers.environmentVariable(name).orNull?.takeIf { it.isNotBlank() }
+        ?: error("Missing required signing input: $name")
 
 android {
     namespace = "com.matijaburic.gymlog"
@@ -28,10 +41,29 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (signingMode == "persistent") {
+            create("persistent") {
+                val location = File(signingInput("GYMLOG_KEYSTORE_PATH"))
+                require(location.isAbsolute && location.isFile &&
+                    !location.canonicalFile.toPath().startsWith(
+                        rootProject.projectDir.parentFile.canonicalFile.toPath(),
+                    )
+                ) {
+                    "GYMLOG_KEYSTORE_PATH must point to a keystore outside the repository."
+                }
+                storeFile = location
+                storePassword = signingInput("GYMLOG_KEYSTORE_PASSWORD")
+                keyAlias = signingInput("GYMLOG_KEY_ALIAS")
+                keyPassword = signingInput("GYMLOG_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // Private testing only. Configure production signing separately.
-            signingConfig = signingConfigs.getByName("debug")
+            // Debug-signed artifacts are for synthetic-data testing.
+            signingConfig = signingConfigs.getByName(signingMode)
         }
     }
 }

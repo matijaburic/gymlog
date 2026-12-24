@@ -1,13 +1,36 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gymlog/app/gym_log.dart';
+import 'package:gymlog/features/workout/workout_controller.dart';
+import 'package:gymlog/features/workout/workout_repository.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'support/memory_workout_store.dart';
+
+Finder input(String label) => find.byWidgetPredicate(
+  (widget) => widget is TextField && widget.decoration?.labelText == label,
+);
+
+Future<void> tapVisible(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
 
 Future<void> openApp(WidgetTester tester, Size size) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(const ProviderScope(child: GymLog()));
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        workoutRepositoryProvider.overrideWithValue(
+          LocalWorkoutRepository(store: MemoryWorkoutStore()),
+        ),
+      ],
+      child: const GymLog(),
+    ),
+  );
   await tester.pumpAndSettle();
 }
 
@@ -18,8 +41,9 @@ void main() {
     await openApp(tester, const Size(390, 844));
     expect(find.text('Danas'), findsOneWidget);
     expect(
-      Localizations.localeOf(tester.element(find.byType(Scaffold)))
-          .languageCode,
+      Localizations.localeOf(
+        tester.element(find.byType(Scaffold)),
+      ).languageCode,
       'hr',
     );
     expect(
@@ -81,10 +105,12 @@ void main() {
       await openApp(tester, size);
       await tester.tap(find.text('Otvori trening'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Započni trening'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Dodaj vježbe'));
       await tester.pumpAndSettle();
 
-      await tester.enterText(find.byType(TextField), 'CUCANJ');
+      await tester.enterText(input('Pretraži vježbe'), 'CUCANJ');
       await tester.pumpAndSettle();
       expect(find.text('Bench press'), findsNothing);
       await tester.tap(find.widgetWithText(CheckboxListTile, 'Čučanj'));
@@ -110,7 +136,7 @@ void main() {
 
       await tester.tap(find.text('Uredi odabir vježbi'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'TRCANJE');
+      await tester.enterText(input('Pretraži vježbe'), 'TRCANJE');
       await tester.pumpAndSettle();
       final running = find.widgetWithText(CheckboxListTile, 'Trčanje');
       expect(tester.widget<CheckboxListTile>(running).value, isTrue);
@@ -122,7 +148,7 @@ void main() {
 
       await tester.tap(find.text('Uredi odabir vježbi'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'TRCANJE');
+      await tester.enterText(input('Pretraži vježbe'), 'TRCANJE');
       await tester.pumpAndSettle();
       await tester.tap(running);
       await tester.pumpAndSettle();
@@ -139,6 +165,75 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets(
+    'Edits stable sets, confirms removal and opens completed history',
+    (tester) async {
+      await openApp(tester, const Size(390, 844));
+      await tapVisible(tester, find.text('Trening'));
+      await tapVisible(tester, find.text('Započni trening'));
+      await tapVisible(tester, find.text('Dodaj vježbe'));
+      await tester.enterText(input('Pretraži vježbe'), 'CUCANJ');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.widgetWithText(CheckboxListTile, 'Čučanj'));
+      await tapVisible(tester, find.text('Potvrdi odabir (1)'));
+
+      await tapVisible(tester, find.text('Završi trening'));
+      expect(find.text('Unesi mjerenje ili ukloni seriju.'), findsOneWidget);
+      await tapVisible(tester, find.text('Dodaj seriju'));
+      final weights = input('Težina (kg)');
+      final repetitions = input('Ponavljanja');
+      await tester.ensureVisible(weights.first);
+      await tester.enterText(weights.first, '15,');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(repetitions.last);
+      await tester.enterText(repetitions.last, '0');
+      await tester.pumpAndSettle();
+      final survivingRow = tester
+          .widget<TextField>(repetitions.last)
+          .controller;
+      await tapVisible(tester, find.byTooltip('Ukloni seriju 1 · Čučanj'));
+      expect(
+        tester.widget<TextField>(repetitions).controller,
+        same(survivingRow),
+      );
+      expect(survivingRow!.text, '0');
+
+      await tapVisible(tester, find.text('Uredi odabir vježbi'));
+      await tester.enterText(input('Pretraži vježbe'), 'CUCANJ');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.widgetWithText(CheckboxListTile, 'Čučanj'));
+      await tapVisible(tester, find.text('Potvrdi odabir (0)'));
+      await tapVisible(tester, find.text('Odustani'));
+      expect(tester.widget<TextField>(repetitions).controller!.text, '0');
+
+      await tapVisible(tester, find.text('Završi trening'));
+      expect(find.text('Trening je spremljen.'), findsOneWidget);
+      await tapVisible(tester, find.text('Povijest'));
+      await tapVisible(tester, find.byType(ExpansionTile));
+      expect(find.text('Čučanj'), findsOneWidget);
+      expect(find.text('Težina: — · Ponavljanja: 0'), findsOneWidget);
+
+      await tapVisible(tester, find.text('Trening'));
+      await tapVisible(tester, find.text('Započni trening'));
+      await tapVisible(tester, find.text('Dodaj vježbe'));
+      await tester.enterText(input('Pretraži vježbe'), 'CUCANJ');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.widgetWithText(CheckboxListTile, 'Čučanj'));
+      await tapVisible(tester, find.text('Potvrdi odabir (1)'));
+      expect(tester.widget<TextField>(repetitions).controller!.text, '0');
+      await tapVisible(tester, find.byTooltip('Ukloni vježbu Čučanj'));
+      await tapVisible(tester, find.text('Ukloni'));
+      expect(repetitions, findsNothing);
+      await tapVisible(tester, find.text('Dodaj vježbe'));
+      await tester.enterText(input('Pretraži vježbe'), 'CUCANJ');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.widgetWithText(CheckboxListTile, 'Čučanj'));
+      await tapVisible(tester, find.text('Potvrdi odabir (1)'));
+      expect(tester.widget<TextField>(repetitions).controller!.text, '0');
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('Larger system text still permits navigation on a small phone', (
     tester,

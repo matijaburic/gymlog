@@ -4,8 +4,9 @@ See the [project context](PROJECT_CONTEXT.md) for requirements and approved
 decisions and the [development guidelines](../AGENTS.md) for the ongoing process.
 Track individual tasks in [GitHub Issues](https://github.com/matijaburic/gymlog/issues).
 
-Phase 2 is the latest merged development phase. Workout logging is the
-recommended next development task.
+Phase 2 is the latest merged development phase. Phase 3 implementation for
+[issue #5](https://github.com/matijaburic/gymlog/issues/5) is pending independent
+review and owner approval to merge.
 
 ## Merged on main
 
@@ -32,17 +33,29 @@ in [issue #3](https://github.com/matijaburic/gymlog/issues/3). See the
 [open pull requests](https://github.com/matijaburic/gymlog/pulls) for live review
 status.
 
+## Phase 3 pending review
+
+- Local workout drafts, per-set editing, completed history and prefill use
+  transactional Android and web storage.
+- Independent review should cover persistence, atomic finish, stale browser
+  tabs and Android signing configuration.
+- Synthetic data only until the documented recovery test and Android signed
+  upgrade rehearsal pass. The owner controls the persistent signing key and
+  approves any clean test-device installation after a certificate mismatch.
+
 ## Recommended next task
 
-Prepare workout logging requirements using the approved catalog and workout
-models. Offline startup and production signing remain open.
+Add account-scoped synchronization of completed workouts over the verified
+local store. Start with Firebase Spark if feasible, an owner-approved account
+and region, and deny-by-default Firestore rules. Upload idempotently by stable
+session ID and keep local records until the server confirms the write. Verify
+recovery using synthetic workouts on a fresh Android installation and browser
+profile. The real-data gate requires this verified recovery path, or a separately
+approved and restore-tested private export, plus the signed Android upgrade
+rehearsal.
 
 ## Planned or deferred
 
-- Workout logging, including future prefilling from the latest completed
-  session for each exercise.
 - Custom exercise creation and persistence.
-- Historical workout import and progress analytics.
-- Firebase Authentication and Cloud Firestore integration, including
-  user-scoped access and data security rules before connecting real data.
-- Production signing when needed and offline PWA startup as future work.
+- Historical workout import, completed workout editing and progress analytics.
+- Offline PWA startup.
