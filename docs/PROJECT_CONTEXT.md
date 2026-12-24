@@ -32,11 +32,11 @@ excluded.
 
 ## Phase 2 exercise catalog and workout models
 
-The following requirements and implementation details come from the open
-[Phase 2 pull request](https://github.com/matijaburic/gymlog/pull/2).
+The following requirements and implementation details were merged in
+[PR #2](https://github.com/matijaburic/gymlog/pull/2).
 
 - Keep all 50 approved exercise names exactly as specified in the
-  [catalog source](https://github.com/matijaburic/gymlog/blob/ac35e3a0e75a0ca7b7f00fafb5a6d8efd1ed3d2b/lib/features/workout/exercise_catalog.dart).
+  [catalog source](../lib/features/workout/exercise_catalog.dart).
   Preserve stable IDs and retain similar exercises as separate entries.
   Sort alphabetically using Croatian ordering. Search ignores case and
   diacritics. Filter by primary muscle group and exercise type.
@@ -51,6 +51,6 @@ The following requirements and implementation details come from the open
   assistance and resistance bands. Support duration, distance and speed,
   with optional average heart rate and energy expenditure.
 - Prepare retrieval of the latest completed session for a given exercise.
-  The proposed model exposes exercise IDs, completion status and completion
+  The model exposes exercise IDs, completion status and completion
   time for a future user-scoped query. Keep every set in its original order
   for future prefilling.
