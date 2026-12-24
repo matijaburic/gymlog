@@ -121,9 +121,9 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
           const SizedBox(height: 16),
         ],
         if (view.finished) ...[
-          const Semantics(
+          Semantics(
             liveRegion: true,
-            child: Text('Trening je spremljen.'),
+            child: const Text('Trening je spremljen.'),
           ),
           const SizedBox(height: 12),
         ],
@@ -155,7 +155,7 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
           ),
         if (view.saving || view.busy) ...[
           const SizedBox(height: 8),
-          const Semantics(liveRegion: true, child: Text('Spremanje…')),
+          Semantics(liveRegion: true, child: const Text('Spremanje…')),
         ],
         if (exercises.isEmpty && (draft != null || view.failure == null)) ...[
           const SizedBox(height: 16),

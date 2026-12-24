@@ -33,7 +33,7 @@ class HistoryScreen extends ConsumerWidget {
           ],
         ),
         data: (sessions) => sessions.isEmpty
-            ? const EmptyPanel(
+            ? EmptyPanel(
                 icon: Destination.history.icon,
                 title: 'Još nema treninga',
                 message: 'Ovdje ćeš moći pregledati sve završene treninge.',

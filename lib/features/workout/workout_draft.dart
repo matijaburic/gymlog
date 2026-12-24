@@ -51,8 +51,9 @@ String formatMeasurement(num value) {
     };
     if (negative) decimal = '-$decimal';
   }
-  if (decimal.endsWith('.0'))
+  if (decimal.endsWith('.0')) {
     decimal = decimal.substring(0, decimal.length - 2);
+  }
   return decimal.replaceAll('.', ',');
 }
 
