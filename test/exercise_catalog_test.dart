@@ -78,9 +78,9 @@ void main() {
   });
 
   test('catalog sorts names in Croatian alphabetical order', () {
-    final names = findExercises(
-      predefinedExercises,
-    ).map((exercise) => exercise.name).toList();
+    final names = findExercises(predefinedExercises)
+        .map((exercise) => exercise.name)
+        .toList();
     expect(names.take(6), [
       'Air bike',
       'Bench press',

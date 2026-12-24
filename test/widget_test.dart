@@ -41,9 +41,8 @@ void main() {
     await openApp(tester, const Size(390, 844));
     expect(find.text('Danas'), findsOneWidget);
     expect(
-      Localizations.localeOf(
-        tester.element(find.byType(Scaffold)),
-      ).languageCode,
+      Localizations.localeOf(tester.element(find.byType(Scaffold)))
+          .languageCode,
       'hr',
     );
     expect(
