@@ -1,0 +1,144 @@
+enum ResistanceMode { externalWeight, bodyweight, assisted, band }
+
+class WorkoutSet {
+  const WorkoutSet({
+    required this.id,
+    this.resistanceMode,
+    this.weightKg,
+    this.assistanceKg,
+    this.resistanceBand,
+    this.repetitions,
+    this.durationSeconds,
+    this.distanceMeters,
+    this.speedKmh,
+    this.averageHeartRateBpm,
+    this.energyKcal,
+  });
+
+  final String id;
+  final ResistanceMode? resistanceMode;
+  final double? weightKg;
+  final double? assistanceKg;
+  final String? resistanceBand;
+  final int? repetitions;
+  final int? durationSeconds;
+  final double? distanceMeters;
+  final double? speedKmh;
+  final int? averageHeartRateBpm;
+  final double? energyKcal;
+
+  factory WorkoutSet.fromMap(Map<String, Object?> map) {
+    final mode = map['resistanceMode'] as String?;
+    return WorkoutSet(
+      id: map['id'] as String,
+      resistanceMode: mode == null ? null : ResistanceMode.values.byName(mode),
+      weightKg: (map['weightKg'] as num?)?.toDouble(),
+      assistanceKg: (map['assistanceKg'] as num?)?.toDouble(),
+      resistanceBand: map['resistanceBand'] as String?,
+      repetitions: map['repetitions'] as int?,
+      durationSeconds: map['durationSeconds'] as int?,
+      distanceMeters: (map['distanceMeters'] as num?)?.toDouble(),
+      speedKmh: (map['speedKmh'] as num?)?.toDouble(),
+      averageHeartRateBpm: map['averageHeartRateBpm'] as int?,
+      energyKcal: (map['energyKcal'] as num?)?.toDouble(),
+    );
+  }
+
+  Map<String, Object?> toMap() => {
+    'id': id,
+    'resistanceMode': resistanceMode?.name,
+    'weightKg': weightKg,
+    'assistanceKg': assistanceKg,
+    'resistanceBand': resistanceBand,
+    'repetitions': repetitions,
+    'durationSeconds': durationSeconds,
+    'distanceMeters': distanceMeters,
+    'speedKmh': speedKmh,
+    'averageHeartRateBpm': averageHeartRateBpm,
+    'energyKcal': energyKcal,
+  };
+}
+
+class WorkoutExercise {
+  WorkoutExercise({
+    required this.exerciseId,
+    required this.exerciseName,
+    Iterable<WorkoutSet> sets = const [],
+    this.notes,
+  }) : sets = List.unmodifiable(sets);
+
+  final String exerciseId;
+
+  /// Saved with the session so names remain available if a custom entry is removed.
+  final String exerciseName;
+
+  final List<WorkoutSet> sets;
+  final String? notes;
+
+  factory WorkoutExercise.fromMap(Map<String, Object?> map) => WorkoutExercise(
+    exerciseId: map['exerciseId'] as String,
+    exerciseName: map['exerciseName'] as String,
+    notes: map['notes'] as String?,
+    sets: (map['sets'] as List<Object?>? ?? const []).map(
+      (set) => WorkoutSet.fromMap(set as Map<String, Object?>),
+    ),
+  );
+
+  Map<String, Object?> toMap() => {
+    'exerciseId': exerciseId,
+    'exerciseName': exerciseName,
+    'notes': notes,
+    'sets': sets.map((set) => set.toMap()).toList(),
+  };
+}
+
+class WorkoutSession {
+  WorkoutSession({
+    required this.id,
+    required this.startedAt,
+    this.completedAt,
+    Iterable<WorkoutExercise> exercises = const [],
+    this.notes,
+  }) : exercises = List.unmodifiable(exercises);
+
+  final String id;
+  final DateTime startedAt;
+  final DateTime? completedAt;
+  final List<WorkoutExercise> exercises;
+  final String? notes;
+
+  factory WorkoutSession.fromMap(Map<String, Object?> map) => WorkoutSession(
+    id: map['id'] as String,
+    startedAt: DateTime.fromMillisecondsSinceEpoch(
+      map['startedAtMs'] as int,
+      isUtc: true,
+    ),
+    completedAt: switch (map['completedAtMs'] as int?) {
+      final int timestamp => DateTime.fromMillisecondsSinceEpoch(
+        timestamp,
+        isUtc: true,
+      ),
+      null => null,
+    },
+    notes: map['notes'] as String?,
+    exercises: (map['exercises'] as List<Object?>? ?? const []).map(
+      (exercise) => WorkoutExercise.fromMap(exercise as Map<String, Object?>),
+    ),
+  );
+
+  /// In a user's session collection, match exerciseIds with array-contains,
+  /// filter isCompleted to true, and order by completedAtMs descending.
+  /// The first document contains the original exercise and set order.
+  Map<String, Object?> toMap() => {
+    'id': id,
+    'startedAtMs': startedAt.millisecondsSinceEpoch,
+    'completedAtMs': completedAt?.millisecondsSinceEpoch,
+    'isCompleted': completedAt != null,
+    'exerciseIds': exercises
+        .map((exercise) => exercise.exerciseId)
+        .toSet()
+        .toList(),
+    'notes': notes,
+    'exercises': exercises.map((exercise) => exercise.toMap()).toList(),
+  };
+}

@@ -76,6 +76,70 @@ void main() {
     });
   }
 
+  for (final size in [const Size(320, 568), const Size(1440, 900)]) {
+    testWidgets('Picks and edits workout exercises at $size', (tester) async {
+      await openApp(tester, size);
+      await tester.tap(find.text('Otvori trening'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dodaj vježbe'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'CUCANJ');
+      await tester.pumpAndSettle();
+      expect(find.text('Bench press'), findsNothing);
+      await tester.tap(find.widgetWithText(CheckboxListTile, 'Čučanj'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Očisti pretragu'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sve skupine'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Noge').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sve vrste'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Kardio').last);
+      await tester.pumpAndSettle();
+      expect(find.byType(CheckboxListTile), findsOneWidget);
+      await tester.tap(find.widgetWithText(CheckboxListTile, 'Trčanje'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Potvrdi odabir (2)'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ListTile, 'Čučanj'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, 'Trčanje'), findsOneWidget);
+
+      await tester.tap(find.text('Uredi odabir vježbi'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'TRCANJE');
+      await tester.pumpAndSettle();
+      final running = find.widgetWithText(CheckboxListTile, 'Trčanje');
+      expect(tester.widget<CheckboxListTile>(running).value, isTrue);
+      await tester.tap(running);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Zatvori odabir'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ListTile, 'Trčanje'), findsOneWidget);
+
+      await tester.tap(find.text('Uredi odabir vježbi'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'TRCANJE');
+      await tester.pumpAndSettle();
+      await tester.tap(running);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Potvrdi odabir (1)'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ListTile, 'Trčanje'), findsNothing);
+      expect(find.widgetWithText(ListTile, 'Čučanj'), findsOneWidget);
+
+      await tester.tap(find.text('Profil'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Trening'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ListTile, 'Čučanj'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('Larger system text still permits navigation on a small phone', (
     tester,
   ) async {
