@@ -1,0 +1,46 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function verifiedOwner(uid) {
+      return request.auth != null
+        && request.auth.uid == uid
+        && request.auth.token.email_verified == true;
+    }
+
+    function admitted(uid) {
+      return verifiedOwner(uid)
+        && get(/databases/$(database)/documents/syncAccess/$(uid)).data.enabled == true;
+    }
+
+    function validWorkout(uid, sessionId) {
+      let d = request.resource.data;
+      let fields = [
+        'schemaVersion', 'ownerUid', 'id', 'startedAtMs', 'completedAtMs',
+        'isCompleted', 'exerciseIds', 'notes', 'exercises', 'serverCreatedAt'
+      ];
+      return d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+        && d.schemaVersion is int && d.schemaVersion == 1
+        && d.ownerUid == uid && d.id == sessionId
+        && sessionId.matches('^[0-9a-f]{32}$')
+        && d.isCompleted == true
+        && d.startedAtMs is int && d.startedAtMs >= 0
+        && d.completedAtMs is int && d.completedAtMs >= d.startedAtMs
+        && d.completedAtMs <= 8640000000000000
+        && (d.notes == null || (d.notes is string && d.notes.size() <= 4096))
+        && d.exercises is list && d.exercises.size() >= 1 && d.exercises.size() <= 50
+        && d.exerciseIds is list && d.exerciseIds.size() == d.exercises.size()
+        && d.exerciseIds.toSet().size() == d.exerciseIds.size()
+        && d.serverCreatedAt is timestamp && d.serverCreatedAt == request.time;
+    }
+
+    match /syncAccess/{uid} {
+      allow get: if verifiedOwner(uid);
+    }
+
+    match /users/{uid}/workouts/{sessionId} {
+      allow get: if admitted(uid);
+      allow list: if admitted(uid) && request.query.limit <= 50;
+      allow create: if admitted(uid) && validWorkout(uid, sessionId);
+    }
+  }
+}

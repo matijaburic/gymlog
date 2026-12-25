@@ -56,6 +56,9 @@ internal class WorkoutDatabase(context: Context) : SQLiteOpenHelper(
             SELECT 'local-only', revision, session_id, payload FROM draft WHERE singleton = 1
             """.trimIndent(),
         )
+        db.rawQuery("SELECT changes()", null).use {
+            if (!it.moveToFirst() || it.getInt(0) != 1) throw SQLiteException("Missing legacy workout draft")
+        }
         db.rawQuery("SELECT session_id, payload FROM completed", null).use { rows ->
             while (rows.moveToNext()) {
                 val record = JSONObject()

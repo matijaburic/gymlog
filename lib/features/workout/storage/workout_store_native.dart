@@ -53,11 +53,10 @@ class _AndroidWorkoutStore extends SyncWorkoutStore {
       (await _channel.invokeMethod<bool>('admission', {'scope': _scope}))!;
 
   @override
-  Future<void> writeAdmission(bool admitted) =>
-      _channel.invokeMethod<void>('setAdmission', {
-        'scope': _scope,
-        'admitted': admitted,
-      });
+  Future<void> writeAdmission(bool admitted) => _channel.invokeMethod<void>(
+    'setAdmission',
+    {'scope': _scope, 'admitted': admitted},
+  );
 
   @override
   Future<void> write({

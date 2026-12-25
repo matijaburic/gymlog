@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/destination.dart';
 import '../../shared/empty_panel.dart';
+import '../profile/account_status.dart';
+import '../sync/account_controller.dart';
 import 'exercise_catalog.dart';
 import 'exercise_picker.dart';
 import 'workout_controller.dart';
@@ -11,19 +13,45 @@ import 'workout_draft.dart';
 import 'workout_exercise_editor.dart';
 import 'workout_session.dart';
 
-class WorkoutScreen extends ConsumerStatefulWidget {
+class WorkoutScreen extends ConsumerWidget {
   const WorkoutScreen({super.key});
 
   @override
-  ConsumerState<WorkoutScreen> createState() => _WorkoutScreenState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final account = ref.watch(accountProvider);
+    final access = account.access;
+    if (access != null) {
+      return _ActiveWorkoutScreen(
+        key: ObjectKey(access),
+        access: access,
+        provider: scopedWorkoutProvider(access),
+      );
+    }
+    if (!ref.watch(backendBootstrapProvider).configured) {
+      return _ActiveWorkoutScreen(provider: workoutProvider);
+    }
+    return WorkoutAccountGate(status: account.status);
+  }
 }
 
-class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
+class _ActiveWorkoutScreen extends ConsumerStatefulWidget {
+  const _ActiveWorkoutScreen({super.key, this.access, required this.provider});
+
+  final WorkoutAccess? access;
+  final NotifierProvider<WorkoutController, WorkoutView> provider;
+
+  @override
+  ConsumerState<_ActiveWorkoutScreen> createState() => _WorkoutScreenState();
+}
+
+class _WorkoutScreenState extends ConsumerState<_ActiveWorkoutScreen> {
+  bool get _active => mounted && !(widget.access?.closed ?? false);
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ref.read(workoutProvider.notifier).refreshOnEntry();
+      if (_active) ref.read(widget.provider.notifier).refreshOnEntry();
     });
   }
 
@@ -34,18 +62,18 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
       catalog: ref.read(exerciseCatalogProvider),
       selected: exercises,
     );
-    if (!mounted || selected == null) return;
+    if (!_active || selected == null) return;
     final ids = selected.map((exercise) => exercise.exerciseId).toSet();
     final removed = exercises.where((item) => !ids.contains(item.exerciseId));
-    if (await _confirmRemoval(draft, removed) && mounted) {
-      await ref.read(workoutProvider.notifier).replaceExercises(ids);
+    if (await _confirmRemoval(draft, removed) && _active) {
+      await ref.read(widget.provider.notifier).replaceExercises(ids);
     }
   }
 
   Future<void> _remove(WorkoutDraft draft, WorkoutExercise exercise) async {
-    if (await _confirmRemoval(draft, [exercise]) && mounted) {
+    if (await _confirmRemoval(draft, [exercise]) && _active) {
       await ref
-          .read(workoutProvider.notifier)
+          .read(widget.provider.notifier)
           .replaceExercises(
             draft.session.exercises
                 .where((item) => item.exerciseId != exercise.exerciseId)
@@ -104,8 +132,8 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final view = ref.watch(workoutProvider);
-    final controller = ref.read(workoutProvider.notifier);
+    final view = ref.watch(widget.provider);
+    final controller = ref.read(widget.provider.notifier);
     final draft = view.draft;
     final exercises = draft?.session.exercises ?? const <WorkoutExercise>[];
 
@@ -215,6 +243,10 @@ class _StorageMessage extends StatelessWidget {
     final message = stale
         ? 'Trening je promijenjen u drugoj kartici. Ponovno učitavanje '
               'zamijenit će nespremljene unose.'
+        : view.failure == WorkoutFailure.blockedUpgrade
+        ? 'Zatvori druge kartice GymLoga i pokušaj ponovno.'
+        : view.failure == WorkoutFailure.outdatedStorage
+        ? 'Ponovno učitaj stranicu za pristup novijoj pohrani treninga.'
         : view.draft != null
         ? 'Promjene nisu spremljene. Ostavi aplikaciju otvorenu i pokušaj ponovno.'
         : kIsWeb

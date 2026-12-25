@@ -84,7 +84,11 @@ class _BrowserWorkoutStore extends SyncWorkoutStore {
     }).toJS;
     open.onerror = ((Event _) {
       if (!result.isCompleted) {
-        result.completeError(StateError('Cannot open workout database'));
+        result.completeError(
+          open.error?.name == 'VersionError'
+              ? const OutdatedWorkoutStorage()
+              : StateError('Cannot open workout database'),
+        );
       }
     }).toJS;
     open.onsuccess = ((Event _) {
@@ -114,8 +118,9 @@ class _BrowserWorkoutStore extends SyncWorkoutStore {
     final records = <String, StoredWorkout>{};
     for (final value in (data as JSArray<JSString>).toDart) {
       final fields = jsonDecode(value.toDart) as List<Object?>;
-      records[fields.first as String] =
-          decodeStoredWorkout(fields.last as String);
+      records[fields.first as String] = decodeStoredWorkout(
+        fields.last as String,
+      );
     }
     return records;
   }
@@ -214,8 +219,7 @@ class _BrowserWorkoutStore extends SyncWorkoutStore {
   @override
   Future<bool> readAdmission() => _transaction(
     [_admission],
-    read: (transaction) =>
-        transaction.objectStore(_admission).get(_scope.toJS),
+    read: (transaction) => transaction.objectStore(_admission).get(_scope.toJS),
     useResult: (_, data) => (data as JSBoolean?)?.toDart ?? false,
   );
 
@@ -245,16 +249,18 @@ class _BrowserWorkoutStore extends SyncWorkoutStore {
       }
       if (completed != null) {
         final sessionId = expected.id!;
-        transaction.objectStore(_history).add(
-          _encodeRow(sessionId, (
-            payload: completed,
-            state: _scope == _local
-                ? WorkoutSyncState.local
-                : WorkoutSyncState.pending,
-            issue: null,
-          )),
-          _recordKey(_scope, sessionId),
-        );
+        transaction
+            .objectStore(_history)
+            .add(
+              _encodeRow(sessionId, (
+                payload: completed,
+                state: _scope == _local
+                    ? WorkoutSyncState.local
+                    : WorkoutSyncState.pending,
+                issue: null,
+              )),
+              _recordKey(_scope, sessionId),
+            );
       }
       transaction
           .objectStore(_drafts)

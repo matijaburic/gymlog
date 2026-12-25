@@ -24,7 +24,11 @@ abstract interface class WorkoutStore {
 
 enum WorkoutSyncState { local, pending, confirmed, rejected, conflict }
 
-typedef StoredWorkout = ({String? payload, WorkoutSyncState state, String? issue});
+typedef StoredWorkout = ({
+  String? payload,
+  WorkoutSyncState state,
+  String? issue,
+});
 
 typedef WorkoutChange = ({StoredWorkout? expected, StoredWorkout next});
 
@@ -46,4 +50,8 @@ abstract class SyncWorkoutStore implements WorkoutStore {
 
 class BlockedWorkoutUpgrade implements Exception {
   const BlockedWorkoutUpgrade();
+}
+
+class OutdatedWorkoutStorage implements Exception {
+  const OutdatedWorkoutStorage();
 }

@@ -14,7 +14,11 @@ const _sessionFields = {
   'exercises',
 };
 const _exerciseFields = {'exerciseId', 'exerciseName', 'notes', 'sets'};
-const _integerFields = {'repetitions', 'durationSeconds', 'averageHeartRateBpm'};
+const _integerFields = {
+  'repetitions',
+  'durationSeconds',
+  'averageHeartRateBpm',
+};
 const _decimalFields = {
   'weightKg',
   'assistanceKg',

@@ -25,3 +25,24 @@ final displayNameProvider = StreamProvider.autoDispose<String?>((ref) {
   return ref.watch(profileSourceProvider)?.watchDisplayName(userId) ??
       Stream.value(null);
 });
+
+typedef AccountIdentity = ({String uid, String? email, bool verified});
+
+enum BackendFailureKind { network, access, session, other }
+
+class BackendFailure implements Exception {
+  const BackendFailure(this.kind);
+
+  final BackendFailureKind kind;
+}
+
+abstract interface class AccountSource implements SessionSource {
+  Stream<AccountIdentity?> watchIdentity();
+  String? get currentUid;
+  Future<AccountIdentity> refreshIdentity(String uid);
+  Future<bool> fetchAdmission(String uid);
+  Future<void> signIn(String email, String password);
+  Future<void> signOut();
+  Future<void> resetPassword(String email);
+  Future<void> sendVerification();
+}

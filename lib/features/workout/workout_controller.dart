@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../sync/account_controller.dart';
+import '../sync/workout_sync.dart';
 import 'exercise_catalog.dart';
 import 'storage/workout_store.dart';
 import 'workout_draft.dart';
@@ -12,8 +14,24 @@ final workoutRepositoryProvider = Provider<WorkoutRepository>(
   (ref) => LocalWorkoutRepository(),
 );
 
+final _activeRepositoryProvider = Provider<WorkoutRepository?>((ref) {
+  final access = ref.watch(workoutAccessProvider);
+  if (access != null) return LocalWorkoutRepository(store: access.store);
+  if (ref.watch(backendBootstrapProvider).configured) return null;
+  return ref.watch(workoutRepositoryProvider);
+});
+
 final workoutHistoryProvider = FutureProvider.autoDispose<List<WorkoutSession>>(
-  (ref) => ref.watch(workoutRepositoryProvider).loadHistory(),
+  (ref) {
+    final repository = ref.watch(_activeRepositoryProvider);
+    ref.listen(
+      syncViewProvider.select((view) => view.asData?.value.historyVersion),
+      (previous, next) {
+        if (previous != next && next != null) ref.invalidateSelf();
+      },
+    );
+    return repository?.loadHistory() ?? Future.value(const []);
+  },
 );
 
 // This provider stays alive across routes, including while a write is pending.
@@ -21,7 +39,12 @@ final workoutProvider = NotifierProvider<WorkoutController, WorkoutView>(
   WorkoutController.new,
 );
 
-enum WorkoutFailure { storage, stale }
+final scopedWorkoutProvider =
+    NotifierProvider.family<WorkoutController, WorkoutView, WorkoutAccess>(
+      WorkoutController.new,
+    );
+
+enum WorkoutFailure { storage, stale, blockedUpgrade, outdatedStorage }
 
 class WorkoutView {
   const WorkoutView({
@@ -46,6 +69,18 @@ class WorkoutView {
 }
 
 class WorkoutController extends Notifier<WorkoutView> {
+  WorkoutController([this._access]);
+
+  final WorkoutAccess? _access;
+  Completer<void>? _operation;
+  bool get _active => ref.mounted && !(_access?.closed ?? false);
+
+  Future<bool> flushBeforeSignOut() async {
+    await _operation?.future;
+    await _pendingWrite;
+    return _failure == null || identical(_committed?.draft, _draft);
+  }
+
   late WorkoutRepository _repository;
   DraftSnapshot? _committed;
   WorkoutDraft? _draft;
@@ -59,13 +94,16 @@ class WorkoutController extends Notifier<WorkoutView> {
 
   @override
   WorkoutView build() {
-    _repository = ref.read(workoutRepositoryProvider);
+    final access = _access;
+    _repository = access == null
+        ? ref.read(workoutRepositoryProvider)
+        : LocalWorkoutRepository(store: access.store);
     unawaited(Future.microtask(reload));
     return const WorkoutView(loading: true);
   }
 
   void _publish() {
-    if (!ref.mounted) return;
+    if (!_active) return;
     state = WorkoutView(
       draft: _draft,
       loading: _loading,
@@ -78,14 +116,17 @@ class WorkoutController extends Notifier<WorkoutView> {
   }
 
   void _recordFailure(Object error, Future<void> Function() retry) {
-    _failure = error is StaleWorkout
-        ? WorkoutFailure.stale
-        : WorkoutFailure.storage;
+    _failure = switch (error) {
+      StaleWorkout() => WorkoutFailure.stale,
+      BlockedWorkoutUpgrade() => WorkoutFailure.blockedUpgrade,
+      OutdatedWorkoutStorage() => WorkoutFailure.outdatedStorage,
+      _ => WorkoutFailure.storage,
+    };
     _retry = retry;
   }
 
   Future<void> reload() async {
-    if (!ref.mounted || _busy || _pendingWrite != null) return;
+    if (!_active || _busy || _pendingWrite != null) return;
     _loading = true;
     _busy = true;
     _failure = null;
@@ -109,13 +150,19 @@ class WorkoutController extends Notifier<WorkoutView> {
   }
 
   Future<void> refreshOnEntry() async {
-    if (state.writable && _pendingWrite == null && _committed != null) {
+    if (_active &&
+        state.writable &&
+        _pendingWrite == null &&
+        _committed != null) {
       await reload();
     }
   }
 
   Future<void> retry() async {
-    if (_busy || _pendingWrite != null || _failure == WorkoutFailure.stale) {
+    if (!_active ||
+        _busy ||
+        _pendingWrite != null ||
+        _failure == WorkoutFailure.stale) {
       return;
     }
     final retry = _retry;
@@ -147,13 +194,14 @@ class WorkoutController extends Notifier<WorkoutView> {
     ];
     if (additions.isEmpty && kept.length == existing.length) return;
     final prefilled = await _repository.prefill(additions);
+    if (!_active) return;
     _draft = draft.withExercises([...kept, ...prefilled]);
     await _queueSave();
   }, retry: () => replaceExercises(selectedIds));
 
   void addSet(String exerciseId) {
     final draft = _draft;
-    if (!state.writable || draft == null) return;
+    if (!_active || !state.writable || draft == null) return;
     final exercise = draft.session.exercises
         .where((entry) => entry.exerciseId == exerciseId)
         .firstOrNull;
@@ -185,7 +233,7 @@ class WorkoutController extends Notifier<WorkoutView> {
       _changeSets(exerciseId, (sets) => sets.where((set) => set.id != setId));
 
   void editSet(String exerciseId, String setId, SetField field, String text) {
-    if (!state.writable) return;
+    if (!_active || !state.writable) return;
     final value = parseMeasurement(field, text).value;
     _changeSets(
       exerciseId,
@@ -205,7 +253,7 @@ class WorkoutController extends Notifier<WorkoutView> {
 
   void editCompact(String exerciseId, String text, {int? repetitionIndex}) {
     final draft = _draft;
-    if (!state.writable || draft == null) return;
+    if (!_active || !state.writable || draft == null) return;
     final exercise = draft.session.exercises
         .where((entry) => entry.exerciseId == exerciseId)
         .firstOrNull;
@@ -260,7 +308,7 @@ class WorkoutController extends Notifier<WorkoutView> {
     Map<String, Map<String, String>>? editedInputs,
     Map<String, CompactExerciseInput>? editedCompactInputs,
   }) {
-    if (!state.writable || _draft == null) return;
+    if (!_active || !state.writable || _draft == null) return;
     final draft = _draft!;
     _draft = draft.withExercises(
       [
@@ -294,22 +342,31 @@ class WorkoutController extends Notifier<WorkoutView> {
     _draft = null;
     _showValidation = false;
     _finished = true;
-    if (ref.mounted) ref.invalidate(workoutHistoryProvider);
+    if (_active) {
+      ref.invalidate(workoutHistoryProvider);
+      if (_access?.uid != null &&
+          identical(ref.read(workoutAccessProvider), _access)) {
+        unawaited(ref.read(workoutSyncProvider)?.request());
+      }
+    }
   }, retry: finish);
 
   Future<void> _run(
     Future<void> Function() action, {
     required Future<void> Function() retry,
   }) async {
-    if (!state.writable || _committed == null) return;
+    if (!_active || !state.writable || _committed == null) return;
+    final operation = _operation = Completer<void>();
     _busy = true;
     _publish();
     try {
       await _pendingWrite;
-      if (_failure == null && ref.mounted) await action();
+      if (_failure == null && _active) await action();
     } catch (error) {
       _recordFailure(error, retry);
     } finally {
+      _operation = null;
+      operation.complete();
       _busy = false;
       _publish();
     }
@@ -324,7 +381,7 @@ class WorkoutController extends Notifier<WorkoutView> {
   Future<void> _save() async {
     try {
       // Keep at most one active write and persist the newest snapshot next.
-      while (!identical(_committed!.draft, _draft)) {
+      while (_active && !identical(_committed!.draft, _draft)) {
         _committed = await _repository.save(_committed!, _draft!);
       }
     } catch (error) {

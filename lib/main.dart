@@ -5,6 +5,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app/gym_log.dart';
 import 'app/theme.dart';
+import 'core/backend.dart';
+import 'features/sync/account_controller.dart';
+import 'features/sync/firebase_backend.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -13,9 +16,14 @@ Future<void> main() async {
     yield LicenseEntryWithLineBreaks(['Manrope'], license);
   });
   final preferences = await loadThemePreferences();
+  final backend = await bootstrapBackend();
   runApp(
     ProviderScope(
-      overrides: [preferencesProvider.overrideWithValue(preferences)],
+      overrides: [
+        preferencesProvider.overrideWithValue(preferences),
+        backendBootstrapProvider.overrideWithValue(backend),
+        sessionSourceProvider.overrideWithValue(backend.backend?.accounts),
+      ],
       child: const GymLog(),
     ),
   );
