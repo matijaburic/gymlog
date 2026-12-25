@@ -1,8 +1,47 @@
 # GymLog project context
 
-GymLog is a personal gym workout tracker and progress analytics app for Android
-and web. See the [development guidelines](../AGENTS.md) for repository rules and
-the [roadmap](ROADMAP.md) for delivery status.
+GymLog is evolving from a personal gym workout tracker into an exceptionally
+simple, intuitive and professional workout management platform for personal
+trainers and their clients, on Android and responsive web. Individual users
+must continue to have a first-class, uncomplicated experience. See the
+[development guidelines](../AGENTS.md) for repository rules and the
+[roadmap](ROADMAP.md) for delivery status.
+
+## Long-term product vision (owner-approved, 2026-12-25)
+
+Prioritize speed and simplicity over feature quantity. Minimize taps and
+scrolling during workouts, and progressively disclose advanced functionality
+only when it is needed. Keep the mobile-first experience responsive on web.
+Reliable data persistence, synchronization and recovery are fundamental.
+Do not impose trainer-specific workflows or unnecessary complexity on
+individual users.
+
+Future capabilities include trainer and client roles, client management,
+reusable workout programs, assigned workouts, progress monitoring, feedback
+and eventual subscription-based monetization. These are product goals, not
+implemented functionality or scope for the current phase.
+
+### Architectural evaluation criteria
+
+- Separate identity, data ownership and authorization. A solo user owns their
+  workout history; future trainer-client relationships should grant only
+  explicitly authorized, scoped access, not transfer ownership or grant
+  blanket access by role alone. Plan for revocation and account isolation.
+- Preserve stable entity IDs, the existing set-level measurement model and
+  injectable storage boundaries. Before adding synchronization, evaluate
+  user-scoped schemas, relationship-based access, rules, indexes and
+  migration paths. Avoid assumptions that one account can only ever manage
+  its own workouts or that a user can have only one role.
+- Evaluate future program templates and workout assignments separately from
+  performed workout records so history remains reliable when plans change.
+- Consider privacy, bounded queries, pagination, scalable relationships and
+  operating costs as the product grows. Validate access control and data
+  recovery with synthetic data before using real client or workout data.
+- Prefer the simplest design that satisfies today's requirements and
+  preserves a viable extension path. Do not introduce multi-user schemas,
+  role management, billing, cloud resources or speculative infrastructure
+  prematurely. Significant implementation and design decisions remain
+  subject to owner approval.
 
 ## Phase 1 foundation
 
@@ -55,7 +94,7 @@ The following requirements and implementation details were merged in
   time for a future user-scoped query. Keep every set in its original order
   for future prefilling.
 
-## Phase 3 local workout storage
+## Phase 3 local workout storage (implementation candidate, not merged)
 
 The owner delegated the storage sequence decision to the coordinator and
 planning task. [Issue #5](https://github.com/matijaburic/gymlog/issues/5)
