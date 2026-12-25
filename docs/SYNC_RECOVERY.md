@@ -300,7 +300,12 @@ AGP 9.3.2 fixes that issue without disabling lint or changing JDK; the
 [Android release build](https://github.com/matijaburic/gymlog/actions/runs/51810826268)
 passed on `ecb16106` with clean analysis and all 48 tests. The only code
 change between the two tested commits is the Android-specific AGP patch.
-The device and live recovery gates below are still pending.
+The owner performed a manual Android smoke test on 2026-12-25 with the
+0.3.0+3 test APK: entering a workout, reopening the app and completing a workout
+into history worked. Installation required uninstalling the previous debug-signed
+APK, so the prior test workout was no longer present. This does not verify
+in-place migration or signing continuity. The remaining device and live
+recovery gates below are still pending.
 
 Cloud separately exercised the SQLite migration and rollback SQL with
 synthetic rows, and verified login, email verification and password-reset
