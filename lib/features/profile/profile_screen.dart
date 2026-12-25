@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart' show AutofillHints;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -55,42 +54,52 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
   }
 
-  Future<void> _signOut(AccountSource source, WorkoutAccess? access) async {
+  Future<void> _changeAccount(
+    AccountSource source,
+    WorkoutAccess? access,
+    Future<void> Function(String? uid) change,
+  ) async {
     final uid = source.currentUid;
-    if (access != null && access.uid != null) {
-      final draft = ref.read(scopedWorkoutProvider(access).notifier);
-      final saved = await draft.flushBeforeSignOut();
-      if (!mounted || access.closed) return;
+    Future<void> proceed(bool saved) async {
+      if (!mounted || source.currentUid != uid) return;
       if (!saved) {
-        final leave = await showDialog<bool>(
+        final discard = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
             title: const Text('Promjene treninga nisu spremljene'),
             content: const Text(
-              'Vrati se u Trening i pokušaj ponovno spremiti promjene ili se '
-              'odjavi uz gubitak samo nespremljenih unosa.',
+              'Vrati se u Trening i pokušaj ponovno spremiti promjene '
+              'ili nastavi bez nespremljenih unosa.',
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
-                child: const Text('Ostani prijavljen'),
+                child: const Text('Odustani'),
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('Ipak se odjavi'),
+                child: const Text('Odbaci nespremljene unose'),
               ),
             ],
           ),
         );
-        if (leave != true || !mounted || access.closed) return;
+        if (discard != true || !mounted) return;
       }
+      if (source.currentUid != uid ||
+          (access?.closed ?? false) ||
+          !identical(ref.read(workoutAccessProvider), access)) {
+        return;
+      }
+      await change(uid);
     }
-    await ref.read(accountProvider.notifier).signOut(uid);
+
+    await ref.read(accountTransitionProvider.notifier).run(access, proceed);
   }
 
   @override
   Widget build(BuildContext context) {
     final account = ref.watch(accountProvider);
+    final busy = _busy || ref.watch(accountTransitionProvider) != null;
     final displayName = ref.watch(displayNameProvider).asData?.value;
     final controller = ref.read(accountProvider.notifier);
     final source = controller.source;
@@ -137,17 +146,21 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             runSpacing: 8,
             children: [
               FilledButton(
-                onPressed: _busy
+                onPressed: busy
                     ? null
                     : () => _act(() async {
+                        if (source.currentUid != null) return;
+                        final email = _email.text.trim();
                         final password = _password.text;
-                        _password.clear();
-                        await source.signIn(_email.text.trim(), password);
+                        await _changeAccount(source, account.access, (_) {
+                          _password.clear();
+                          return source.signIn(email, password);
+                        });
                       }),
                 child: const Text('Prijavi se'),
               ),
               TextButton(
-                onPressed: _busy
+                onPressed: busy
                     ? null
                     : () => _act(
                         () => source.resetPassword(_email.text.trim()),
@@ -157,7 +170,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               ),
               if (account.access == null)
                 TextButton(
-                  onPressed: _busy ? null : controller.useLocalOnly,
+                  onPressed: busy ? null : controller.useLocalOnly,
                   child: const Text('Nastavi lokalno'),
                 ),
             ],
@@ -169,7 +182,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             'Otvori poveznicu iz e-pošte i provjeri potvrdu u aplikaciji.',
           ),
           TextButton(
-            onPressed: _busy || source == null
+            onPressed: busy || source == null
                 ? null
                 : () => _act(
                     source.sendVerification,
@@ -186,7 +199,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             children: [
               if (account.status != AccountStatus.expired)
                 TextButton(
-                  onPressed: _busy
+                  onPressed: busy
                       ? null
                       : () => _act(() async {
                           final currentSync = ref.read(workoutSyncProvider);
@@ -203,9 +216,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   ),
                 ),
               OutlinedButton(
-                onPressed: _busy
+                onPressed: busy
                     ? null
-                    : () => _act(() => _signOut(source, account.access)),
+                    : () => _act(
+                        () => _changeAccount(
+                          source,
+                          account.access,
+                          controller.signOut,
+                        ),
+                      ),
                 child: const Text('Odjavi se'),
               ),
             ],

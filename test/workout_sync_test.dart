@@ -9,7 +9,6 @@ import 'package:gymlog/features/sync/workout_sync.dart';
 import 'package:gymlog/features/sync/workout_wire.dart';
 import 'package:gymlog/features/workout/exercise_catalog.dart';
 import 'package:gymlog/features/workout/storage/workout_store.dart';
-import 'package:gymlog/features/workout/workout_draft.dart';
 import 'package:gymlog/features/workout/workout_repository.dart';
 import 'package:gymlog/features/workout/workout_session.dart';
 
@@ -187,48 +186,45 @@ void main() {
     },
   );
 
-  test(
-    'conflict and invalid nested records preserve valid history and exclude conflict prefill',
-    () async {
-      final local = _completed(2, repetitions: 10);
-      final older = _completed(
-        1,
-        completed: _time.subtract(const Duration(minutes: 2)),
-      );
-      final store = _pendingStore()..seed(local);
-      final auth = FakeAccounts()..uid = 'A';
-      final remote = FakeRemote()
-        ..data['A'] = {
-          local.id: _completed(2, repetitions: 8),
-          older.id: older,
-          _id(3): null,
-        };
-      final sync = _sync(WorkoutAccess(store, uid: 'A'), auth, remote);
-      addTearDown(sync.dispose);
-      await sync.request(reconcile: true);
-      expect(sync.view.recovery, RecoveryStatus.incomplete);
-      expect(sync.view.records[local.id], WorkoutSyncState.conflict);
-      expect(sync.view.records[_id(3)], WorkoutSyncState.rejected);
-      expect(sync.view.records[older.id], WorkoutSyncState.confirmed);
-      expect(
-        remote.data['A']?[local.id]?.exercises.first.sets.first.repetitions,
-        8,
-      );
-      final repository = LocalWorkoutRepository(store: store);
-      expect(
-        (await repository.loadHistory()).map((session) => session.toMap()),
-        [local.toMap(), older.toMap()],
-      );
-      final prefill = (await repository.prefill([
-        predefinedExercises.firstWhere((exercise) => exercise.id == _bench),
-      ])).single;
-      expect(prefill.notes, isNull);
-      expect(prefill.sets.map((set) => set.repetitions), [12, 0]);
-      expect(prefill.sets.map((set) => set.id), isNot(contains('set-1')));
-      expect(prefill.sets.last.assistanceKg, 2.5);
-      expect(remote.created, 0);
-    },
-  );
+  test('conflict and invalid nested records preserve valid history and exclude conflict prefill', () async {
+    final local = _completed(2, repetitions: 10);
+    final older = _completed(
+      1,
+      completed: _time.subtract(const Duration(minutes: 2)),
+    );
+    final store = _pendingStore()..seed(local);
+    final auth = FakeAccounts()..uid = 'A';
+    final remote = FakeRemote()
+      ..data['A'] = {
+        local.id: _completed(2, repetitions: 8),
+        older.id: older,
+        _id(3): null,
+      };
+    final sync = _sync(WorkoutAccess(store, uid: 'A'), auth, remote);
+    addTearDown(sync.dispose);
+    await sync.request(reconcile: true);
+    expect(sync.view.recovery, RecoveryStatus.incomplete);
+    expect(sync.view.records[local.id], WorkoutSyncState.conflict);
+    expect(sync.view.records[_id(3)], WorkoutSyncState.rejected);
+    expect(sync.view.records[older.id], WorkoutSyncState.confirmed);
+    expect(
+      remote.data['A']?[local.id]?.exercises.first.sets.first.repetitions,
+      8,
+    );
+    final repository = LocalWorkoutRepository(store: store);
+    expect((await repository.loadHistory()).map((session) => session.toMap()), [
+      local.toMap(),
+      older.toMap(),
+    ]);
+    final prefill = (await repository.prefill([
+      predefinedExercises.firstWhere((exercise) => exercise.id == _bench),
+    ])).single;
+    expect(prefill.notes, isNull);
+    expect(prefill.sets.map((set) => set.repetitions), [12, 0]);
+    expect(prefill.sets.map((set) => set.id), isNot(contains('set-1')));
+    expect(prefill.sets.last.assistanceKg, 2.5);
+    expect(remote.created, 0);
+  });
 
   test(
     'reconciliation follows tied-time pages and later recovers older work',

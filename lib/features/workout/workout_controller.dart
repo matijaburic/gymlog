@@ -44,6 +44,38 @@ final scopedWorkoutProvider =
       WorkoutController.new,
     );
 
+final accountTransitionProvider =
+    NotifierProvider<AccountTransition, ({WorkoutAccess? access})?>(
+      AccountTransition.new,
+    );
+
+class AccountTransition extends Notifier<({WorkoutAccess? access})?> {
+  @override
+  ({WorkoutAccess? access})? build() => null;
+
+  Future<void> run(
+    WorkoutAccess? access,
+    Future<void> Function(bool saved) action,
+  ) async {
+    if (state != null || !identical(ref.read(workoutAccessProvider), access)) {
+      return;
+    }
+    state = (access: access);
+    try {
+      final saved =
+          access == null ||
+          await ref.read(scopedWorkoutProvider(access).notifier)._drainWrites();
+      if (ref.mounted &&
+          !(access?.closed ?? false) &&
+          identical(ref.read(workoutAccessProvider), access)) {
+        await action(saved);
+      }
+    } finally {
+      if (ref.mounted) state = null;
+    }
+  }
+}
+
 enum WorkoutFailure { storage, stale, blockedUpgrade, outdatedStorage }
 
 class WorkoutView {
@@ -52,6 +84,7 @@ class WorkoutView {
     this.loading = false,
     this.busy = false,
     this.saving = false,
+    this.transitioning = false,
     this.showValidation = false,
     this.finished = false,
     this.failure,
@@ -61,11 +94,12 @@ class WorkoutView {
   final bool loading;
   final bool busy;
   final bool saving;
+  final bool transitioning;
   final bool showValidation;
   final bool finished;
   final WorkoutFailure? failure;
 
-  bool get writable => !loading && !busy && failure == null;
+  bool get writable => !loading && !busy && !transitioning && failure == null;
 }
 
 class WorkoutController extends Notifier<WorkoutView> {
@@ -75,10 +109,20 @@ class WorkoutController extends Notifier<WorkoutView> {
   Completer<void>? _operation;
   bool get _active => ref.mounted && !(_access?.closed ?? false);
 
-  Future<bool> flushBeforeSignOut() async {
+  bool _matchesTransition(({WorkoutAccess? access})? transition) =>
+      transition != null && identical(transition.access, _access);
+
+  bool get _transitioning =>
+      _matchesTransition(ref.read(accountTransitionProvider));
+
+  bool get _canEdit => _active && !_transitioning && state.writable;
+
+  Future<bool> _drainWrites() async {
+    // Let a newly created controller start its initial read before draining.
+    await Future<void>.value();
     await _operation?.future;
     await _pendingWrite;
-    return _failure == null || identical(_committed?.draft, _draft);
+    return _failure == null;
   }
 
   late WorkoutRepository _repository;
@@ -98,8 +142,11 @@ class WorkoutController extends Notifier<WorkoutView> {
     _repository = access == null
         ? ref.read(workoutRepositoryProvider)
         : LocalWorkoutRepository(store: access.store);
-    unawaited(Future.microtask(reload));
-    return const WorkoutView(loading: true);
+    ref.listen(accountTransitionProvider.select(_matchesTransition), (_, _) {
+      _publish();
+    });
+    unawaited(Future.microtask(_reload));
+    return WorkoutView(loading: true, transitioning: _transitioning);
   }
 
   void _publish() {
@@ -109,6 +156,7 @@ class WorkoutController extends Notifier<WorkoutView> {
       loading: _loading,
       busy: _busy,
       saving: _pendingWrite != null,
+      transitioning: _transitioning,
       showValidation: _showValidation,
       finished: _finished,
       failure: _failure,
@@ -126,7 +174,13 @@ class WorkoutController extends Notifier<WorkoutView> {
   }
 
   Future<void> reload() async {
+    if (!_active || _transitioning) return;
+    await _reload();
+  }
+
+  Future<void> _reload() async {
     if (!_active || _busy || _pendingWrite != null) return;
+    final operation = _operation = Completer<void>();
     _loading = true;
     _busy = true;
     _failure = null;
@@ -143,6 +197,8 @@ class WorkoutController extends Notifier<WorkoutView> {
     } catch (error) {
       _recordFailure(error, reload);
     } finally {
+      _operation = null;
+      operation.complete();
       _loading = false;
       _busy = false;
       _publish();
@@ -160,6 +216,7 @@ class WorkoutController extends Notifier<WorkoutView> {
 
   Future<void> retry() async {
     if (!_active ||
+        _transitioning ||
         _busy ||
         _pendingWrite != null ||
         _failure == WorkoutFailure.stale) {
@@ -201,7 +258,7 @@ class WorkoutController extends Notifier<WorkoutView> {
 
   void addSet(String exerciseId) {
     final draft = _draft;
-    if (!_active || !state.writable || draft == null) return;
+    if (!_canEdit || draft == null) return;
     final exercise = draft.session.exercises
         .where((entry) => entry.exerciseId == exerciseId)
         .firstOrNull;
@@ -233,7 +290,7 @@ class WorkoutController extends Notifier<WorkoutView> {
       _changeSets(exerciseId, (sets) => sets.where((set) => set.id != setId));
 
   void editSet(String exerciseId, String setId, SetField field, String text) {
-    if (!_active || !state.writable) return;
+    if (!_canEdit) return;
     final value = parseMeasurement(field, text).value;
     _changeSets(
       exerciseId,
@@ -253,7 +310,7 @@ class WorkoutController extends Notifier<WorkoutView> {
 
   void editCompact(String exerciseId, String text, {int? repetitionIndex}) {
     final draft = _draft;
-    if (!_active || !state.writable || draft == null) return;
+    if (!_canEdit || draft == null) return;
     final exercise = draft.session.exercises
         .where((entry) => entry.exerciseId == exerciseId)
         .firstOrNull;
@@ -308,7 +365,7 @@ class WorkoutController extends Notifier<WorkoutView> {
     Map<String, Map<String, String>>? editedInputs,
     Map<String, CompactExerciseInput>? editedCompactInputs,
   }) {
-    if (!_active || !state.writable || _draft == null) return;
+    if (!_canEdit || _draft == null) return;
     final draft = _draft!;
     _draft = draft.withExercises(
       [
@@ -355,7 +412,7 @@ class WorkoutController extends Notifier<WorkoutView> {
     Future<void> Function() action, {
     required Future<void> Function() retry,
   }) async {
-    if (!_active || !state.writable || _committed == null) return;
+    if (!_canEdit || _committed == null) return;
     final operation = _operation = Completer<void>();
     _busy = true;
     _publish();

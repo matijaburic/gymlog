@@ -49,8 +49,7 @@ class AccountView {
 
 /// Each activation has a fresh identity, including a return to the same UID.
 class WorkoutAccess {
-  WorkoutAccess(this.store, {this.uid, bool Function()? isCurrent})
-    : _isCurrent = isCurrent;
+  WorkoutAccess(this.store, {this.uid, this._isCurrent});
 
   final SyncWorkoutStore store;
   final String? uid;

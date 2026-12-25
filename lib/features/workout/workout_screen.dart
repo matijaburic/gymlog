@@ -47,6 +47,8 @@ class _ActiveWorkoutScreen extends ConsumerStatefulWidget {
 class _WorkoutScreenState extends ConsumerState<_ActiveWorkoutScreen> {
   bool get _active => mounted && !(widget.access?.closed ?? false);
 
+  bool get _canEdit => _active && ref.read(widget.provider).writable;
+
   @override
   void initState() {
     super.initState();
@@ -56,22 +58,23 @@ class _WorkoutScreenState extends ConsumerState<_ActiveWorkoutScreen> {
   }
 
   Future<void> _pick(WorkoutDraft draft) async {
+    if (!_canEdit) return;
     final exercises = draft.session.exercises;
     final selected = await showExercisePicker(
       context,
       catalog: ref.read(exerciseCatalogProvider),
       selected: exercises,
     );
-    if (!_active || selected == null) return;
+    if (!_canEdit || selected == null) return;
     final ids = selected.map((exercise) => exercise.exerciseId).toSet();
     final removed = exercises.where((item) => !ids.contains(item.exerciseId));
-    if (await _confirmRemoval(draft, removed) && _active) {
+    if (await _confirmRemoval(draft, removed) && _canEdit) {
       await ref.read(widget.provider.notifier).replaceExercises(ids);
     }
   }
 
   Future<void> _remove(WorkoutDraft draft, WorkoutExercise exercise) async {
-    if (await _confirmRemoval(draft, [exercise]) && _active) {
+    if (_canEdit && await _confirmRemoval(draft, [exercise]) && _canEdit) {
       await ref
           .read(widget.provider.notifier)
           .replaceExercises(
@@ -222,6 +225,13 @@ class _WorkoutScreenState extends ConsumerState<_ActiveWorkoutScreen> {
             ),
           ),
         ],
+        if (view.transitioning) ...[
+          const SizedBox(height: 8),
+          const Semantics(
+            liveRegion: true,
+            child: Text('Promjena računa u tijeku…'),
+          ),
+        ],
         if (view.saving || view.busy) ...[
           const SizedBox(height: 8),
           Semantics(liveRegion: true, child: const Text('Spremanje…')),
@@ -258,7 +268,11 @@ class _StorageMessage extends StatelessWidget {
       children: [
         WorkoutValidationMessage(message),
         TextButton(
-          onPressed: stale ? controller.reload : controller.retry,
+          onPressed: view.transitioning
+              ? null
+              : stale
+              ? controller.reload
+              : controller.retry,
           child: Text(stale ? 'Ponovno učitaj trening' : 'Pokušaj ponovno'),
         ),
       ],

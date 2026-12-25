@@ -60,8 +60,8 @@ class WorkoutSync {
   WorkoutSync(
     this._access,
     this._backend, {
-    required Future<void> Function(BackendFailureKind) authorizationFailed,
-  }) : _authorizationFailed = authorizationFailed;
+    required this._authorizationFailed,
+  });
 
   static const _cooldown = Duration(seconds: 30);
 

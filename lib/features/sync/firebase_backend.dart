@@ -37,9 +37,8 @@ Future<BackendBootstrap> bootstrapBackend() async {
       throw const FormatException('Unsupported emulator target');
     }
     final app = emulator
-        ? await Firebase.initializeApp(
-            demoProjectId: _project,
-          ).timeout(_deadline)
+        ? await Firebase.initializeApp(demoProjectId: _project)
+              .timeout(_deadline)
         : await Firebase.initializeApp(
             name: 'gymlog-firebase',
             options: _configuredOptions(),
@@ -174,9 +173,9 @@ class _FirestoreWorkouts implements RemoteWorkouts {
         check();
         // Firestore appends __name__ in the same descending direction, and
         // FlutterFire's document cursor explicitly includes that tie-breaker.
-        Query<Map<String, dynamic>> query = _collection(
-          uid,
-        ).orderBy('completedAtMs', descending: true).limit(_pageSize);
+        Query<Map<String, dynamic>> query = _collection(uid)
+            .orderBy('completedAtMs', descending: true)
+            .limit(_pageSize);
         if (cursor != null) {
           query = query.startAfterDocument(cursor as DocumentSnapshot);
         }

@@ -43,8 +43,7 @@ abstract class SyncWorkoutStore implements WorkoutStore {
 
   @override
   Future<List<String>> readHistory() async => [
-    for (final record in (await readRecords()).values)
-      if (record.payload case final payload?) payload,
+    for (final record in (await readRecords()).values) ?record.payload,
   ];
 }
 

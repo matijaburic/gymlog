@@ -34,9 +34,12 @@ can continue editing when its authorization check encounters a network
 failure. Foregrounding and explicit refresh recheck authentication and pilot
 access. A definitive access failure stops sync, closes the active workout
 scope, and preserves committed local data. A remote access failure also clears
-cached admission before another check. On voluntary sign-out GymLog waits for
-the local editor save queue and offers an explicit choice if edits could not
-be saved. The user can sign out while remote operations are in flight.
+cached admission before another check. During voluntary sign-in and sign-out, GymLog pauses new editor operations
+for the current scope across routes, then drains the accepted local writes.
+If saving fails, cancel and retry from Trening, or explicitly discard the
+unsaved changes. Cancellation or an authentication failure releases the
+editor pause and preserves the draft in memory. Authentication does not
+wait on remote synchronization.
 
 An offline device cannot immediately observe remote revocation. Firebase ID
 tokens typically last an hour. Revoking the admission document stops future
@@ -275,23 +278,22 @@ replace a restore-tested backup.
 
 ## Verification status for this candidate
 
-The approved base matched remote `main`. Cloud did not have Flutter, Dart,
-the Android SDK or `adb`. The official Flutter SDK download returned HTTP
-403. Dart source was parsed and formatted with a WASM Dart formatter. A synthetic SQL-level fixture passed payload and
-revision preservation, rollback and scoped session-ID isolation against the
-candidate SQLite schema. This check exercised SQL, with Android's
-SQLiteOpenHelper lifecycle still pending. The official Flutter lockfile check, formatter, analysis, tests and Android and
-Web release builds remain unexecuted. Firebase package versions and lock
-hashes were resolved against published package metadata and need
-`flutter pub get --enforce-lockfile` on the official Flutter runner.
-Node dependencies installed and the rules and seed scripts passed syntax
-checks. The Firebase CLI passed its Java startup check, then failed to
-download `cloud-firestore-emulator-v1.22.0.jar` from Google Cloud Storage.
-The Firestore rules assertions did not run. An Auth Emulator REST smoke
-script passed synthetic email/password sign-in, email verification and
-password-reset code issuance. Its enclosing CLI exited with an update-check
-error after the script passed because its default config directory was
-unwritable. The smoke script did not exercise the Flutter sign-in screen.
+The coordinator verified the original draft PR candidate `77aba0c` using
+SHA-256-verified Flutter 3.50.4 and Dart 3.14.4. Enforced lockfile resolution
+and all 44 Flutter tests passed. Locked `npm ci` and all six Firestore
+Security Rules tests passed on the actual Firestore emulator. The Android
+workflow run [51806536536](https://github.com/matijaburic/gymlog/actions/runs/51806536536)
+stopped at the official format check before analysis, tests or build.
+The follow-up addresses the reported formatting and analyzer diagnostics,
+excludes the installed Firebase CLI dependencies from Dart analysis, and
+adds app-level regression tests for the voluntary account-transition races.
+The follow-up still requires verification on the official SDK.
+
+Cloud separately exercised the SQLite migration and rollback SQL with
+synthetic rows, and verified login, email verification and password-reset
+code issuance through the Auth Emulator REST API. Those checks covered
+the SQL schema and REST surface. Flutter and the Android toolchain were
+unavailable in Cloud, where the official Flutter SDK download returned 403.
 
 Android-to-fresh-Web recovery and the reverse direction, Web same-origin
 migration and stale tabs, offline edit/restart/reconnect, device

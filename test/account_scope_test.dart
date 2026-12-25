@@ -129,10 +129,13 @@ void main() {
       storeA.holdWrites = writing;
       final starting = draft.start();
       var flushed = false;
-      final finishing = draft.flushBeforeSignOut().then((saved) {
-        expect(saved, isTrue);
-        flushed = true;
-      });
+      final finishing = container.read(accountTransitionProvider.notifier).run(
+        access,
+        (saved) async {
+          expect(saved, isTrue);
+          flushed = true;
+        },
+      );
       await _settle();
       expect(flushed, isFalse);
       writing.complete();

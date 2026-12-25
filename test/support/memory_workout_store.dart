@@ -33,8 +33,9 @@ class MemoryWorkoutStore extends SyncWorkoutStore {
 
   @override
   Future<bool> applyRecords(Map<String, WorkoutChange> changes) async {
-    if (failAcknowledgment)
+    if (failAcknowledgment) {
       throw StateError('Synthetic acknowledgment failure');
+    }
     for (final change in changes.entries) {
       if (_completed[change.key] != change.value.expected) return false;
     }
