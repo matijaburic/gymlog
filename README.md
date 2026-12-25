@@ -5,7 +5,9 @@ and the web. Phase 1 provides the Croatian app shell, responsive navigation and
 theme controls. Phase 2 adds the exercise catalog, multi-select picker and
 workout data models. Phase 3 adds local workout logging and completed history.
 Phase 4A adds optional account-scoped synchronization. The
-default launch uses local storage and does not initialize Firebase.
+default launch uses local storage and does not initialize Firebase. The
+[exercise progress review candidate](https://github.com/matijaburic/gymlog/issues/13)
+adds **Napredak** for actual per-exercise results, charts and personal records.
 
 See the [project context](docs/PROJECT_CONTEXT.md) for requirements and design
 decisions and the [roadmap](docs/ROADMAP.md) for current status and planned work.
@@ -66,6 +68,9 @@ and user-scoped profile access. Workout tests use synthetic records for draft
 restoration, set edits, picker removal, prefill, atomic promotion and stale
 revisions. Compact-entry coverage includes clearing a box, retaining gaps in a
 restored draft, shared decimal weight and preserving sets that need details.
+Progress tests cover actual session maxima and corresponding repetitions,
+missing measurements, recorded zero, personal records, valid changes, chart
+gaps, exercise search, narrow and wide layouts, and account isolation.
 
 ## Build and preview
 
@@ -106,8 +111,8 @@ configuration is included in the default local-only mode. The optional `build_nu
 an increasing versionCode for the upgrade rehearsal without a source change.
 The configured Firebase pilot mode and separate encrypted Web pilot workflow
 are available for owner-approved live recovery testing. They upload only
-encrypted configured artifacts; see the [runbook](docs/SYNC_RECOVERY.md#configured-pilot-artifact-delivery-unexecuted).
-Actual configuration, protected builds and recovery remain pending.
+encrypted configured artifacts; see the [runbook](docs/SYNC_RECOVERY.md#configured-pilot-artifact-delivery-builds-verified).
+Both configured pilot builds and private artifact delivery have been verified; live account recovery and independent signing backup remain pending.
 
 ## Local workout data
 

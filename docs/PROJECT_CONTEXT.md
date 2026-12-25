@@ -224,11 +224,49 @@ verification status.
   client identifiers, and uploads only encrypted configured artifacts for an
   explicitly supplied public recipient certificate. The private recipient key
   stays outside GitHub. The ordinary debug Android and Web workflows and
-  default local-only signed APK remain independent. Actual environment setup,
-  protected runs and private delivery remain pending validation.
-  No Firebase client configuration, private credentials, real data or signing
-  key backup is committed or included in a plaintext public artifact.
+  default local-only signed APK remain independent. [PR #12](https://github.com/matijaburic/gymlog/pull/12)
+  is merged. Both configured [Web](https://github.com/matijaburic/gymlog/actions/runs/51862632441)
+  and [signed Android +5](https://github.com/matijaburic/gymlog/actions/runs/51863258380)
+  pilots passed formatting, analysis, all 48 Flutter tests and encrypted
+  artifact delivery. Independent decryption and APK verification confirmed the
+  approved signer, app ID and versionCode 5. The APK was delivered privately.
+  Live recovery, verified pilot account/admission and independent signing
+  backup are still pending. No Firebase client configuration, private
+  credentials, real data or signing key backup is committed or included in a
+  plaintext public artifact.
 - When the repository becomes private, recheck GitHub plan support for
   environments, secrets, approvals and build minutes before changing visibility.
   Plan Play App Signing and a recoverable signing key before any publication.
   A different certificate cannot upgrade an existing sideloaded install in place.
+
+## Exercise progress analytics — owner-approved independent implementation trial
+
+[Issue #13](https://github.com/matijaburic/gymlog/issues/13) defines the first
+exercise-specific Napredak screen. The owner authorized this separate trial
+after the configured builds, without waiting for manual recovery or hosting.
+The implementation is proposed for review, not merged or deployed.
+
+- Read completed workouts only from the existing account-scoped history
+  provider. Reuse its access gate and recovery state; hide data during
+  transitions, reset selection when the access activation changes, and
+  exclude conflicting or not-yet-classified account records. Local-only data
+  remains local-only. No schema, Firebase, sync, rules or signing changes.
+- Select an exercise by stable catalog ID using the existing diacritic-insensitive
+  search. Each completed workout containing that exercise contributes one point
+  ordered by completion date and stable session ID, retaining a missing
+  measurement as null. Use the maximum actual external weight; for ties, prefer
+  recorded repetitions and then the original set order. Keep the repetition count
+  of that same set, including null. Explicit bodyweight, assisted and band modes
+  are not assumed to be comparable external weight; no body-mass estimate,
+  assistance-to-load conversion, or estimated 1RM.
+- If a workout has no comparable weight, its highest actual repetition count
+  is shown with missing weight clearly identified. Separate chronological
+  weight and repetition charts leave gaps for missing measurements; repetition-only
+  results use hollow markers and do not connect to weight-associated results.
+  Exact per-session values remain accessible as text. The repetition record is the
+  highest actual repetition count in any recorded set, not an estimated maximum.
+- Compare the last two completed workouts containing the selected exercise
+  without skipping missing measurements. Weight change requires two recorded
+  loads; percent change is valid only for a positive earlier load. Personal
+  records, empty states and statistics are derived solely from real stored
+  measurements. Preserve Croatian UI, themes and responsive layout.

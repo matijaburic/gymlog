@@ -322,7 +322,7 @@ Flutter's `--dart-define-from-file` with these keys.
 Never use service-account credentials or other privileged secrets as client
 configuration.
 
-### Configured pilot artifact delivery (unexecuted)
+### Configured pilot artifact delivery (builds verified)
 
 Keep the existing ordinary workflows separate. The signed Android dispatch
 defaults to local-only; Firebase mode requires an explicit increasing
@@ -350,11 +350,18 @@ build privately. A public encrypted artifact is not an owner signing-key
 backup, and no signing material is exported by either build. Verify
 end-to-end artifact decryption and the configured app's runtime behavior
 before claiming success. Use a disposable synthetic Firebase account; active
-drafts and local-only history do not synchronize. No actual configuration,
-environment changes, test identity, protected build or live recovery are
-claimed from this workflow. The authorized Phase 4B operator must test the actual rules,
-index behavior, verified recovery in both directions and persistent-signing
-continuity before using real data or authorizing Phase 5.
+drafts and local-only history do not synchronize.
+
+On 2026-12-26 the owner-approved [Web pilot](https://github.com/matijaburic/gymlog/actions/runs/51862632441)
+and [signed Android +5 pilot](https://github.com/matijaburic/gymlog/actions/runs/51863258380)
+passed formatting, analysis, all 48 Flutter tests, encryption and upload.
+The coordinator verified both encrypted ZIP digests, independently decrypted
+both builds in a private workspace, checked the extracted Web bundle and the
+APK's exact approved signer, package and versionCode 5, and privately delivered
+the configured APK. No test identity, admission or live recovery is claimed.
+The authorized Phase 4B operator must test the actual rules, index behavior,
+verified recovery in both directions, configured-app upgrade continuity and
+owner-held signing-key backup before using real data or authorizing Phase 5.
 
 The remote copy provides device-loss recovery for server-confirmed completed
 workouts. Active drafts and pending workouts can be lost when an Android app

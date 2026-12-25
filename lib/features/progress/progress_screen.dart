@@ -1,17 +1,525 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/destination.dart';
 import '../../shared/empty_panel.dart';
+import '../profile/account_status.dart';
+import '../sync/account_controller.dart';
+import '../sync/workout_sync.dart';
+import '../workout/exercise.dart';
+import '../workout/exercise_catalog.dart';
+import '../workout/storage/workout_store.dart';
+import '../workout/workout_controller.dart';
+import '../workout/workout_draft.dart';
+import 'exercise_progress.dart';
+import 'progress_chart.dart';
 
-class ProgressScreen extends StatelessWidget {
+class ProgressScreen extends ConsumerWidget {
   const ProgressScreen({super.key});
 
   @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final account = ref.watch(accountProvider);
+    final access = account.access;
+    if (ref.watch(accountTransitionProvider) != null ||
+        (access?.closed ?? false)) {
+      return const Center(
+        child: CircularProgressIndicator(
+          semanticsLabel: 'Promjena računa u tijeku',
+        ),
+      );
+    }
+    if (access == null && ref.watch(backendBootstrapProvider).configured) {
+      return WorkoutAccountGate(status: account.status);
+    }
+    return _ScopedProgress(key: ObjectKey(access), access: access);
+  }
+}
+
+/// The selection belongs to this access activation, not to the app or UID.
+/// A new activation discards it and the entire previous history presentation.
+class _ScopedProgress extends ConsumerStatefulWidget {
+  const _ScopedProgress({super.key, required this.access});
+
+  final WorkoutAccess? access;
+
+  @override
+  ConsumerState<_ScopedProgress> createState() => _ScopedProgressState();
+}
+
+class _ScopedProgressState extends ConsumerState<_ScopedProgress> {
+  String? _selectedId;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          identical(ref.read(workoutAccessProvider), widget.access)) {
+        unawaited(
+          ref
+              .read(workoutSyncProvider)
+              ?.request(reconcile: true, historyEntry: true),
+        );
+      }
+    });
+  }
+
+  Future<void> _pick(List<Exercise> catalog) async {
+    final result = await showDialog<Exercise>(
+      context: context,
+      builder: (context) {
+        final picker = _ProgressExercisePicker(catalog: catalog);
+        if (MediaQuery.sizeOf(context).width < 640) {
+          return Dialog.fullscreen(child: picker);
+        }
+        return Dialog(
+          clipBehavior: Clip.antiAlias,
+          constraints: const BoxConstraints(maxWidth: 560, maxHeight: 680),
+          child: picker,
+        );
+      },
+    );
+    if (!mounted || result == null || (widget.access?.closed ?? false)) return;
+    if (!identical(ref.read(workoutAccessProvider), widget.access)) return;
+    setState(() => _selectedId = result.id);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return EmptyPanel(
-      icon: Destination.progress.icon,
-      title: 'Još nema podataka',
-      message: 'Nakon prvih treninga ovdje ćeš moći pratiti svoj napredak.',
+    final access = widget.access;
+    final catalog = ref.watch(exerciseCatalogProvider);
+    final selected = catalog
+        .where((value) => value.id == _selectedId)
+        .firstOrNull;
+    final liveSync = ref.watch(syncViewProvider).asData?.value;
+    final sync = access?.uid == null
+        ? null
+        : identical(access, liveSync?.access)
+        ? liveSync
+        : const SyncView();
+    final conflicts = {
+      for (final record
+          in sync?.records.entries ??
+              const <MapEntry<String, WorkoutSyncState>>[])
+        if (record.value == WorkoutSyncState.conflict) record.key,
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        OutlinedButton(
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(0, 52),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          ),
+          onPressed: () => _pick(catalog),
+          child: Row(
+            children: [
+              const Icon(Icons.search),
+              const SizedBox(width: 12),
+              Expanded(child: Text(selected?.name ?? 'Odaberi vježbu')),
+              const Icon(Icons.expand_more),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (sync != null && sync.recovery != RecoveryStatus.restored) ...[
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              '${recoveryLabel(sync.recovery)!}. '
+              'Napredak možda nije potpun.',
+            ),
+          ),
+          if (sync.recovery == RecoveryStatus.incomplete)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                onPressed: () => ref
+                    .read(workoutSyncProvider)
+                    ?.request(reconcile: true, deliberate: true),
+                child: const Text('Pokušaj ponovno'),
+              ),
+            ),
+          const SizedBox(height: 12),
+        ],
+        if (conflicts.isNotEmpty) ...[
+          const Text('Treninzi sa sukobom zapisa nisu uključeni u napredak.'),
+          const SizedBox(height: 12),
+        ],
+        ref
+            .watch(workoutHistoryProvider)
+            .when(
+              skipLoadingOnRefresh: false,
+              skipLoadingOnReload: false,
+              loading: () => const Center(
+                child: CircularProgressIndicator(
+                  semanticsLabel: 'Učitavanje napretka',
+                ),
+              ),
+              error: (error, _) => Column(
+                children: [
+                  EmptyPanel(
+                    icon: Icons.error_outline,
+                    title: 'Napredak nije dostupan',
+                    message: error is BlockedWorkoutUpgrade
+                        ? 'Zatvori druge kartice GymLoga i pokušaj ponovno.'
+                        : error is OutdatedWorkoutStorage
+                        ? 'Ponovno učitaj stranicu za pristup novijoj pohrani treninga.'
+                        : 'Provjeri pohranu i pokušaj ponovno.',
+                  ),
+                  TextButton(
+                    onPressed: () => ref.invalidate(workoutHistoryProvider),
+                    child: const Text('Pokušaj ponovno'),
+                  ),
+                ],
+              ),
+              data: (sessions) {
+                if (selected == null) {
+                  return EmptyPanel(
+                    icon: Destination.progress.icon,
+                    title: sessions.isEmpty
+                        ? 'Još nema podataka'
+                        : 'Odaberi vježbu za napredak',
+                    message: 'Odaberi vježbu za pregled zapisanih rezultata.',
+                  );
+                }
+                // Until synchronization reads a row's status, we cannot
+                // distinguish that row from a stored unresolved conflict.
+                final eligibleSessions = sync == null
+                    ? sessions
+                    : sessions
+                          .where(
+                            (session) => sync.records.containsKey(session.id),
+                          )
+                          .toList();
+                final waitingForStatus =
+                    eligibleSessions.length < sessions.length;
+                final progress = calculateExerciseProgress(
+                  eligibleSessions,
+                  selected.id,
+                  excludedSessionIds: conflicts,
+                );
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (waitingForStatus) ...[
+                      const Text(
+                        'Čeka provjeru stanja nekih treninga. '
+                        'Napredak možda nije potpun.',
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    if (progress.points.isEmpty)
+                      EmptyPanel(
+                        icon: Destination.progress.icon,
+                        title: 'Još nema podataka',
+                        message: waitingForStatus
+                            ? 'Rezultati će se prikazati nakon provjere stanja zapisa.'
+                            : 'Nema završenih treninga s tom vježbom.',
+                      )
+                    else
+                      _ProgressResults(progress: progress),
+                  ],
+                );
+              },
+            ),
+      ],
+    );
+  }
+}
+
+class _ProgressExercisePicker extends StatefulWidget {
+  const _ProgressExercisePicker({required this.catalog});
+
+  final List<Exercise> catalog;
+
+  @override
+  State<_ProgressExercisePicker> createState() =>
+      _ProgressExercisePickerState();
+}
+
+class _ProgressExercisePickerState extends State<_ProgressExercisePicker> {
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final results = findExercises(widget.catalog, query: _search.text);
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Odaberi vježbu',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Zatvori odabir',
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ),
+            TextField(
+              controller: _search,
+              textInputAction: TextInputAction.search,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: 'Pretraži vježbe',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _search.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Očisti pretragu',
+                        onPressed: () => setState(_search.clear),
+                        icon: const Icon(Icons.clear),
+                      ),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: results.isEmpty
+                  ? const Center(child: Text('Nema vježbi za ovaj odabir.'))
+                  : ListView.builder(
+                      key: ValueKey(_search.text),
+                      itemCount: results.length,
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      itemBuilder: (context, index) {
+                        final exercise = results[index];
+                        return ListTile(
+                          key: ValueKey(exercise.id),
+                          title: Text(exercise.name),
+                          subtitle: Text(
+                            '${exercise.muscleGroup.label} · ${exercise.type.label}',
+                          ),
+                          onTap: () => Navigator.of(context).pop(exercise),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+String _resultLabel(ExerciseProgressPoint? point) {
+  if (point == null) return '—';
+  final weight = point.weightKg;
+  final repetitions = point.repetitions;
+  if (weight == null && repetitions == null) return 'Nema mjerenja';
+  if (weight == null) {
+    return '$repetitions pon. · težina nije zapisana';
+  }
+  return '${formatMeasurement(weight)} kg · ${repetitions ?? '—'} pon.';
+}
+
+String _signedMeasurement(double? value, String unit) {
+  if (value == null) return '—';
+  final rounded = double.parse(value.toStringAsFixed(3));
+  if (rounded == 0 && value != 0) {
+    return value > 0 ? '< +0,001$unit' : '> −0,001$unit';
+  }
+  return '${rounded > 0 ? '+' : ''}${formatMeasurement(rounded)}$unit';
+}
+
+class _ProgressResults extends StatelessWidget {
+  const _ProgressResults({required this.progress});
+
+  final ExerciseProgress progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final locale = MaterialLocalizations.of(context);
+    final theme = Theme.of(context);
+    String date(DateTime value) => locale.formatCompactDate(value.toLocal());
+    final record = progress.weightRecord;
+    final repRecord = progress.repRecord;
+    final current = progress.current;
+    final previous = progress.previous;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _StatsCard(
+          title: 'Usporedba treninga',
+          entries: [
+            (
+              'Prethodni rezultat',
+              _resultLabel(previous),
+              previous == null ? null : date(previous.completedAt),
+            ),
+            (
+              'Trenutačni rezultat',
+              _resultLabel(current),
+              current == null ? null : date(current.completedAt),
+            ),
+            (
+              'Promjena težine',
+              _signedMeasurement(progress.weightChangeKg, ' kg'),
+              null,
+            ),
+            (
+              'Promjena (%)',
+              _signedMeasurement(progress.weightChangePercent, '%'),
+              null,
+            ),
+          ],
+          footer:
+              'Usporedba zadnja dva završena treninga s ovom vježbom. '
+              'Postotak se računa samo uz pozitivnu prethodnu težinu.',
+        ),
+        const SizedBox(height: 12),
+        _StatsCard(
+          title: 'Osobni rekordi',
+          entries: [
+            (
+              'Najveća težina',
+              _resultLabel(record),
+              record == null ? null : date(record.completedAt),
+            ),
+            (
+              'Najviše ponavljanja',
+              repRecord == null ? '—' : '${repRecord.repetitions} pon.',
+              repRecord == null
+                  ? null
+                  : '${date(repRecord.completedAt)} · ${repRecord.weightKg == null ? 'bez usporedive težine' : '${formatMeasurement(repRecord.weightKg!)} kg'}',
+            ),
+          ],
+          footer: 'Stvarno zapisane serije, bez procijenjenih maksimuma.',
+        ),
+        const SizedBox(height: 12),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final weight = ProgressChart(
+              points: progress.points,
+              repetitions: false,
+            );
+            final reps = ProgressChart(
+              points: progress.points,
+              repetitions: true,
+            );
+            return constraints.maxWidth >= 700
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: weight),
+                      const SizedBox(width: 12),
+                      Expanded(child: reps),
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [weight, const SizedBox(height: 12), reps],
+                  );
+          },
+        ),
+        const SizedBox(height: 20),
+        Semantics(
+          header: true,
+          child: Text(
+            'Rezultati po treningu',
+            style: theme.textTheme.titleLarge,
+          ),
+        ),
+        const SizedBox(height: 8),
+        for (final point in progress.points.reversed)
+          Card(
+            color: theme.colorScheme.surfaceContainer,
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              key: ValueKey(point.sessionId),
+              title: Text(_resultLabel(point)),
+              subtitle: Text(
+                locale.formatFullDate(point.completedAt.toLocal()),
+              ),
+              trailing: point.repetitionsOnly
+                  ? const Tooltip(
+                      message: 'Najviše ponavljanja bez usporedive težine',
+                      child: Icon(Icons.info_outline),
+                    )
+                  : null,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _StatsCard extends StatelessWidget {
+  const _StatsCard({
+    required this.title,
+    required this.entries,
+    required this.footer,
+  });
+
+  final String title;
+  final List<(String, String, String?)> entries;
+  final String footer;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      color: theme.colorScheme.surfaceContainer,
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(title, style: theme.textTheme.titleLarge),
+            ),
+            const SizedBox(height: 12),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.maxWidth >= 480
+                    ? (constraints.maxWidth - 12) / 2
+                    : constraints.maxWidth;
+                return Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: [
+                    for (final (label, value, detail) in entries)
+                      SizedBox(
+                        width: width,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(label, style: theme.textTheme.bodySmall),
+                            Text(value, style: theme.textTheme.titleMedium),
+                            if (detail != null)
+                              Text(detail, style: theme.textTheme.bodySmall),
+                          ],
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+            Text(footer, style: theme.textTheme.bodySmall),
+          ],
+        ),
+      ),
     );
   }
 }
