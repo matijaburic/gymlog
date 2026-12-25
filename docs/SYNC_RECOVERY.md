@@ -287,7 +287,11 @@ hashes were resolved against published package metadata and need
 Node dependencies installed and the rules and seed scripts passed syntax
 checks. The Firebase CLI passed its Java startup check, then failed to
 download `cloud-firestore-emulator-v1.22.0.jar` from Google Cloud Storage.
-The Firestore rules assertions did not run.
+The Firestore rules assertions did not run. An Auth Emulator REST smoke
+script passed synthetic email/password sign-in, email verification and
+password-reset code issuance. Its enclosing CLI exited with an update-check
+error after the script passed because its default config directory was
+unwritable. The smoke script did not exercise the Flutter sign-in screen.
 
 Android-to-fresh-Web recovery and the reverse direction, Web same-origin
 migration and stale tabs, offline edit/restart/reconnect, device
