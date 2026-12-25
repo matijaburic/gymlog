@@ -227,9 +227,9 @@ class _WorkoutScreenState extends ConsumerState<_ActiveWorkoutScreen> {
         ],
         if (view.transitioning) ...[
           const SizedBox(height: 8),
-          const Semantics(
+          Semantics(
             liveRegion: true,
-            child: Text('Promjena računa u tijeku…'),
+            child: const Text('Promjena računa u tijeku…'),
           ),
         ],
         if (view.saving || view.busy) ...[
