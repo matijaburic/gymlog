@@ -94,12 +94,15 @@ The following requirements and implementation details were merged in
   time for a future user-scoped query. Keep every set in its original order
   for future prefilling.
 
-## Phase 3 local workout storage (implementation candidate, not merged)
+## Phase 3 local workout storage and compact entry
 
 The owner delegated the storage sequence decision to the coordinator and
 planning task. [Issue #5](https://github.com/matijaburic/gymlog/issues/5)
-records the agreed sequence. Phase 3 implements local-first logging and
-history. Verified account-scoped recovery follows before real-data use.
+records the agreed sequence. [PR #6](https://github.com/matijaburic/gymlog/pull/6)
+provides local-first logging and history, with 31 passing Flutter tests and
+separate successful Android and Web builds. The owner approved the compact
+editor and merge on 2026-12-25. Real-device storage and signed-upgrade
+verification and account-scoped recovery remain required before real-data use.
 Firebase provisioning, signing key placement and merging all require separate
 owner approval.
 
