@@ -210,7 +210,7 @@ persistently signed Phase 3 baseline where possible. If the signer differs,
 a clean synthetic installation requires separate approval. Never uninstall
 an installation that contains real or unsynced workout data.
 
-### Protected pilot workflow (runtime verification pending)
+### Protected pilot workflow (signed update verified; other gates pending)
 
 The owner approved a dedicated persistent pilot signer in the GitHub
 `gymlog-android-signing` environment, restricted to `main` and requiring owner
@@ -221,23 +221,21 @@ actions, avoids shared executable dependency caches from unsigned workflows,
 validates any versionCode override, runs formatting, analysis and Flutter
 tests, and removes its restricted temporary keystore on exit. Only
 an APK whose public signer fingerprint matches the configured pilot signer
-is uploaded. The fingerprint is public certificate metadata. The APK contains
-no active Firebase configuration and uses local-only storage. Artifacts in a
-public repository are not private delivery. This workflow does not publish or
+is uploaded. The fingerprint is public certificate metadata. The default signed APK contains no active Firebase configuration and uses
+local-only storage. Artifacts in a public repository are not private delivery. This workflow does not publish or
 deploy. Do not use the protected signing environment on a PR or fork.
 
-First protected local-only signing run [51832061216](https://github.com/matijaburic/gymlog/actions/runs/51832061216)
-on 2026-12-25 passed formatting, analysis, all 48 Flutter tests and APK
-compilation, but the certificate comparison failed and artifact upload was
-skipped. The actual APK digest was not logged; do not conclude whether
-the keystore or the packaged signer differs. No signed APK is available yet.
-
-The second protected run [51843242492](https://github.com/matijaburic/gymlog/actions/runs/51843242492)
-also passed all 48 Flutter tests, analysis, formatting and compilation.
-The protected keystore's certificate matched the approved fingerprint.
-Android's verification command reported one signer, but its displayed
-certificate digest was not captured by the text parser; the upload was
-correctly blocked. The actual APK's certificate is still unverified.
+The first two protected runs failed closed at certificate comparison.
+The direct APK verification API introduced in PR #11 succeeded on
+[run +3](https://github.com/matijaburic/gymlog/actions/runs/51845482081)
+and [run +4](https://github.com/matijaburic/gymlog/actions/runs/51852899979).
+Both passed formatting, static analysis and 48 Flutter tests. Independent
+verification of the downloaded APKs confirmed the same approved public signer
+and application ID, with versionCode 3 and 4 respectively. The owner confirmed
+completed-workout retention after the in-place update on 2026-12-25
+([issue evidence](https://github.com/matijaburic/gymlog/issues/7#issuecomment-8078068426)).
+Draft and theme retention were not separately confirmed. These two builds
+used the same schema; the legacy migration acceptance remains separate.
 
 The workflow checks the protected PKCS12 public certificate before compilation,
 against the same approved fingerprint used to verify the final APK. The
@@ -248,7 +246,7 @@ the verified X.509 certificate bytes for comparison to the approved digest.
 Only public signer count and SHA-256 metadata are logged. A failure at either checkpoint must stop artifact upload.
 Never change the approved fingerprint merely to make a run pass.
 
-With owner approval of the protected job, run the signed workflow twice on `main`,
+For future signing changes, with owner approval of the protected job, run the signed workflow twice on `main`,
 with the second versionCode strictly greater than the first (for example 3
 and 4 for the current pubspec). Record the commit, job links, artifact digests,
 actual matching signer fingerprints and application IDs before installing.
@@ -322,7 +320,39 @@ Flutter's `--dart-define-from-file` with these keys.
 - `GYMLOG_FIREBASE_AUTH_DOMAIN` for Web
 
 Never use service-account credentials or other privileged secrets as client
-configuration. The authorized Phase 4B operator must test the actual rules,
+configuration.
+
+### Configured pilot artifact delivery (proposed, unexecuted)
+
+Keep the existing ordinary workflows separate. The signed Android dispatch
+defaults to local-only; Firebase mode requires an explicit increasing
+versionCode (greater than the tested baseline 4), a protected
+`GYMLOG_ANDROID_PILOT_FIREBASE_JSON` client configuration, and a public
+recipient certificate. A separate main-only manual Web pilot workflow uses
+the independently protected `gymlog-firebase-web` environment and
+`GYMLOG_WEB_PILOT_FIREBASE_JSON`; never grant this workflow signing secrets.
+Both secrets contain only the exact Dart define keys above. No service-account
+or administrative credential belongs in either. Before dispatching, an owner
+must approve the configuration setup, create and review the Web environment
+with a main-only policy, and approve each protected run. Confirm the recipient
+certificate fingerprint and corresponding private key in a private authorized
+workspace; do not generate or store the private delivery key in CI or Git.
+
+Run `python3 tool/test_pilot_delivery.py` with OpenSSL 3 before approving
+these workflows; it uses only disposable synthetic configurations and keys.
+The configured APK retains the approved persistent signer and is verified
+before encryption. Both configured builds encrypt only the build artifact
+with OpenSSL CMS authenticated AES-256-GCM using the explicitly supplied
+public X.509 recipient certificate (base64 DER). Only the ciphertext is
+uploaded with one-day retention. The recipient decrypts outside GitHub,
+checks the APK signature and manifest, and delivers or serves the configured
+build privately. A public encrypted artifact is not an owner signing-key
+backup, and no signing material is exported by either build. Verify
+end-to-end artifact decryption and the configured app's runtime behavior
+before claiming success. Use a disposable synthetic Firebase account; active
+drafts and local-only history do not synchronize. No actual configuration,
+environment changes, test identity, protected build or live recovery are
+claimed from this proposed workflow. The authorized Phase 4B operator must test the actual rules,
 index behavior, verified recovery in both directions and persistent-signing
 continuity before using real data or authorizing Phase 5.
 

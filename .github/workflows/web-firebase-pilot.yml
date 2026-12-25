@@ -1,0 +1,57 @@
+name: Build encrypted Firebase pilot Web
+
+on:
+  workflow_dispatch:
+    inputs:
+      delivery_certificate:
+        description: Base64 DER public recipient certificate
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: gymlog-firebase-web
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          cache: false
+          pub-cache: false
+      - run: python3 tool/test_pilot_delivery.py
+      - run: flutter pub get --enforce-lockfile
+      - run: dart format --output=none --set-exit-if-changed lib test
+      - run: flutter analyze --no-pub
+      - run: flutter test --no-pub
+      - name: Build and encrypt configured Web pilot
+        shell: bash
+        env:
+          GYMLOG_PILOT_FIREBASE_JSON: ${{ secrets.GYMLOG_WEB_PILOT_FIREBASE_JSON }}
+          GYMLOG_DELIVERY_CERT_B64: ${{ inputs.delivery_certificate }}
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          tmp=$(mktemp -d "$RUNNER_TEMP/gymlog-web-pilot.XXXXXXXX")
+          trap 'rm -rf -- "$tmp" build/web' EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+          python3 tool/write_pilot_defines.py web "$tmp/firebase.json"
+          unset GYMLOG_PILOT_FIREBASE_JSON
+          flutter build web --release --no-pub --no-web-resources-cdn --dart-define-from-file "$tmp/firebase.json"
+          tar -C build/web -czf "$tmp/web.tar.gz" .
+          bash tool/encrypt_pilot_artifact.sh "$tmp/web.tar.gz" "$RUNNER_TEMP/gymlog-firebase-web.tar.gz.cms"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gymlog-firebase-pilot-web-encrypted
+          path: ${{ runner.temp }}/gymlog-firebase-web.tar.gz.cms
+          if-no-files-found: error
+          retention-days: 1

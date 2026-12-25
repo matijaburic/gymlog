@@ -8,7 +8,8 @@ Phase 4A is the latest owner-approved implementation phase. The owner
 approved [PR #8](https://github.com/matijaburic/gymlog/pull/8) for merge on
 2026-12-25 after the code review, automated checks, separate release builds,
 and manual Android smoke test. Phase 4B pilot provisioning has started with
-owner approval. Complete signed APK and live recovery verification next.
+owner approval. Local-only signed APK update continuity is verified. Complete live recovery
+and signing-key backup verification next.
 Real-data use remains gated by verified account recovery and persistent APK
 signing.
 
@@ -78,20 +79,25 @@ status.
   have been added. The owner-approved persistent pilot signer is stored in
   protected GitHub environment secrets, with main-only access and owner review.
   An independent recovery backup has not been verified. The owner approved
-  merging the signed pilot workflow on 2026-12-25. The first protected build
-  passed analysis, tests and compilation but failed certificate verification;
-  no signed artifact was uploaded. The second run confirmed the protected
-  keystore certificate matches and Android verified one signer, but the
-  display-text parser failed to capture its digest. Verify the APK certificate
-  directly through Android's verifier API. Pending: verified signer, two
-  increasing versionCode builds, isolated synthetic in-place installation and
-  data retention; then verify Firebase admission, live cross-device recovery,
-  Web same-origin migration and stale-tab behavior. Public pilot artifacts
-  remain local-only. Keep actual Firebase client config outside Git. No release
-  or deployment until explicit owner approval.
+  merging the signed pilot workflow and targeted corrections
+  ([#9](https://github.com/matijaburic/gymlog/pull/9),
+  [#10](https://github.com/matijaburic/gymlog/pull/10),
+  [#11](https://github.com/matijaburic/gymlog/pull/11)). Two local-only
+  builds ([+3](https://github.com/matijaburic/gymlog/actions/runs/51845482081),
+  [+4](https://github.com/matijaburic/gymlog/actions/runs/51852899979))
+  passed formatting, analysis, all 48 tests, and exact signer verification.
+  The owner confirmed the in-place update retained completed workouts.
+  Legacy schema migration and draft/theme retention remain separately unverified.
+  Next: owner-approved protected configured Android and Web pilot builds;
+  encrypted artifact delivery, verified test account and admission, live
+  Android-to-fresh-Web recovery and reverse direction, offline/restart,
+  Web same-origin migration and stale-tab behavior, independent recoverable
+  signing backup. No actual configured build, admission or recovery yet.
+  Keep actual Firebase client config outside Git and plaintext public artifacts.
+  No release or deployment until explicit owner approval.
 - Use synthetic data until verified account recovery and an in-place signed
   upgrade have both passed. Phase 5 starts only with owner authorization
-  after those gates pass.
+  after those gates and the independent owner-held signing-key backup pass.
 
 ## Phase 5 — historical workout import (planned)
 

@@ -3,6 +3,18 @@ name: Build signed Android pilot APK
 on:
   workflow_dispatch:
     inputs:
+      backend:
+        description: Local-only rehearsal or encrypted Firebase pilot
+        type: choice
+        options:
+          - local
+          - firebase
+        default: local
+      delivery_certificate:
+        description: Base64 DER public recipient certificate (required for Firebase mode)
+        type: string
+        required: false
+        default: ''
       build_number:
         description: Optional Android versionCode override for a synthetic upgrade rehearsal
         required: false
@@ -40,6 +52,8 @@ jobs:
         shell: bash
         env:
           REQUESTED_BUILD_NUMBER: ${{ inputs.build_number }}
+          BACKEND_MODE: ${{ inputs.backend }}
+          GYMLOG_DELIVERY_CERT_B64: ${{ inputs.delivery_certificate }}
         run: |
           set -euo pipefail
           number="$REQUESTED_BUILD_NUMBER"
@@ -54,17 +68,30 @@ jobs:
               exit 1
             fi
           fi
+          case "$BACKEND_MODE" in
+            local) [[ -z "$GYMLOG_DELIVERY_CERT_B64" ]] || exit 1 ;;
+            firebase)
+              [[ -n "$number" && "$number" -gt 4 && -n "$GYMLOG_DELIVERY_CERT_B64" ]] || {
+                echo 'Firebase pilot requires an explicit versionCode greater than 4 and a public delivery certificate.' >&2
+                exit 1
+              }
+              ;;
+            *) exit 1 ;;
+          esac
           printf 'build_number=%s\n' "$number" >> "$GITHUB_OUTPUT"
+      - run: python3 tool/test_pilot_delivery.py
       - run: flutter pub get --enforce-lockfile
       - run: dart format --output=none --set-exit-if-changed lib test
       - run: flutter analyze --no-pub
       - run: flutter test --no-pub
-      - name: Build local-only pilot APK with persistent signer
+      - name: Build pilot APK with persistent signer
         shell: bash
         env:
           GYMLOG_KEYSTORE_BASE64: ${{ secrets.GYMLOG_KEYSTORE_BASE64 }}
           GYMLOG_KEYSTORE_PASSWORD: ${{ secrets.GYMLOG_KEYSTORE_PASSWORD }}
           BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
+          BACKEND_MODE: ${{ inputs.backend }}
+          GYMLOG_PILOT_FIREBASE_JSON: ${{ inputs.backend == 'firebase' && secrets.GYMLOG_ANDROID_PILOT_FIREBASE_JSON || '' }}
           GYMLOG_ANDROID_SIGNING: persistent
           GYMLOG_KEY_ALIAS: gymlog-android
           GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.caching=false -Dorg.gradle.configuration-cache=false
@@ -97,7 +124,11 @@ jobs:
           if [[ -n "$BUILD_NUMBER" ]]; then
             args+=(--build-number "$BUILD_NUMBER")
           fi
-          # Do not supply Firebase defines: this artifact is for synthetic local-only use.
+          if [[ "$BACKEND_MODE" == firebase ]]; then
+            python3 tool/write_pilot_defines.py android "$signing_dir/firebase.json"
+            args+=(--dart-define-from-file "$signing_dir/firebase.json")
+          fi
+          unset GYMLOG_PILOT_FIREBASE_JSON
           flutter build apk "${args[@]}"
       - name: Verify the pilot signer before upload
         shell: bash
@@ -114,7 +145,26 @@ jobs:
           verifier_jar="$(dirname "$apksigner")/lib/apksigner.jar"
           test -s "$verifier_jar"
           java --class-path "$verifier_jar" tool/VerifyPilotApk.java "$apk" "$EXPECTED_PILOT_SHA256"
+      - name: Encrypt configured APK for private delivery
+        if: inputs.backend == 'firebase'
+        shell: bash
+        env:
+          GYMLOG_DELIVERY_CERT_B64: ${{ inputs.delivery_certificate }}
+        run: |
+          set -euo pipefail
+          umask 077
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          trap 'rm -f -- "$apk"' EXIT
+          bash tool/encrypt_pilot_artifact.sh "$apk" "$RUNNER_TEMP/gymlog-firebase.apk.cms"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: inputs.backend == 'firebase'
+        with:
+          name: gymlog-firebase-pilot-apk-encrypted
+          path: ${{ runner.temp }}/gymlog-firebase.apk.cms
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: inputs.backend == 'local'
         with:
           name: gymlog-signed-pilot-apk
           path: build/app/outputs/flutter-apk/app-release.apk
