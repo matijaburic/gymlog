@@ -213,6 +213,14 @@ verification status.
   compilation, but the certificate comparison failed and artifact upload was
   skipped. The actual APK digest was not logged; do not conclude whether
   the keystore or the packaged signer differs. No signed APK is available yet.
+  The second protected run [51843242492](https://github.com/matijaburic/gymlog/actions/runs/51843242492)
+  also passed all 48 Flutter tests, analysis, formatting and compilation.
+  The protected keystore's certificate matched the approved fingerprint.
+  Android's verification command reported one signer, but its displayed
+  certificate digest was not captured by the text parser; the upload was
+  correctly blocked. The actual APK's certificate is still unverified.
+  Use Android's APK verification API to compare the actual verified X.509
+  certificate bytes; do not rely on the command-line text format.
   The original Android debug build and the Web workflow remain unchanged.
   Public GitHub artifacts are not private distribution; do not include active
   Firebase configuration, private exports or sensitive signing material.
