@@ -1,6 +1,6 @@
 # Phase 4 synchronization and recovery
 
-The Phase 4A candidate uses synthetic data. The default `GYMLOG_BACKEND=local`
+Phase 4A was verified using synthetic data. The default `GYMLOG_BACKEND=local`
 needs no Firebase project and does not initialize Firebase. The Firebase
 Emulator Suite uses `demo-gymlog`. An explicitly selected backend with invalid
 configuration shows an error and does not open another environment's history.
@@ -276,7 +276,7 @@ origin also opens different storage. The remote copy does not recover
 administrative deletions or guarantee access during outages and does not
 replace a restore-tested backup.
 
-## Verification status for this candidate
+## Phase 4A verification status
 
 The coordinator verified the original draft PR candidate `77aba0c` using
 SHA-256-verified Flutter 3.50.4 and Dart 3.14.4. Enforced lockfile resolution
