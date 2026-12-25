@@ -153,16 +153,17 @@ owner approval.
   [Owner feedback](https://github.com/matijaburic/gymlog/issues/5#issuecomment-8064112421).
 
 
-## Phase 4A candidate — account-scoped synchronization
+## Phase 4A — account-scoped synchronization
 
 [Issue #7](https://github.com/matijaburic/gymlog/issues/7) tracks the
 emulator-ready implementation and separate owner-approved verification.
-The approved base is `18f56f0587a1b4ff4fcd9eb4fe208be556de3313`. Phase 3
-remains the merged baseline while [PR #8](https://github.com/matijaburic/gymlog/pull/8)
-awaits owner approval after independent review, clean static analysis,
-48 passing Flutter tests, six passing Firestore emulator rule tests and
-separate successful Android and Web builds. Live recovery and persistent
-signing continuity are still unverified.
+The approved base was `18f56f0587a1b4ff4fcd9eb4fe208be556de3313`.
+The owner approved merging [PR #8](https://github.com/matijaburic/gymlog/pull/8)
+on 2026-12-25 after independent review, clean static analysis, 48 passing
+Flutter tests, six passing Firestore emulator rule tests, separate successful
+Android and Web builds, and a manual Android smoke test following clean
+installation. Live recovery, in-place migration and persistent signing
+continuity are still unverified.
 
 - SQLite and IndexedDB remain the editor and history source. Schema version 2
   moves version 1 records into local-only storage without assigning ownership.
@@ -185,7 +186,7 @@ signing continuity are still unverified.
   can receive explicitly granted, scoped access through a separate relationship
   without changing the owner. The admission record governs pilot participation.
   Templates and assignments remain distinct from performed records.
-- The candidate advances the build version to `0.3.0+3`. Android signing
+- Phase 4A advances the build version to `0.3.0+3`. Android signing
   remains owner-controlled. Production setup, real restore testing and
   in-place persistent-signing continuity require the Phase 4B approvals.
 
