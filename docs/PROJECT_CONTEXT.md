@@ -64,7 +64,7 @@ excluded.
 - `lib/core/backend.dart` exposes injectable session and profile interfaces
   for future Firebase Authentication and Cloud Firestore adapters. Default
   implementations make no network calls. Profile access is scoped to the
-  authenticated user ID. No Firebase project has been provisioned.
+  authenticated user ID. No Firebase project had been provisioned at this phase.
 - Android APK and Web builds use separate manual workflows. The testing APK
   uses debug signing. Production signing is deferred. The web build is an
   installable PWA. Offline startup is pending.
@@ -187,8 +187,31 @@ continuity are still unverified.
   without changing the owner. The admission record governs pilot participation.
   Templates and assignments remain distinct from performed records.
 - Phase 4A advances the build version to `0.3.0+3`. Android signing
-  remains owner-controlled. Production setup, real restore testing and
-  in-place persistent-signing continuity require the Phase 4B approvals.
+  remains owner-controlled. The owner separately authorized the Phase 4B
+  pilot setup; actual restore testing and signing continuity remain pending.
 
 See the [runbook](SYNC_RECOVERY.md) for reproduction steps, limitations and the
 verification status.
+
+## Phase 4B — authorized pilot setup and pending verification
+
+- A dedicated owner-approved Spark Firebase project has been configured with
+  Cloud Firestore Standard in `eur3`, the reviewed account-scoped security rules,
+  the two workout field index exemptions, verified email/password sign-in
+  support and separate Android/Web registrations. No user workouts or pilot
+  identities have been created. Runtime rule/index behavior and cross-device
+  recovery remain unverified. Keep client configuration outside the repository.
+- The owner cannot install a desktop app and approved storing a distinct
+  persistent **pilot** signing key in protected GitHub environment secrets.
+  The environment is `main`-only and requires the owner as reviewer. Its
+  existence and secret names have been verified; independent owner-held key
+  recovery backup, actual signed APK builds and upgrade continuity are pending.
+- The proposed workflow in this PR is manually dispatched, `main`-only and
+  verifies the public signing certificate before uploading a local-only APK.
+  The original Android debug build and the Web workflow remain unchanged.
+  Public GitHub artifacts are not private distribution; do not include active
+  Firebase configuration, private exports or sensitive signing material.
+- When the repository becomes private, recheck GitHub plan support for
+  environments, secrets, approvals and build minutes before changing visibility.
+  Plan Play App Signing and a recoverable signing key before any publication.
+  A different certificate cannot upgrade an existing sideloaded install in place.
