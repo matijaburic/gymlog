@@ -207,8 +207,40 @@ Check the unchanged application ID `com.matijaburic.gymlog` and increasing
 versionCode using `apkanalyzer manifest application-id` and
 `apkanalyzer manifest version-code`. Use a matching owner-controlled
 persistently signed Phase 3 baseline where possible. If the signer differs,
-a clean synthetic installation requires separate approval. Keep the signing
-key and its backup with the owner.
+a clean synthetic installation requires separate approval. Never uninstall
+an installation that contains real or unsynced workout data.
+
+### Protected pilot workflow (runtime verification pending)
+
+The owner approved a dedicated persistent pilot signer in the GitHub
+`gymlog-android-signing` environment, restricted to `main` and requiring owner
+review; both encrypted secret entries have been verified by the coordinator.
+The independent owner-held recovery backup is still an unresolved gate. The
+separate signed workflow uses the existing Gradle persistent mode, pins the
+actions, avoids shared executable dependency caches from unsigned workflows,
+validates any versionCode override, runs formatting, analysis and Flutter
+tests, and removes its restricted temporary keystore on exit. Only
+an APK whose public signer fingerprint matches the configured pilot signer
+is uploaded. The fingerprint is public certificate metadata. The APK contains
+no active Firebase configuration and uses local-only storage. Artifacts in a
+public repository are not private delivery. This workflow does not publish or
+deploy. Do not use the protected signing environment on a PR or fork.
+
+With owner approval of the protected job, run the signed workflow twice on `main`,
+with the second versionCode strictly greater than the first (for example 3
+and 4 for the current pubspec). Record the commit, job links, artifact digests,
+actual matching signer fingerprints and application IDs before installing.
+Use an isolated emulator if available and perform the synthetic integrity
+checks below. A same-version-code or debug-to-pilot transition is not evidence
+of a valid in-place upgrade. A two-build rehearsal on identical schema proves
+signer/update continuity only; separately test Phase 3 to Phase 4 schema
+migration using matching-signer baseline or an isolated debug rehearsal.
+The actual live Firebase Android/Web recovery rehearsal remains separate.
+Before real-data use or public production distribution, resolve independent
+key backup and recovery and the data recovery gates. When moving the repo
+from public to private, reassess GitHub environment and reviewer availability
+under the owner's plan before changing visibility. Preserve the correct app
+signing key if enrolling a sideloaded app into Google Play App Signing.
 
 1. On the baseline at the approved commit, create a synthetic completed workout
    with sets in a known order, and an active draft with a partial raw weight
@@ -241,11 +273,14 @@ key and its backup with the owner.
    draft or history. Repeat for local-only. Check that the same synthetic
    session ID in two separately prepared account scopes does not collide.
 
-## Proposed real backend and approval gate
+## Approved pilot backend and remaining verification gates
 
-The proposed pilot is a dedicated owner-controlled Spark project, a default
-Cloud Firestore Standard database in `eur3`, verified email/password and
-initial owner-managed pilot access. Confirm the location before creation.
+The owner authorized provisioning a dedicated Spark project on 2026-12-25.
+A default Cloud Firestore Standard database in `eur3`, the reviewed rules,
+workout index exemptions, email/password sign-in provider, and separate
+Android/Web registration have been configured and checked in the console.
+No pilot users, admission documents or workout records have been created.
+Actual server queries, admission and cross-device restore remain unverified.
 Firestore's region tells you where the database is located, while Firebase
 products have their own processing locations. Spark quota and pricing may
 change. Check current official limits and account for reads of dependent

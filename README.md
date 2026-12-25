@@ -92,6 +92,19 @@ verify formatting, analyze, run tests and upload their own build artifact for
 seven days. The Android workflow also caches Gradle dependencies.
 Both workflows produce build artifacts only.
 
+A separate **Build signed Android pilot APK** workflow is available for
+owner-approved runs on `main`. It uses the
+`gymlog-android-signing` environment, with the owner as required reviewer
+and a `main`-only branch policy. The existing debug Android and Web workflows
+remain independent and do not receive signing secrets. The signed workflow
+does not consume or populate shared Flutter/Gradle caches from ordinary
+unsigned workflows. It runs the same formatting, analysis and tests, then verifies the pilot signer
+before uploading an APK. These artifacts are accessible to GitHub users who
+can download artifacts from the public repository; they are synthetic-data,
+local-only builds, not private or production releases. No Firebase client
+configuration is included. The optional `build_number` dispatch input permits
+an increasing versionCode for the upgrade rehearsal without a source change.
+
 ## Local workout data
 
 In **Trening**, start a workout and select exercises. Use the shared **kg**
@@ -122,7 +135,9 @@ upgrade rehearsal has passed. See the [roadmap](docs/ROADMAP.md).
 
 ## Owner-controlled APK signing
 
-The owner manages the signing key and its private backup. First obtain the
+The owner controls access to the persistent pilot signing key through the
+protected GitHub environment. An independent owner-held encrypted recovery
+backup and production/Play App Signing plan still need verification. First obtain the
 previous APK (or pull the installed APK from the authorized test device) and
 run `apksigner verify --print-certs previous.apk`. Use the same command on the
 intended APK and compare signer certificate SHA-256 digests before installing.
@@ -140,8 +155,13 @@ The build fails if any input is missing. Build from a trusted local shell
 with Gradle's daemon, build cache and configuration cache disabled. Use
 `GRADLE_OPTS="-Dorg.gradle.daemon=false -Dorg.gradle.caching=false -Dorg.gradle.configuration-cache=false"`
 for that invocation. Keep private signing inputs, their environment files and
-any temporary copies out of Git, logs, caches and artifacts. The manual
-GitHub APK workflow uses debug signing for synthetic data.
+any temporary copies out of Git, logs, caches and artifacts. The ordinary manual
+GitHub APK workflow uses debug signing for synthetic data. The separate
+signed pilot workflow uses the protected environment's
+`GYMLOG_KEYSTORE_BASE64` and `GYMLOG_KEYSTORE_PASSWORD` secrets, never committed
+values. It decodes the encrypted keystore outside the checkout, removes the
+copy when the signing step exits, and checks the expected public certificate
+fingerprint before upload. This is not a backup or production release.
 [Android app signing](https://developer.android.com/studio/publish/app-signing).
 
 For acceptance, compare the certificates and use `adb install -r` with the

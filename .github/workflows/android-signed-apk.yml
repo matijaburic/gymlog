@@ -1,0 +1,113 @@
+name: Build signed Android pilot APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: Optional Android versionCode override for a synthetic upgrade rehearsal
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: gymlog-android-signing
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          # Do not restore or save caches shared with unsigned workflows.
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          channel: stable
+          cache: false
+          pub-cache: false
+      - name: Validate optional versionCode
+        id: version
+        shell: bash
+        env:
+          REQUESTED_BUILD_NUMBER: ${{ inputs.build_number }}
+        run: |
+          set -euo pipefail
+          number="$REQUESTED_BUILD_NUMBER"
+          if [[ -n "$number" ]]; then
+            if ! [[ "$number" =~ ^[1-9][0-9]{0,9}$ ]] || (( number > 2100000000 )); then
+              echo 'Invalid Android build number; use a positive integer up to 2100000000.' >&2
+              exit 1
+            fi
+            current=$(sed -nE 's/^version: *[^+]+\+([0-9]+)$/\1/p' pubspec.yaml)
+            if ! [[ "$current" =~ ^[1-9][0-9]{0,9}$ ]] || (( number < current )); then
+              echo 'Build number must not be lower than the pubspec versionCode.' >&2
+              exit 1
+            fi
+          fi
+          printf 'build_number=%s\n' "$number" >> "$GITHUB_OUTPUT"
+      - run: flutter pub get --enforce-lockfile
+      - run: dart format --output=none --set-exit-if-changed lib test
+      - run: flutter analyze --no-pub
+      - run: flutter test --no-pub
+      - name: Build local-only pilot APK with persistent signer
+        shell: bash
+        env:
+          GYMLOG_KEYSTORE_BASE64: ${{ secrets.GYMLOG_KEYSTORE_BASE64 }}
+          GYMLOG_KEYSTORE_PASSWORD: ${{ secrets.GYMLOG_KEYSTORE_PASSWORD }}
+          BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
+          GYMLOG_ANDROID_SIGNING: persistent
+          GYMLOG_KEY_ALIAS: gymlog-android
+          GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.caching=false -Dorg.gradle.configuration-cache=false
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          : "${GYMLOG_KEYSTORE_BASE64:?Missing protected keystore secret}"
+          : "${GYMLOG_KEYSTORE_PASSWORD:?Missing protected keystore password}"
+          signing_dir=$(mktemp -d "$RUNNER_TEMP/gymlog-signing.XXXXXXXX")
+          trap 'rm -rf -- "$signing_dir"' EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+          export GYMLOG_KEYSTORE_PATH="$signing_dir/gymlog-android.p12"
+          export GYMLOG_KEY_PASSWORD="$GYMLOG_KEYSTORE_PASSWORD"
+          printf '%s' "$GYMLOG_KEYSTORE_BASE64" | base64 --decode > "$GYMLOG_KEYSTORE_PATH"
+          chmod 600 "$GYMLOG_KEYSTORE_PATH"
+          test -s "$GYMLOG_KEYSTORE_PATH"
+          unset GYMLOG_KEYSTORE_BASE64
+          args=(--release --no-pub)
+          if [[ -n "$BUILD_NUMBER" ]]; then
+            args+=(--build-number "$BUILD_NUMBER")
+          fi
+          # Do not supply Firebase defines: this artifact is for synthetic local-only use.
+          flutter build apk "${args[@]}"
+      - name: Verify the pilot signer before upload
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+          : "${sdk:?Android SDK is unavailable}"
+          apksigner=$(find "$sdk/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          test -x "$apksigner"
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          test -s "$apk"
+          certificates=$("$apksigner" verify --print-certs "$apk")
+          digest=$(printf '%s\n' "$certificates" | awk -F': ' '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $2}' | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          expected=f5e209f5e74be380138924fbe95e81dc14296a1fe38484f2e2ea9985638a8578
+          if [[ "$digest" != "$expected" ]]; then
+            echo 'Unexpected or multiple signer certificates; refusing artifact upload.' >&2
+            exit 1
+          fi
+          printf 'Verified pilot APK signer SHA-256: %s\n' "$digest"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gymlog-signed-pilot-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 7

@@ -7,7 +7,8 @@ Track individual tasks in [GitHub Issues](https://github.com/matijaburic/gymlog/
 Phase 4A is the latest owner-approved implementation phase. The owner
 approved [PR #8](https://github.com/matijaburic/gymlog/pull/8) for merge on
 2026-12-25 after the code review, automated checks, separate release builds,
-and manual Android smoke test. Phase 4B is the recommended next task.
+and manual Android smoke test. Phase 4B pilot provisioning has started with
+owner approval. Complete signed APK and live recovery verification next.
 Real-data use remains gated by verified account recovery and persistent APK
 signing.
 
@@ -52,11 +53,11 @@ status.
   Owner approved the compact APK UI and merge.
 - Real-device Android restart and signed-upgrade rehearsal, browser offline
   editing and commit, same-origin reload and stale-tab behavior remain
-  runtime verification tasks. No Firebase synchronization or production
-  signing has been provisioned.
+  runtime verification tasks. At Phase 3, Firebase synchronization and
+  production signing were not provisioned.
 - Synthetic data only until the documented recovery test and Android signed
-  upgrade rehearsal pass. The owner controls the persistent signing key and
-  approves any clean test-device installation after a certificate mismatch.
+  upgrade rehearsal pass. The owner controls pilot signer access and approves
+  any clean test-device installation after a certificate mismatch.
 
 ## Phase 4 — synchronization and persistent signing
 
@@ -70,11 +71,19 @@ status.
   continuity remain runtime acceptance gates. See the [runbook](SYNC_RECOVERY.md).
   Owner approved merging PR #8. Phase 4B setup and live actions require
   separate authorization.
-- **4B, separately authorized verification.** Confirm the Firebase project
-  owner, Spark plan, database location and provider before provisioning. Verify
-  owner-scoped access and recovery on the configured backend. Rehearse the
-  persistently signed Android upgrade and the Web same-origin migration and
-  stale-tab scenarios.
+- **4B, separately authorized verification (in progress).** Dedicated free
+  Spark project, default Firestore Standard in `eur3`, reviewed security rules,
+  workout field exemptions, verified-email/password provider, and separate
+  Android/Web registrations have been configured. No users or workout records
+  have been added. The owner-approved persistent pilot signer is stored in
+  protected GitHub environment secrets, with main-only access and owner review.
+  An independent recovery backup has not been verified. The owner approved
+  merging the signed pilot workflow on 2026-12-25. Pending: verify the signer, two
+  increasing versionCode builds, isolated synthetic in-place installation and
+  data retention; then verify Firebase admission, live cross-device recovery,
+  Web same-origin migration and stale-tab behavior. Public pilot artifacts
+  remain local-only. Keep actual Firebase client config outside Git. No release
+  or deployment until explicit owner approval.
 - Use synthetic data until verified account recovery and an in-place signed
   upgrade have both passed. Phase 5 starts only with owner authorization
   after those gates pass.
