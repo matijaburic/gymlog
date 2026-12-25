@@ -1,8 +1,47 @@
 # GymLog project context
 
-GymLog is a personal gym workout tracker and progress analytics app for Android
-and web. See the [development guidelines](../AGENTS.md) for repository rules and
-the [roadmap](ROADMAP.md) for delivery status.
+GymLog is evolving from a personal gym workout tracker into an exceptionally
+simple, intuitive and professional workout management platform for personal
+trainers and their clients, on Android and responsive web. Individual users
+must continue to have a first-class, uncomplicated experience. See the
+[development guidelines](../AGENTS.md) for repository rules and the
+[roadmap](ROADMAP.md) for delivery status.
+
+## Long-term product vision (owner-approved, 2026-12-25)
+
+Prioritize speed and simplicity over feature quantity. Minimize taps and
+scrolling during workouts, and progressively disclose advanced functionality
+only when it is needed. Keep the mobile-first experience responsive on web.
+Reliable data persistence, synchronization and recovery are fundamental.
+Do not impose trainer-specific workflows or unnecessary complexity on
+individual users.
+
+Future capabilities include trainer and client roles, client management,
+reusable workout programs, assigned workouts, progress monitoring, feedback
+and eventual subscription-based monetization. These are product goals, not
+implemented functionality or scope for the current phase.
+
+### Architectural evaluation criteria
+
+- Separate identity, data ownership and authorization. A solo user owns their
+  workout history; future trainer-client relationships should grant only
+  explicitly authorized, scoped access, not transfer ownership or grant
+  blanket access by role alone. Plan for revocation and account isolation.
+- Preserve stable entity IDs, the existing set-level measurement model and
+  injectable storage boundaries. Before adding synchronization, evaluate
+  user-scoped schemas, relationship-based access, rules, indexes and
+  migration paths. Avoid assumptions that one account can only ever manage
+  its own workouts or that a user can have only one role.
+- Evaluate future program templates and workout assignments separately from
+  performed workout records so history remains reliable when plans change.
+- Consider privacy, bounded queries, pagination, scalable relationships and
+  operating costs as the product grows. Validate access control and data
+  recovery with synthetic data before using real client or workout data.
+- Prefer the simplest design that satisfies today's requirements and
+  preserves a viable extension path. Do not introduce multi-user schemas,
+  role management, billing, cloud resources or speculative infrastructure
+  prematurely. Significant implementation and design decisions remain
+  subject to owner approval.
 
 ## Phase 1 foundation
 
@@ -54,3 +93,61 @@ The following requirements and implementation details were merged in
   The model exposes exercise IDs, completion status and completion
   time for a future user-scoped query. Keep every set in its original order
   for future prefilling.
+
+## Phase 3 local workout storage and compact entry
+
+The owner delegated the storage sequence decision to the coordinator and
+planning task. [Issue #5](https://github.com/matijaburic/gymlog/issues/5)
+records the agreed sequence. [PR #6](https://github.com/matijaburic/gymlog/pull/6)
+provides local-first logging and history, with 31 passing Flutter tests and
+separate successful Android and Web builds. The owner approved the compact
+editor and merge on 2026-12-25. Real-device storage and signed-upgrade
+verification and account-scoped recovery remain required before real-data use.
+Firebase provisioning, signing key placement and merging all require separate
+owner approval.
+
+- The injectable workout repository lives under `lib/features/workout/`.
+  The Riverpod draft provider keeps its write queue alive across navigation.
+  New edits are queued as they are entered. Structural changes are saved
+  promptly. While a write is in flight, newer edits can be coalesced into
+  the next write. A storage error retains pending edits in the running app.
+  Lifecycle notifications are best-effort, so a process can exit before
+  a pending write commits. The previous transaction remains recoverable.
+  [Flutter lifecycle](https://api.flutter.dev/flutter/dart-ui/AppLifecycleState.html).
+- Storage version 1 uses Android SQLite in `noBackupFilesDir/workouts.db`
+  and the browser IndexedDB database `gymlog-workouts`. Android keeps the
+  database and sidecars in the excluded app-private directory. The stores
+  contain one draft slot with an increasing revision, nullable session ID
+  and nullable JSON draft payload, plus completed records keyed by session ID.
+  The payload contains the existing Firestore-compatible session map and
+  draft-only raw editor inputs keyed by set ID. Optional compact editor
+  metadata stores shared raw weight and four set ID slots per exercise. Older
+  drafts omit this metadata and keep their original sets and raw inputs.
+  Session maps keep UTC epoch milliseconds, ordered exercises and sets, and
+  saved exercise names.
+  [Android Auto Backup](https://developer.android.com/identity/data/autobackup).
+- Each mutation compares the expected active session ID and revision inside
+  the storage transaction. Finish validates a committed revision and inserts
+  the completed record while clearing the same matching draft in one
+  transaction. A competing transaction invalidates the revision. Browser
+  transactions request strict durability and report a failure if unavailable.
+  The browser's origin and profile determine the store and its retention.
+  [IndexedDB transactions](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Using_IndexedDB).
+- Phase 2 had no stored workouts. The theme remains in the existing preferences
+  entry. Later schema changes require a versioned, transactional migration with
+  synthetic fixtures. An unsupported version or failed open or migration is
+  surfaced as a storage error. Preserve the existing files or object stores
+  and test migrations before increasing the schema version.
+- History sorts by completion time and stable ID, both descending. Prefill
+  looks up the newest matching completed session, copies ordered sets under
+  new IDs, and leaves original notes with their source session. Draft editing
+  covers weight and repetitions and retains the other Phase 2 measurements.
+- The default workout editor follows the owner's compact entry feedback. Each
+  exercise has one shared optional weight and four independent repetition
+  slots. Empty slots do not create sets. Filling a slot records a set and
+  clearing it removes that set. Draft metadata preserves gaps and unfinished
+  text across navigation and reopening. The detailed editor keeps each set
+  independently editable for weights and repetitions. It displays retained
+  measurements and preserves mixed weights, weight-only sets and any number
+  of ordered sets, including from older drafts or prefill.
+  [Owner feedback](https://github.com/matijaburic/gymlog/issues/5#issuecomment-8064112421).

@@ -4,8 +4,10 @@ See the [project context](PROJECT_CONTEXT.md) for requirements and approved
 decisions and the [development guidelines](../AGENTS.md) for the ongoing process.
 Track individual tasks in [GitHub Issues](https://github.com/matijaburic/gymlog/issues).
 
-Phase 2 is the latest merged development phase. Workout logging is the
-recommended next development task.
+Phase 3 is the latest delivered development phase. The owner approved
+[PR #6](https://github.com/matijaburic/gymlog/pull/6) for merge on 2026-12-25
+following the compact editor test. Phase 4 is the recommended next task;
+real-data use remains gated by verified recovery and persistent APK signing.
 
 ## Merged on main
 
@@ -32,17 +34,69 @@ in [issue #3](https://github.com/matijaburic/gymlog/issues/3). See the
 [open pull requests](https://github.com/matijaburic/gymlog/pulls) for live review
 status.
 
-## Recommended next task
+## Phase 3 — local workout logging and compact entry
 
-Prepare workout logging requirements using the approved catalog and workout
-models. Offline startup and production signing remain open.
+- Local workout drafts, per-set editing, completed history and prefill use
+  transactional Android and web storage.
+- The compact exercise row uses one shared weight field and four repetition
+  inputs. Filled boxes save individual sets. Detailed editing retains mixed
+  weights, longer set lists and other stored measurements.
+- [PR #6](https://github.com/matijaburic/gymlog/pull/6) closes
+  [issue #5](https://github.com/matijaburic/gymlog/issues/5). Independent
+  static review completed and the shared-weight transition defect was fixed.
+  The final application code at `a3cfd1a` passed formatting, static analysis,
+  all 31 Flutter tests and separate [Android APK](https://github.com/matijaburic/gymlog/actions/runs/51791741769)
+  and [Web](https://github.com/matijaburic/gymlog/actions/runs/51791981730) builds.
+  Owner approved the compact APK UI and merge.
+- Real-device Android restart and signed-upgrade rehearsal, browser offline
+  editing and commit, same-origin reload and stale-tab behavior remain
+  runtime verification tasks. No Firebase synchronization or production
+  signing has been provisioned.
+- Synthetic data only until the documented recovery test and Android signed
+  upgrade rehearsal pass. The owner controls the persistent signing key and
+  approves any clean test-device installation after a certificate mismatch.
 
-## Planned or deferred
+## Recommended next task: Phase 4 — synchronization and durable signing
 
-- Workout logging, including future prefilling from the latest completed
-  session for each exercise.
+Add account-scoped synchronization of completed workouts over the verified
+local store. Start with Firebase Spark if feasible, an owner-approved account
+and region, and deny-by-default Firestore rules. Upload idempotently by stable
+session ID and keep local records until the server confirms the write. Verify
+recovery using synthetic workouts on a fresh Android installation and browser
+profile. The real-data gate requires this verified recovery path, or a separately
+approved and restore-tested private export, plus the signed Android upgrade
+rehearsal.
+
+## Phase 5 — historical workout import (planned)
+
+After the recovery and signed-upgrade gates pass, prepare a private, validated
+import of historical workouts, preserving dates, exercise IDs, ordered sets
+and missing versus zero measurements. Never commit personal data. Verify
+imported history and latest-session prefill before real-data use.
+
+## Long-term direction (owner-approved vision, not implementation commitments)
+
+GymLog should become a simple, professional workout management platform for
+personal trainers and clients while retaining a fast standalone workout
+experience. Prioritize minimal taps, progressive disclosure, mobile-first
+responsive UI, and reliable data persistence and synchronization.
+
+Future capabilities, to scope and sequence in separate issues after the
+foundations are verified:
+
+- Trainer and client roles; scoped client management and consent-based
+  trainer-client relationships.
+- Reusable workout programs, assigned workouts and completion tracking.
+- Progress monitoring and trainer feedback.
+- Eventual subscription-based monetization, only after product and business
+  decisions are approved.
+
+Evaluate data ownership, access control, user relationships and scalability
+against the [long-term product vision](PROJECT_CONTEXT.md#long-term-product-vision-owner-approved-2026-12-25)
+before extending the architecture. Do not implement future features early.
+
+## Other planned or deferred work
+
 - Custom exercise creation and persistence.
-- Historical workout import and progress analytics.
-- Firebase Authentication and Cloud Firestore integration, including
-  user-scoped access and data security rules before connecting real data.
-- Production signing when needed and offline PWA startup as future work.
+- Completed workout editing and progress analytics.
+- Offline PWA startup.

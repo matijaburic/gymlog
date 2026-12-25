@@ -1,0 +1,337 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'exercise_catalog.dart';
+import 'storage/workout_store.dart';
+import 'workout_draft.dart';
+import 'workout_repository.dart';
+import 'workout_session.dart';
+
+final workoutRepositoryProvider = Provider<WorkoutRepository>(
+  (ref) => LocalWorkoutRepository(),
+);
+
+final workoutHistoryProvider = FutureProvider.autoDispose<List<WorkoutSession>>(
+  (ref) => ref.watch(workoutRepositoryProvider).loadHistory(),
+);
+
+// This provider stays alive across routes, including while a write is pending.
+final workoutProvider = NotifierProvider<WorkoutController, WorkoutView>(
+  WorkoutController.new,
+);
+
+enum WorkoutFailure { storage, stale }
+
+class WorkoutView {
+  const WorkoutView({
+    this.draft,
+    this.loading = false,
+    this.busy = false,
+    this.saving = false,
+    this.showValidation = false,
+    this.finished = false,
+    this.failure,
+  });
+
+  final WorkoutDraft? draft;
+  final bool loading;
+  final bool busy;
+  final bool saving;
+  final bool showValidation;
+  final bool finished;
+  final WorkoutFailure? failure;
+
+  bool get writable => !loading && !busy && failure == null;
+}
+
+class WorkoutController extends Notifier<WorkoutView> {
+  late WorkoutRepository _repository;
+  DraftSnapshot? _committed;
+  WorkoutDraft? _draft;
+  Future<void>? _pendingWrite;
+  Future<void> Function()? _retry;
+  WorkoutFailure? _failure;
+  bool _loading = true;
+  bool _busy = false;
+  bool _showValidation = false;
+  bool _finished = false;
+
+  @override
+  WorkoutView build() {
+    _repository = ref.read(workoutRepositoryProvider);
+    unawaited(Future.microtask(reload));
+    return const WorkoutView(loading: true);
+  }
+
+  void _publish() {
+    if (!ref.mounted) return;
+    state = WorkoutView(
+      draft: _draft,
+      loading: _loading,
+      busy: _busy,
+      saving: _pendingWrite != null,
+      showValidation: _showValidation,
+      finished: _finished,
+      failure: _failure,
+    );
+  }
+
+  void _recordFailure(Object error, Future<void> Function() retry) {
+    _failure = error is StaleWorkout
+        ? WorkoutFailure.stale
+        : WorkoutFailure.storage;
+    _retry = retry;
+  }
+
+  Future<void> reload() async {
+    if (!ref.mounted || _busy || _pendingWrite != null) return;
+    _loading = true;
+    _busy = true;
+    _failure = null;
+    _retry = null;
+    _publish();
+    try {
+      final current = await _repository.loadDraft();
+      if (_draft?.session.id != current.draft?.session.id) {
+        _showValidation = false;
+        _finished = false;
+      }
+      _committed = current;
+      _draft = current.draft;
+    } catch (error) {
+      _recordFailure(error, reload);
+    } finally {
+      _loading = false;
+      _busy = false;
+      _publish();
+    }
+  }
+
+  Future<void> refreshOnEntry() async {
+    if (state.writable && _pendingWrite == null && _committed != null) {
+      await reload();
+    }
+  }
+
+  Future<void> retry() async {
+    if (_busy || _pendingWrite != null || _failure == WorkoutFailure.stale) {
+      return;
+    }
+    final retry = _retry;
+    _failure = null;
+    _retry = null;
+    _publish();
+    await retry?.call();
+  }
+
+  Future<void> start() => _run(() async {
+    if (_draft != null) return;
+    _committed = await _repository.start(_committed!);
+    _draft = _committed!.draft;
+    _finished = false;
+    _showValidation = false;
+  }, retry: start);
+
+  Future<void> replaceExercises(Iterable<String> selectedIds) => _run(() async {
+    final draft = _draft;
+    if (draft == null) return;
+    final selected = selectedIds.toSet();
+    final existing = draft.session.exercises;
+    final retained = existing.where((item) => selected.remove(item.exerciseId));
+    final kept = retained.toList();
+    final catalog = ref.read(exerciseCatalogProvider);
+    final additions = [
+      for (final id in selected)
+        catalog.firstWhere((exercise) => exercise.id == id),
+    ];
+    if (additions.isEmpty && kept.length == existing.length) return;
+    final prefilled = await _repository.prefill(additions);
+    _draft = draft.withExercises([...kept, ...prefilled]);
+    await _queueSave();
+  }, retry: () => replaceExercises(selectedIds));
+
+  void addSet(String exerciseId) {
+    final draft = _draft;
+    if (!state.writable || draft == null) return;
+    final exercise = draft.session.exercises
+        .where((entry) => entry.exerciseId == exerciseId)
+        .firstOrNull;
+    if (exercise == null) return;
+
+    final weight = exercise.sets.isEmpty
+        ? draft.compactFor(exercise)?.weight ?? ''
+        : '';
+    final set = WorkoutSet(
+      id: newWorkoutId(),
+      weightKg: parseMeasurement(SetField.weight, weight).value?.toDouble(),
+    );
+    _changeSets(
+      exerciseId,
+      (sets) => [...sets, set],
+      editedInputs: weight.isEmpty
+          ? null
+          : {
+              ...draft.inputs,
+              set.id: {SetField.weight.key: weight},
+            },
+      editedCompactInputs: exercise.sets.isEmpty
+          ? ({...draft.compactInputs}..remove(exerciseId))
+          : null,
+    );
+  }
+
+  void removeSet(String exerciseId, String setId) =>
+      _changeSets(exerciseId, (sets) => sets.where((set) => set.id != setId));
+
+  void editSet(String exerciseId, String setId, SetField field, String text) {
+    if (!state.writable) return;
+    final value = parseMeasurement(field, text).value;
+    _changeSets(
+      exerciseId,
+      (sets) => [
+        for (final set in sets)
+          if (set.id == setId)
+            WorkoutSet.fromMap({...set.toMap(), field.key: value})
+          else
+            set,
+      ],
+      editedInputs: {
+        ..._draft!.inputs,
+        setId: {...?_draft!.inputs[setId], field.key: text},
+      },
+    );
+  }
+
+  void editCompact(String exerciseId, String text, {int? repetitionIndex}) {
+    final draft = _draft;
+    if (!state.writable || draft == null) return;
+    final exercise = draft.session.exercises
+        .where((entry) => entry.exerciseId == exerciseId)
+        .firstOrNull;
+    if (exercise == null) return;
+    final compact = draft.compactFor(exercise);
+    if (compact == null) return;
+
+    final slots = compact.slots.toList();
+    final weight = repetitionIndex == null ? text : compact.weight;
+    if (repetitionIndex != null) {
+      if (text.trim().isEmpty) {
+        slots[repetitionIndex] = null;
+      } else {
+        slots[repetitionIndex] ??= newWorkoutId();
+      }
+    }
+    final oldSets = {for (final set in exercise.sets) set.id: set};
+    final parsedWeight = parseMeasurement(SetField.weight, weight).value;
+    final inputs = {...draft.inputs};
+    final sets = <WorkoutSet>[];
+    for (final (index, id) in slots.indexed) {
+      if (id == null) continue;
+      final repetitions = index == repetitionIndex
+          ? text
+          : draft.textFor(oldSets[id]!, SetField.repetitions);
+      final set = WorkoutSet(
+        id: id,
+        weightKg: parsedWeight?.toDouble(),
+        repetitions:
+            parseMeasurement(SetField.repetitions, repetitions).value as int?,
+      );
+      sets.add(set);
+      inputs[id] = {
+        SetField.weight.key: weight,
+        SetField.repetitions.key: repetitions,
+      };
+    }
+    _changeSets(
+      exerciseId,
+      (_) => sets,
+      editedInputs: inputs,
+      editedCompactInputs: {
+        ...draft.compactInputs,
+        exerciseId: CompactExerciseInput(weight, slots),
+      },
+    );
+  }
+
+  void _changeSets(
+    String exerciseId,
+    Iterable<WorkoutSet> Function(List<WorkoutSet>) change, {
+    Map<String, Map<String, String>>? editedInputs,
+    Map<String, CompactExerciseInput>? editedCompactInputs,
+  }) {
+    if (!state.writable || _draft == null) return;
+    final draft = _draft!;
+    _draft = draft.withExercises(
+      [
+        for (final entry in draft.session.exercises)
+          if (entry.exerciseId == exerciseId)
+            WorkoutExercise(
+              exerciseId: entry.exerciseId,
+              exerciseName: entry.exerciseName,
+              notes: entry.notes,
+              sets: change(entry.sets),
+            )
+          else
+            entry,
+      ],
+      editedInputs: editedInputs,
+      editedCompactInputs: editedCompactInputs,
+    );
+    unawaited(_queueSave());
+  }
+
+  Future<void> finish() => _run(() async {
+    final draft = _draft;
+    if (draft == null) return;
+    _showValidation = true;
+    if (!draft.canFinish) return;
+    try {
+      _committed = await _repository.finish(_committed!);
+    } on InvalidWorkout {
+      return;
+    }
+    _draft = null;
+    _showValidation = false;
+    _finished = true;
+    if (ref.mounted) ref.invalidate(workoutHistoryProvider);
+  }, retry: finish);
+
+  Future<void> _run(
+    Future<void> Function() action, {
+    required Future<void> Function() retry,
+  }) async {
+    if (!state.writable || _committed == null) return;
+    _busy = true;
+    _publish();
+    try {
+      await _pendingWrite;
+      if (_failure == null && ref.mounted) await action();
+    } catch (error) {
+      _recordFailure(error, retry);
+    } finally {
+      _busy = false;
+      _publish();
+    }
+  }
+
+  Future<void> _queueSave() {
+    final pending = _pendingWrite ??= Future.microtask(_save);
+    _publish();
+    return pending;
+  }
+
+  Future<void> _save() async {
+    try {
+      // Keep at most one active write and persist the newest snapshot next.
+      while (!identical(_committed!.draft, _draft)) {
+        _committed = await _repository.save(_committed!, _draft!);
+      }
+    } catch (error) {
+      _recordFailure(error, _queueSave);
+    } finally {
+      _pendingWrite = null;
+      _publish();
+    }
+  }
+}

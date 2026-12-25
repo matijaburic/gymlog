@@ -1,0 +1,242 @@
+import 'workout_session.dart';
+
+enum SetField {
+  weight('weightKg'),
+  repetitions('repetitions');
+
+  const SetField(this.key);
+  final String key;
+}
+
+final _decimalPattern = RegExp(r'^(?:[0-9]+(?:[.,][0-9]+)?|[.,][0-9]+)$');
+final _wholePattern = RegExp(r'^[0-9]+$');
+
+({num? value, bool valid}) parseMeasurement(SetField field, String text) {
+  final input = text.trim();
+  if (input.isEmpty) return (value: null, valid: true);
+  final value = switch (field) {
+    SetField.weight when _decimalPattern.hasMatch(input) => double.tryParse(
+      input.replaceAll(',', '.'),
+    ),
+    SetField.repetitions when _wholePattern.hasMatch(input) => int.tryParse(
+      input,
+    ),
+    _ => null,
+  };
+  if (value == null ||
+      !value.isFinite ||
+      value < 0 ||
+      (field == SetField.repetitions && value > 9007199254740991)) {
+    return (value: null, valid: false);
+  }
+  return (value: value, valid: true);
+}
+
+String formatMeasurement(num value) {
+  if (value == 0) return '0';
+  final parts = value.toString().split('e');
+  var decimal = parts.first;
+  if (parts.length == 2) {
+    final negative = decimal.startsWith('-');
+    if (negative) decimal = decimal.substring(1);
+    final point = decimal.indexOf('.');
+    final digits = decimal.replaceAll('.', '');
+    final position =
+        (point < 0 ? decimal.length : point) + int.parse(parts.last);
+    decimal = switch (position) {
+      <= 0 => '0.${'0' * -position}$digits',
+      _ when position >= digits.length =>
+        '$digits${'0' * (position - digits.length)}',
+      _ => '${digits.substring(0, position)}.${digits.substring(position)}',
+    };
+    if (negative) decimal = '-$decimal';
+  }
+  if (decimal.endsWith('.0')) {
+    decimal = decimal.substring(0, decimal.length - 2);
+  }
+  return decimal.replaceAll('.', ',');
+}
+
+bool hasMeasurement(WorkoutSet set) =>
+    [
+      set.weightKg,
+      set.assistanceKg,
+      set.repetitions,
+      set.durationSeconds,
+      set.distanceMeters,
+      set.speedKmh,
+      set.averageHeartRateBpm,
+      set.energyKcal,
+    ].whereType<num>().any((value) => value.isFinite && value >= 0) ||
+    (set.resistanceBand?.trim().isNotEmpty ?? false);
+
+enum SetProblem { weight, repetitions, blank }
+
+class CompactExerciseInput {
+  CompactExerciseInput(this.weight, Iterable<String?> slots)
+    : slots = List.unmodifiable(slots);
+
+  static const slotCount = 4;
+
+  final String weight;
+  final List<String?> slots;
+
+  factory CompactExerciseInput.fromMap(Map<String, Object?> map) {
+    final slots = (map['slots'] as List).cast<String?>();
+    if (slots.length != slotCount) {
+      throw const FormatException('Invalid compact workout slots');
+    }
+    return CompactExerciseInput(map['weight'] as String, slots);
+  }
+
+  Map<String, Object?> toMap() => {'weight': weight, 'slots': slots};
+}
+
+class WorkoutDraft {
+  WorkoutDraft(
+    this.session, {
+    Map<String, Map<String, String>> inputs = const {},
+    Map<String, CompactExerciseInput> compactInputs = const {},
+  }) : compactInputs = Map.unmodifiable(compactInputs),
+       inputs = Map.unmodifiable({
+         for (final entry in inputs.entries)
+           entry.key: Map<String, String>.unmodifiable(entry.value),
+       });
+
+  final WorkoutSession session;
+
+  /// Unfinished editor text is local metadata, outside the session map.
+  final Map<String, Map<String, String>> inputs;
+
+  /// Slot positions and shared input that may not yet belong to any set.
+  final Map<String, CompactExerciseInput> compactInputs;
+
+  factory WorkoutDraft.fromMap(Map<String, Object?> map) => WorkoutDraft(
+    WorkoutSession.fromMap(map['session'] as Map<String, Object?>),
+    inputs: (map['inputs'] as Map<String, Object?>? ?? const {}).map(
+      (id, fields) => MapEntry(id, Map<String, String>.from(fields as Map)),
+    ),
+    compactInputs: (map['compactInputs'] as Map<String, Object?>? ?? const {})
+        .map(
+          (id, input) => MapEntry(
+            id,
+            CompactExerciseInput.fromMap(input as Map<String, Object?>),
+          ),
+        ),
+  );
+
+  Map<String, Object?> toMap() => {
+    'session': session.toMap(),
+    'inputs': inputs,
+    if (compactInputs.isNotEmpty)
+      'compactInputs': compactInputs.map(
+        (id, input) => MapEntry(id, input.toMap()),
+      ),
+  };
+
+  String textFor(WorkoutSet set, SetField field) {
+    final text = inputs[set.id]?[field.key];
+    if (text != null) return text;
+    final value = switch (field) {
+      SetField.weight => set.weightKg,
+      SetField.repetitions => set.repetitions,
+    };
+    return value == null ? '' : formatMeasurement(value);
+  }
+
+  CompactExerciseInput? compactFor(WorkoutExercise exercise) {
+    final sets = exercise.sets;
+    if (sets.length > CompactExerciseInput.slotCount) return null;
+    final saved = compactInputs[exercise.exerciseId];
+    final ids = sets.map((set) => set.id).toList();
+    final savedOrder = saved?.slots.whereType<String>().toList();
+    final useSavedSlots =
+        savedOrder != null &&
+        savedOrder.length == ids.length &&
+        ids.indexed.every((entry) => savedOrder[entry.$1] == entry.$2);
+    final weight = sets.isNotEmpty
+        ? textFor(sets.first, SetField.weight)
+        : useSavedSlots
+        ? saved!.weight
+        : '';
+    for (final set in sets) {
+      if (textFor(set, SetField.weight) != weight ||
+          textFor(set, SetField.repetitions).trim().isEmpty ||
+          set.toMap().entries.any(
+            (entry) =>
+                entry.key != 'id' &&
+                entry.key != SetField.weight.key &&
+                entry.key != SetField.repetitions.key &&
+                entry.value != null,
+          )) {
+        return null;
+      }
+    }
+    return CompactExerciseInput(
+      weight,
+      useSavedSlots
+          ? saved!.slots
+          : [
+              ...ids,
+              ...List<String?>.filled(
+                CompactExerciseInput.slotCount - ids.length,
+                null,
+              ),
+            ],
+    );
+  }
+
+  SetProblem? problemFor(WorkoutSet set) {
+    if (!parseMeasurement(
+      SetField.weight,
+      textFor(set, SetField.weight),
+    ).valid) {
+      return SetProblem.weight;
+    }
+    if (!parseMeasurement(
+      SetField.repetitions,
+      textFor(set, SetField.repetitions),
+    ).valid) {
+      return SetProblem.repetitions;
+    }
+    return hasMeasurement(set) ? null : SetProblem.blank;
+  }
+
+  bool get canFinish =>
+      session.exercises.isNotEmpty &&
+      session.exercises.every(
+        (exercise) =>
+            exercise.sets.isNotEmpty &&
+            exercise.sets.every((set) => problemFor(set) == null),
+      );
+
+  WorkoutDraft withExercises(
+    List<WorkoutExercise> exercises, {
+    Map<String, Map<String, String>>? editedInputs,
+    Map<String, CompactExerciseInput>? editedCompactInputs,
+  }) {
+    final exerciseIds = exercises
+        .map((exercise) => exercise.exerciseId)
+        .toSet();
+    final ids = {
+      for (final exercise in exercises)
+        for (final set in exercise.sets) set.id,
+    };
+    return WorkoutDraft(
+      WorkoutSession(
+        id: session.id,
+        startedAt: session.startedAt,
+        notes: session.notes,
+        exercises: exercises,
+      ),
+      inputs: {
+        for (final entry in (editedInputs ?? inputs).entries)
+          if (ids.contains(entry.key)) entry.key: entry.value,
+      },
+      compactInputs: {
+        for (final entry in (editedCompactInputs ?? compactInputs).entries)
+          if (exerciseIds.contains(entry.key)) entry.key: entry.value,
+      },
+    );
+  }
+}
