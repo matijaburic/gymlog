@@ -158,13 +158,20 @@ owner approval.
 [Issue #7](https://github.com/matijaburic/gymlog/issues/7) tracks the
 emulator-ready implementation and separate owner-approved verification.
 The approved base is `18f56f0587a1b4ff4fcd9eb4fe208be556de3313`. Phase 3
-remains the merged baseline during review.
+remains the merged baseline while [PR #8](https://github.com/matijaburic/gymlog/pull/8)
+awaits owner approval after independent review, clean static analysis,
+48 passing Flutter tests, six passing Firestore emulator rule tests and
+separate successful Android and Web builds. Live recovery and persistent
+signing continuity are still unverified.
 
 - SQLite and IndexedDB remain the editor and history source. Schema version 2
   moves version 1 records into local-only storage without assigning ownership.
   Authentication selects a namespace built from backend mode, Firebase project
   and UID. Account completion commits the completed payload, pending state and
   draft revision together. Active drafts and raw editor text stay local.
+  Voluntary account transitions freeze new edits and drain existing local
+  writes before authentication changes; failed saves require an explicit
+  cancel/retry or discard decision, and failed auth releases the barrier.
 - The pilot uses verified email and password with an administrator-managed
   admission document. Firestore rules enforce verified ownership and admission
   on bounded reads and immutable creates. Application validation covers nested
