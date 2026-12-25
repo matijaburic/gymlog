@@ -322,7 +322,7 @@ Flutter's `--dart-define-from-file` with these keys.
 Never use service-account credentials or other privileged secrets as client
 configuration.
 
-### Configured pilot artifact delivery (proposed, unexecuted)
+### Configured pilot artifact delivery (unexecuted)
 
 Keep the existing ordinary workflows separate. The signed Android dispatch
 defaults to local-only; Firebase mode requires an explicit increasing
@@ -352,7 +352,7 @@ end-to-end artifact decryption and the configured app's runtime behavior
 before claiming success. Use a disposable synthetic Firebase account; active
 drafts and local-only history do not synchronize. No actual configuration,
 environment changes, test identity, protected build or live recovery are
-claimed from this proposed workflow. The authorized Phase 4B operator must test the actual rules,
+claimed from this workflow. The authorized Phase 4B operator must test the actual rules,
 index behavior, verified recovery in both directions and persistent-signing
 continuity before using real data or authorizing Phase 5.
 

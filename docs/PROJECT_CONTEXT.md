@@ -219,13 +219,13 @@ verification status.
   retained completed workouts on 2026-12-25
   ([test result](https://github.com/matijaburic/gymlog/issues/7#issuecomment-8078068426)).
   Draft/theme retention and legacy-schema migration were not separately verified.
-- The configured pilot build path proposed for Phase 4B uses per-platform
+- The configured pilot build path approved for Phase 4B uses per-platform
   client configuration from protected environment secrets, validates required
   client identifiers, and uploads only encrypted configured artifacts for an
   explicitly supplied public recipient certificate. The private recipient key
   stays outside GitHub. The ordinary debug Android and Web workflows and
   default local-only signed APK remain independent. Actual environment setup,
-  protected runs and private delivery are pending owner approval and validation.
+  protected runs and private delivery remain pending validation.
   No Firebase client configuration, private credentials, real data or signing
   key backup is committed or included in a plaintext public artifact.
 - When the repository becomes private, recheck GitHub plan support for
