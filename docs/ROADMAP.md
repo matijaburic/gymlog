@@ -78,7 +78,9 @@ status.
   have been added. The owner-approved persistent pilot signer is stored in
   protected GitHub environment secrets, with main-only access and owner review.
   An independent recovery backup has not been verified. The owner approved
-  merging the signed pilot workflow on 2026-12-25. Pending: verify the signer, two
+  merging the signed pilot workflow on 2026-12-25. The first protected build
+  passed analysis, tests and compilation but failed certificate verification;
+  no signed artifact was uploaded. Pending: identify the mismatch, verify the signer, two
   increasing versionCode builds, isolated synthetic in-place installation and
   data retention; then verify Firebase admission, live cross-device recovery,
   Web same-origin migration and stale-tab behavior. Public pilot artifacts
