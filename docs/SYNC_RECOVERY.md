@@ -217,8 +217,9 @@ The owner approved a dedicated persistent pilot signer in the GitHub
 review; both encrypted secret entries have been verified by the coordinator.
 The independent owner-held recovery backup is still an unresolved gate. The
 separate signed workflow uses the existing Gradle persistent mode, pins the
-actions, validates any versionCode override, runs formatting, analysis and
-Flutter tests, and removes its restricted temporary keystore on exit. Only
+actions, avoids shared executable dependency caches from unsigned workflows,
+validates any versionCode override, runs formatting, analysis and Flutter
+tests, and removes its restricted temporary keystore on exit. Only
 an APK whose public signer fingerprint matches the configured pilot signer
 is uploaded. The fingerprint is public certificate metadata. The APK contains
 no active Firebase configuration and uses local-only storage. Artifacts in a

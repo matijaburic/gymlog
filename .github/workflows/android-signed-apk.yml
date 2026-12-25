@@ -26,15 +26,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
-          cache-dependency-path: |
-            android/**/*.gradle.kts
-            android/gradle/wrapper/gradle-wrapper.properties
-            pubspec.lock
+          # Do not restore or save caches shared with unsigned workflows.
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           channel: stable
-          cache: true
+          cache: false
+          pub-cache: false
       - name: Validate optional versionCode
         id: version
         shell: bash

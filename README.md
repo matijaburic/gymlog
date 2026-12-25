@@ -97,7 +97,8 @@ owner-approved runs on `main` after this change is merged. It uses the
 `gymlog-android-signing` environment, with the owner as required reviewer
 and a `main`-only branch policy. The existing debug Android and Web workflows
 remain independent and do not receive signing secrets. The signed workflow
-runs the same formatting, analysis and tests, then verifies the pilot signer
+does not consume or populate shared Flutter/Gradle caches from ordinary
+unsigned workflows. It runs the same formatting, analysis and tests, then verifies the pilot signer
 before uploading an APK. These artifacts are accessible to GitHub users who
 can download artifacts from the public repository; they are synthetic-data,
 local-only builds, not private or production releases. No Firebase client
