@@ -232,11 +232,20 @@ compilation, but the certificate comparison failed and artifact upload was
 skipped. The actual APK digest was not logged; do not conclude whether
 the keystore or the packaged signer differs. No signed APK is available yet.
 
+The second protected run [51843242492](https://github.com/matijaburic/gymlog/actions/runs/51843242492)
+also passed all 48 Flutter tests, analysis, formatting and compilation.
+The protected keystore's certificate matched the approved fingerprint.
+Android's verification command reported one signer, but its displayed
+certificate digest was not captured by the text parser; the upload was
+correctly blocked. The actual APK's certificate is still unverified.
+
 The workflow checks the protected PKCS12 public certificate before compilation,
 against the same approved fingerprint used to verify the final APK. The
-verification step logs only public signer count and SHA-256 metadata, checks
-signature validity with the Android SDK, and rejects anything other than one
-matching APK signer. A failure at either checkpoint must stop artifact upload.
+verification step uses Android's `ApkVerifier` API from the installed SDK
+instead of parsing CLI output. It verifies the APK's signatures for its
+declared supported API range, rejects multiple or rotated signers and hashes
+the verified X.509 certificate bytes for comparison to the approved digest.
+Only public signer count and SHA-256 metadata are logged. A failure at either checkpoint must stop artifact upload.
 Never change the approved fingerprint merely to make a run pass.
 
 With owner approval of the protected job, run the signed workflow twice on `main`,

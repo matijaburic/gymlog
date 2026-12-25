@@ -109,19 +109,11 @@ jobs:
           test -x "$apksigner"
           apk=build/app/outputs/flutter-apk/app-release.apk
           test -s "$apk"
-          certificates=$("$apksigner" verify --verbose --print-certs "$apk")
-          # These are public signer metadata only; include diagnostics even on mismatch.
-          printf '%s\n' "$certificates" | grep -E '^Number of signers:|^Signer .* certificate SHA-256 digest:' || true
-          count=$(printf '%s\n' "$certificates" | sed -nE 's/^Number of signers:[[:space:]]*([0-9]+)[[:space:]]*$/\1/p')
-          # Reject any extra/rotated signer certificate, not just distinct digests.
-          signer_lines=$(printf '%s\n' "$certificates" | awk '/^Signer .* certificate SHA-256 digest:/ {n++} END {print n+0}')
-          raw_digest=$(printf '%s\n' "$certificates" | sed -nE 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*([[:xdigit:]:]+)[[:space:]]*$/\1/p')
-          digest=$(printf '%s' "$raw_digest" | tr -d ':' | tr '[:upper:]' '[:lower:]')
-          if [[ "$count" != 1 || "$signer_lines" != 1 || "$digest" != "$EXPECTED_PILOT_SHA256" ]]; then
-            echo 'Unexpected, missing or multiple signer certificates; refusing artifact upload.' >&2
-            exit 1
-          fi
-          printf 'Verified pilot APK signer SHA-256: %s\n' "$digest"
+          # Use the Android SDK's verifier API directly. CLI display formatting is
+          # not a stable way to identify the certificate, even after verify succeeds.
+          verifier_jar="$(dirname "$apksigner")/lib/apksigner.jar"
+          test -s "$verifier_jar"
+          java --class-path "$verifier_jar" tool/VerifyPilotApk.java "$apk" "$EXPECTED_PILOT_SHA256"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: gymlog-signed-pilot-apk
