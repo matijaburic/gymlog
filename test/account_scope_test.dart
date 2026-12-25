@@ -1,0 +1,216 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gymlog/core/backend.dart';
+import 'package:gymlog/features/sync/account_controller.dart';
+import 'package:gymlog/features/workout/storage/workout_store.dart';
+import 'package:gymlog/features/workout/workout_controller.dart';
+
+import 'support/memory_workout_store.dart';
+import 'workout_sync_test.dart' show FakeAccounts, FakeRemote;
+
+void main() {
+  test('unknown auth cannot open local or cached account data', () async {
+    final auth = _Auth();
+    final stores = <String, MemoryWorkoutStore>{};
+    final container = _container(auth, stores);
+    addTearDown(container.dispose);
+    final controller = container.read(accountProvider.notifier);
+    expect(container.read(accountProvider).status, AccountStatus.initializing);
+    expect(container.read(workoutAccessProvider), isNull);
+    controller.useLocalOnly();
+    expect(stores, isEmpty);
+    auth.emit(null);
+    await _settle();
+    expect(container.read(accountProvider).status, AccountStatus.signedOut);
+    expect(container.read(workoutAccessProvider), isNull);
+    controller.useLocalOnly();
+    expect(container.read(workoutAccessProvider)!.store, stores['local-only']);
+  });
+
+  test(
+    'switching identities closes old access and ignores late admission',
+    () async {
+      final auth = _Auth()..holdAdmission = Completer<void>();
+      final stores = <String, MemoryWorkoutStore>{};
+      final container = _container(auth, stores);
+      addTearDown(container.dispose);
+      container.read(accountProvider);
+      auth.emit('A');
+      await _settle();
+      expect(container.read(workoutAccessProvider), isNull);
+      final oldRequest = auth.holdAdmission!;
+      auth.holdAdmission = null;
+      auth.emit('B');
+      await _settle();
+      final b = container.read(workoutAccessProvider)!;
+      expect(b.uid, 'B');
+      oldRequest.complete();
+      await _settle();
+      expect(container.read(workoutAccessProvider), same(b));
+
+      auth.emit('A');
+      await _settle();
+      final a = container.read(workoutAccessProvider)!;
+      expect(b.closed, isTrue);
+      expect(a.uid, 'A');
+      expect(a.store, isNot(same(b.store)));
+      expect(
+        accountStorageKey('firebase', 'demo-gymlog', 'A'),
+        isNot(accountStorageKey('emulator', 'demo-gymlog', 'A')),
+      );
+      expect(
+        accountStorageKey('firebase', 'different-project', 'A'),
+        isNot(accountStorageKey('firebase', 'demo-gymlog', 'A')),
+      );
+    },
+  );
+
+  test(
+    'offline approval can be resumed only after a previously admitted login',
+    () async {
+      final auth = _Auth();
+      final stores = <String, MemoryWorkoutStore>{};
+      final container = _container(auth, stores);
+      addTearDown(container.dispose);
+      final controller = container.read(accountProvider.notifier);
+      auth.emit('A');
+      await _settle();
+      final access = container.read(workoutAccessProvider)!;
+      auth.emit(null);
+      await _settle();
+      auth.offline = true;
+      auth.emit('A');
+      await _settle();
+      expect(container.read(accountProvider).status, AccountStatus.offline);
+      final resumed = container.read(workoutAccessProvider)!;
+      expect(resumed.store, access.store);
+      expect(access.closed, isTrue);
+
+      auth.offline = false;
+      auth.admission = false;
+      await controller.onSyncAuthorizationFailure(
+        resumed,
+        BackendFailureKind.access,
+      );
+      expect(container.read(accountProvider).status, AccountStatus.notAdmitted);
+      expect(container.read(workoutAccessProvider), isNull);
+      expect(await resumed.store.readAdmission(), isFalse);
+
+      auth.emit(null);
+      await _settle();
+      auth.offline = true;
+      auth.emit('A');
+      await _settle();
+      expect(container.read(workoutAccessProvider), isNull);
+      auth.emit('B');
+      await _settle();
+      expect(container.read(accountProvider).status, AccountStatus.offline);
+      expect(container.read(workoutAccessProvider), isNull);
+    },
+  );
+
+  test(
+    'sign-out can wait for an outstanding local write and keep it isolated',
+    () async {
+      final auth = _Auth();
+      final stores = <String, MemoryWorkoutStore>{};
+      final container = _container(auth, stores);
+      addTearDown(container.dispose);
+      container.read(accountProvider);
+      auth.emit('A');
+      await _settle();
+      final access = container.read(workoutAccessProvider)!;
+      final draft = container.read(scopedWorkoutProvider(access).notifier);
+      await _settle();
+      final storeA = access.store as MemoryWorkoutStore;
+      final writing = Completer<void>();
+      storeA.holdWrites = writing;
+      final starting = draft.start();
+      var flushed = false;
+      final finishing = container.read(accountTransitionProvider.notifier).run(
+        access,
+        draft,
+        (saved) async {
+          expect(saved, isTrue);
+          flushed = true;
+        },
+      );
+      await _settle();
+      expect(flushed, isFalse);
+      writing.complete();
+      await starting;
+      await finishing;
+      final savedA = await storeA.readDraft();
+      expect(savedA.id, isNotNull);
+      auth.emit(null);
+      await _settle();
+      auth.emit('B');
+      await _settle();
+      final storeB = container.read(workoutAccessProvider)!.store;
+      expect((await storeB.readDraft()).id, isNull);
+      expect((await storeA.readDraft()).id, savedA.id);
+    },
+  );
+}
+
+ProviderContainer _container(
+  _Auth auth,
+  Map<String, MemoryWorkoutStore> stores,
+) {
+  addTearDown(auth.events.close);
+  return ProviderContainer(
+    overrides: [
+      backendBootstrapProvider.overrideWithValue((
+        configured: true,
+        backend: (
+          environment: 'emulator',
+          project: 'demo-gymlog',
+          accounts: auth,
+          workouts: FakeRemote(),
+        ),
+      )),
+      scopedStoreFactoryProvider.overrideWithValue(
+        (scope) => stores.putIfAbsent(
+          scope,
+          () =>
+              MemoryWorkoutStore()..completionState = WorkoutSyncState.pending,
+        ),
+      ),
+    ],
+  );
+}
+
+Future<void> _settle() => Future<void>.delayed(Duration.zero);
+
+class _Auth extends FakeAccounts {
+  final events = StreamController<AccountIdentity?>.broadcast();
+  Completer<void>? holdAdmission;
+  bool offline = false;
+  bool admission = true;
+
+  void emit(String? user) {
+    uid = user;
+    events.add(
+      user == null
+          ? null
+          : (uid: user, email: '$user@example.test', verified: true),
+    );
+  }
+
+  @override
+  Stream<AccountIdentity?> watchIdentity() => events.stream;
+
+  @override
+  Future<AccountIdentity> refreshIdentity(String uid) {
+    if (offline) throw const BackendFailure(BackendFailureKind.network);
+    return super.refreshIdentity(uid);
+  }
+
+  @override
+  Future<bool> fetchAdmission(String uid) async {
+    await holdAdmission?.future;
+    return admission;
+  }
+}

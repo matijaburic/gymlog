@@ -1,0 +1,320 @@
+# Phase 4 synchronization and recovery
+
+Phase 4A was verified using synthetic data. The default `GYMLOG_BACKEND=local`
+needs no Firebase project and does not initialize Firebase. The Firebase
+Emulator Suite uses `demo-gymlog`. An explicitly selected backend with invalid
+configuration shows an error and does not open another environment's history.
+
+## Storage and account lifecycle
+
+Android uses SQLite in `noBackupFilesDir/workouts.db`. Web uses
+`gymlog-workouts` on the existing browser origin and profile. Schema version 2
+copies the original session payloads, IDs, timestamps, and single draft slot
+and revision into `local-only` in the upgrade transaction. Raw editor
+strings, ordered sets and compact slot metadata remain in their original
+payloads. Migration errors roll back rather than resetting storage. The
+browser closes connections on a version change. Close other GymLog tabs if
+an upgrade is blocked and reload a tab that runs the older application.
+
+Each authenticated scope uses a tuple of backend mode, Firebase project ID
+and immutable Firebase UID. Each scope has its own draft and revision,
+completed records, sync states and last confirmed admission. Theme
+preferences stay device-local. Local-only workouts remain available through
+**Profil → Nastavi lokalno** when signed out of a configured backend.
+The default local build opens local-only directly. Local-only records are
+never queued for account upload. Any future ownership adoption requires
+a separate owner-approved procedure. A shared device or browser profile
+can expose local-only data, so use operating-system and browser profile access
+controls.
+
+Firebase Auth manages persisted login. Sign-in requires connectivity. Sync
+requires a verified email token and an enabled `/syncAccess/{uid}` document.
+With an existing verified identity and last confirmed admission, the account
+can continue editing when its authorization check encounters a network
+failure. Foregrounding and explicit refresh recheck authentication and pilot
+access. A definitive access failure stops sync, closes the active workout
+scope, and preserves committed local data. A remote access failure also clears
+cached admission before another check. During voluntary sign-in and sign-out, GymLog pauses new editor operations
+for the current scope across routes, then drains the accepted local writes.
+If saving fails, cancel and retry from Trening, or explicitly discard the
+unsaved changes. Cancellation or an authentication failure releases the
+editor pause and preserves the draft in memory. Authentication does not
+wait on remote synchronization.
+
+An offline device cannot immediately observe remote revocation. Firebase ID
+tokens typically last an hour. Revoking the admission document stops future
+authorized Firestore operations. An operation that already committed stays
+committed, and an administrator cannot use this mechanism to erase an offline
+device's local files.
+[Firebase session behavior](https://firebase.google.com/docs/auth/admin/manage-sessions).
+
+## Sync and recovery semantics
+
+Finishing an account workout atomically inserts its immutable payload,
+marks it pending, clears the matching draft and increments the draft revision.
+Downloads leave the draft and revision alone. The Firestore SDK uses
+nonpersistent caching. Reconciliation reads use the server and explicitly
+reject cached or pending snapshots as confirmation.
+
+Upload compares a strict versioned envelope in a Firestore transaction at
+`/users/{uid}/workouts/{sessionId}`. An absent document is created once.
+Equivalent content with the same ID confirms a prior write, including a retry
+after server commit and before local acknowledgment. A conflicting remote
+document stays intact while the local original keeps a conflict status and is
+excluded from prefill. Invalid or oversized local workouts remain in history
+and show a failed sync status. Invalid remote payloads are rejected before
+entering history and show incomplete recovery. Existing valid local records
+remain available. Ordered set values, explicit zeros and nulls are preserved.
+Active drafts and compact inputs never enter the remote envelope.
+
+An account activation starts reconciliation. Local completion triggers upload.
+Foregrounding and entering history can reconcile again after a 30-second
+cooldown. Profile allows deliberate refresh. While foregrounded, transient
+failures retry with jitter and backoff from about 2 seconds to 60 seconds.
+Schema rejection, conflict and authorization denial do not create retry
+loops. Every transaction callback checks its captured account and the stored
+acknowledgment uses the same original scope. A write already sent may complete
+on its original account path. A later sign-in for that same account can
+reconcile it by ID.
+
+Recovery uses server-backed pages of up to 50 documents in the account's
+workouts subcollection. It orders by `completedAtMs` descending, then document
+ID descending using Firestore's default same-direction `__name__` tie-breaker
+and FlutterFire's document cursor. The single-field completion-time index
+supports this ordering. The index configuration exempts `exercises` and
+`notes`. Validate this exact query on the real configured backend during
+Phase 4B because the emulator does not prove production index behavior.
+A full bounded pass can recover a workout uploaded late with an older
+completion date. It costs reads proportional to the account history and has
+no realtime listener. A future strategy may use a server-timestamp cursor
+if measured usage warrants it.
+[Firestore indexes](https://firebase.google.com/docs/firestore/query-data/index-overview).
+[Document cursors](https://firebase.google.com/docs/firestore/query-data/query-cursors).
+
+Firestore Rules version 2 denies unscoped paths and collection groups.
+It admits verified owners for bounded queries and validated creates only.
+Clients cannot grant admission, edit completed workouts or delete them.
+The rules enforce top-level fields, timestamp types and order, ownership,
+limits and the server timestamp. Rules cannot recursively validate arbitrary
+nested arrays and maps. Application validation enforces exact nested
+fields, a maximum of 50 exercises and 250 total sets, bounded note and label
+lengths, and a 512 KiB serialized budget. An admitted malicious client may
+still store malformed nested data in its own account. The application rejects
+it safely. The rules test and Dart validation test exercise this boundary.
+[Firestore field validation](https://firebase.google.com/docs/firestore/security/rules-fields).
+
+## Emulator setup
+
+Use Flutter 3.50.4 with its bundled Dart, Node.js 24.12 or later and Java 21
+for the pinned Firebase CLI 15.40.0. Use JDK 17 separately for the Android
+Gradle toolchain. Install Android SDK Platform 36 and prepare a standard
+Android emulator. An initial run downloads the official Firestore emulator
+artifact. Run these commands from the repository root.
+
+```sh
+flutter pub get --enforce-lockfile
+npm --prefix firebase-tests ci
+npm --prefix firebase-tests test
+```
+
+The test command runs the Firestore Rules suite through `firebase emulators:exec`
+against new emulator state. For app testing, start the emulators in another
+terminal, then seed disposable accounts. The seed script only uses loopback
+hosts and the demo project. All four accounts use `Synthetic-demo-123`.
+
+```sh
+npm --prefix firebase-tests run emulators
+npm --prefix firebase-tests run seed
+flutter run -d <android-emulator-id> --dart-define=GYMLOG_BACKEND=emulator
+flutter run -d chrome --web-hostname=127.0.0.1 --web-port=3030 \
+  --dart-define=GYMLOG_BACKEND=emulator
+```
+
+Auth listens on port 9099 and Firestore on port 8080. The browser uses
+`127.0.0.1`, Android uses `10.0.2.2`, and an explicit
+`GYMLOG_EMULATOR_HOST=127.0.0.1` override can be used with Android
+`adb reverse` on both ports. Android emulator mode requires a debug build.
+Only its debug manifest enables cleartext for those two loopback addresses.
+The default release APK can be built with no Firebase setup.
+
+## Acceptance using the application entry points
+
+Record the build commit, devices, browser origin and account UID. Start with
+an isolated synthetic emulator project and fresh app profiles. Use A
+(`pilot-a@example.test`), B (`pilot-b@example.test`), an unapproved account and
+an unverified account from the seed command.
+
+1. In Android **Profil**, sign in as A. In **Trening**, select **Bench press**
+   (`bench-press`), enter 60 kg and 12 and 8 in boxes 1 and 2, leave boxes 3
+   and 4 empty, and finish. Check one local history entry. Check the exact
+   account-scoped Firestore document at `users/{uid}/workouts/{sessionId}`
+   and two ordered sets. Record the session and set IDs. Confirm
+   **Sinkronizirano** in the app.
+2. Open the Web app at the same emulator project from a fresh Chrome profile.
+   Before signing in, verify there is no GymLog workout database. Sign in as A
+   and wait for recovery. Check exactly one history entry and its original IDs.
+   Start a draft and select Bench press. Check 60 kg, 12 and 8 in order, two
+   empty remaining boxes and two newly generated set IDs in IndexedDB. Verify
+   the draft is absent from Firestore. Repeat recovery on a fresh synthetic
+   Android emulator when available.
+3. Exercise a synthetic mixed-weight completed session with a fifth set,
+   decimal values, zeros and extra measurements. For the extra measurements
+   use a version 1 fixture with the original session map and set keys, or the
+   domain regression fixture, because the editor displays retained measurements
+   and does not offer entry for all of them. Check the full envelope and
+   recovered history, and verify detailed prefill uses new set IDs.
+4. Sign in once, take Android offline, finish a workout, force-stop and
+   relaunch offline. Check local history, the pending count and the draft
+   revision. Reconnect and verify one server document. On Web, repeat editing
+   and completion after the app has loaded, then reload at the same origin
+   once online. To rehearse an ambiguous acknowledgment, interrupt the app
+   after a transaction commits and before the local acknowledgment if the
+   target can reliably pause at that boundary. Retry and confirm one remote
+   document and a confirmed local row. The Dart regression simulates a local
+   acknowledgment write failure.
+5. Sign out while an upload, page download or draft save is outstanding.
+   Verify the editor waits only on the local save. Sign in as B and check
+   no A history or prefill and no writes to B from the A operation. Sign back
+   in as A and verify A's pending work remains. Finish a local-only workout
+   and verify signing in as either user never uploads it. For cross-tab Web,
+   keep a second tab on A and sign in as B in the first. Verify both tabs
+   hide A and account-specific dialogs on the auth change.
+6. Disable or remove A's emulator admission record via administration and
+   refresh. Verify Firestore denies the next operation, GymLog hides A's data,
+   and B's access is unaffected. Verify unapproved and unverified users cannot
+   synchronize. Repeat a screen visit while locally offline to verify the app
+   reports incomplete recovery instead of an empty remote history.
+
+## Persistent signing and migration
+
+The release configuration defaults to debug signing for synthetic data. The
+persistent signing mode selects the persistent signing configuration directly.
+It requires the four owner-supplied variables listed in the [README](../README.md#owner-controlled-apk-signing)
+and an absolute existing keystore path outside the repository. No actual
+keystore is needed to exercise input rejection. With Flutter and JDK 17,
+run the following commands in a synthetic-only shell with signing variables
+otherwise unset. The persistent commands must fail before producing an APK.
+
+```sh
+GYMLOG_ANDROID_SIGNING=persistent flutter build apk --release
+GYMLOG_ANDROID_SIGNING=persistent \
+  GYMLOG_KEYSTORE_PATH=/nonexistent/gymlog-synthetic.jks flutter build apk --release
+```
+
+After separate owner approval, compare the SHA-256 signer certificate
+digests with `apksigner verify --print-certs` on both baseline and candidate.
+Check the unchanged application ID `com.matijaburic.gymlog` and increasing
+versionCode using `apkanalyzer manifest application-id` and
+`apkanalyzer manifest version-code`. Use a matching owner-controlled
+persistently signed Phase 3 baseline where possible. If the signer differs,
+a clean synthetic installation requires separate approval. Keep the signing
+key and its backup with the owner.
+
+1. On the baseline at the approved commit, create a synthetic completed workout
+   with sets in a known order, and an active draft with a partial raw weight
+   string and a gap in its four repetition boxes. Switch to light theme.
+   Force-stop and relaunch and record the saved state. Record original IDs
+   and draft revision from the synthetic SQLite database where the build is
+   debuggable, or use a paired debug migration rehearsal for those fields.
+2. Install the candidate with `adb install -r candidate.apk`. Check the
+   unchanged application ID and retained completed workout, raw draft inputs,
+   compact slots and light theme. Verify that migrated data is local-only,
+   that account sign-in leaves it intact, and that subsequently completed
+   authenticated workouts retain their pending state across sign-out and
+   process restart. Repeat force-stop/relaunch.
+3. For Web, run the base build at the same scheme, host and port used for the
+   candidate, in a disposable profile. Create the same completed session and
+   draft and record the contents of the version 1 `draft` and `completed`
+   IndexedDB stores. Replace the build at that origin and reload. Verify
+   version 2 `scoped-draft` retains the exact draft payload and revision
+   under `local-only` and `scoped-completed` retains the exact completed
+   payload and ID. Verify a signed-in scope has independent data.
+4. In a separate synthetic profile, keep a version 1 IndexedDB connection
+   open using devtools while the candidate attempts the upgrade. Check the
+   blocked-upgrade message, close that connection, retry and confirm the exact
+   records survive. For rollback, use a test-only build or database fixture
+   that triggers an exception during the version transaction and verify the
+   database version and legacy rows remain readable from the baseline.
+5. Open two candidate tabs at the same origin and account. Edit or complete a
+   draft in the first tab. From the second, attempt to save the previous revision
+   and verify the stale message. Reload the second tab and check the committed
+   draft or history. Repeat for local-only. Check that the same synthetic
+   session ID in two separately prepared account scopes does not collide.
+
+## Proposed real backend and approval gate
+
+The proposed pilot is a dedicated owner-controlled Spark project, a default
+Cloud Firestore Standard database in `eur3`, verified email/password and
+initial owner-managed pilot access. Confirm the location before creation.
+Firestore's region tells you where the database is located, while Firebase
+products have their own processing locations. Spark quota and pricing may
+change. Check current official limits and account for reads of dependent
+admission documents. Billing, managed backup/PITR, Analytics, Cloud Storage
+and server infrastructure are outside this phase.
+[Firebase pricing and billing](https://firebase.google.com/docs/projects/billing/firebase-pricing-plans).
+[Firestore locations](https://firebase.google.com/docs/firestore/locations).
+
+After separate approval for provisioning, provider, accounts, rules/indexes
+and client configuration, keep per-platform build inputs in owner-controlled
+files outside the checkout. Use separate Android and Web files through
+Flutter's `--dart-define-from-file` with these keys.
+
+- `GYMLOG_BACKEND` set to `firebase`
+- `GYMLOG_FIREBASE_PROJECT_ID`, `GYMLOG_FIREBASE_APP_ID`,
+  `GYMLOG_FIREBASE_SENDER_ID`, `GYMLOG_FIREBASE_API_KEY`
+- `GYMLOG_FIREBASE_AUTH_DOMAIN` for Web
+
+Never use service-account credentials or other privileged secrets as client
+configuration. The authorized Phase 4B operator must test the actual rules,
+index behavior, verified recovery in both directions and persistent-signing
+continuity before using real data or authorizing Phase 5.
+
+The remote copy provides device-loss recovery for server-confirmed completed
+workouts. Active drafts and pending workouts can be lost when an Android app
+is uninstalled or when the browser clears or evicts site data. A changed Web
+origin also opens different storage. The remote copy does not recover
+administrative deletions or guarantee access during outages and does not
+replace a restore-tested backup.
+
+## Phase 4A verification status
+
+The coordinator verified the original draft PR candidate `77aba0c` using
+SHA-256-verified Flutter 3.50.4 and Dart 3.14.4. Enforced lockfile resolution
+and all 44 Flutter tests passed. Locked `npm ci` and all six Firestore
+Security Rules tests passed on the actual Firestore emulator. The Android
+workflow run [51806536536](https://github.com/matijaburic/gymlog/actions/runs/51806536536)
+stopped at the official format check before analysis, tests or build.
+The follow-up addresses the reported formatting and analyzer diagnostics,
+excludes the installed Firebase CLI dependencies from Dart analysis, and
+adds app-level regression tests for the voluntary account-transition races.
+The coordinator corrected the non-const transition banner and removed the
+Riverpod circular dependency by capturing the controller before entering the
+account-transition barrier. On the corrected candidate, official formatting
+checked 41 files without changes, lockfile resolution and static analysis
+passed, and all 48 Flutter tests passed, including the four account-transition
+widget tests. The Firestore rules and emulator test files are unchanged from
+the six passing rule tests. The separate [Web release build](https://github.com/matijaburic/gymlog/actions/runs/51809684826)
+passed on `ccabc8ad`. The Android build initially hit upstream AGP 9.3.1
+JDK 17 lint issue [522845800](https://developer.android.com/build/releases/agp-9-3-0-release-notes#fixed-issues).
+AGP 9.3.2 fixes that issue without disabling lint or changing JDK; the
+[Android release build](https://github.com/matijaburic/gymlog/actions/runs/51810826268)
+passed on `ecb16106` with clean analysis and all 48 tests. The only code
+change between the two tested commits is the Android-specific AGP patch.
+The owner performed a manual Android smoke test on 2026-12-25 with the
+0.3.0+3 test APK: entering a workout, reopening the app and completing a workout
+into history worked. Installation required uninstalling the previous debug-signed
+APK, so the prior test workout was no longer present. This does not verify
+in-place migration or signing continuity. The remaining device and live
+recovery gates below are still pending.
+
+Cloud separately exercised the SQLite migration and rollback SQL with
+synthetic rows, and verified login, email verification and password-reset
+code issuance through the Auth Emulator REST API. Those checks covered
+the SQL schema and REST surface. Flutter and the Android toolchain were
+unavailable in Cloud, where the official Flutter SDK download returned 403.
+
+Android-to-fresh-Web recovery and the reverse direction, Web same-origin
+migration and stale tabs, offline edit/restart/reconnect, device
+account-switch isolation, actual store migration/rollback and persistent
+signing fail-safe/continuity still require runtime evidence. Keep the
+manual Android and Web workflows separate and use synthetic data.

@@ -1,0 +1,258 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
+
+import '../../core/backend.dart';
+import '../workout/workout_session.dart';
+import 'sync_backend.dart';
+import 'workout_wire.dart';
+
+const _project = 'demo-gymlog';
+const _server = GetOptions(source: Source.server);
+const _deadline = Duration(seconds: 15);
+const _pageSize = 50;
+
+Future<BackendBootstrap> bootstrapBackend() async {
+  const mode = String.fromEnvironment('GYMLOG_BACKEND', defaultValue: 'local');
+  if (mode == 'local') return (configured: false, backend: null);
+  try {
+    final emulator = mode == 'emulator';
+    if (!emulator && mode != 'firebase') {
+      throw const FormatException('Unknown backend mode');
+    }
+    const hostOverride = String.fromEnvironment('GYMLOG_EMULATOR_HOST');
+    final host = hostOverride.isNotEmpty
+        ? hostOverride
+        : kIsWeb
+        ? '127.0.0.1'
+        : '10.0.2.2';
+    if (emulator &&
+        ((!kIsWeb &&
+                (defaultTargetPlatform != TargetPlatform.android ||
+                    !kDebugMode)) ||
+            (host != '127.0.0.1' && host != '10.0.2.2'))) {
+      throw const FormatException('Unsupported emulator target');
+    }
+    final app = emulator
+        ? await Firebase.initializeApp(demoProjectId: _project)
+              .timeout(_deadline)
+        : await Firebase.initializeApp(
+            name: 'gymlog-firebase',
+            options: _configuredOptions(),
+          ).timeout(_deadline);
+    final auth = FirebaseAuth.instanceFor(app: app);
+    final firestore = FirebaseFirestore.instanceFor(app: app);
+    firestore.settings = const Settings(persistenceEnabled: false);
+    if (emulator) {
+      firestore.useFirestoreEmulator(host, 8080, automaticHostMapping: false);
+      await auth
+          .useAuthEmulator(host, 9099, automaticHostMapping: false)
+          .timeout(_deadline);
+    }
+    return (
+      configured: true,
+      backend: (
+        environment: mode,
+        project: app.options.projectId,
+        accounts: _FirebaseAccounts(auth, firestore),
+        workouts: _FirestoreWorkouts(firestore),
+      ),
+    );
+  } catch (_) {
+    return (configured: true, backend: null);
+  }
+}
+
+FirebaseOptions _configuredOptions() {
+  const project = String.fromEnvironment('GYMLOG_FIREBASE_PROJECT_ID');
+  const appId = String.fromEnvironment('GYMLOG_FIREBASE_APP_ID');
+  const sender = String.fromEnvironment('GYMLOG_FIREBASE_SENDER_ID');
+  const key = String.fromEnvironment('GYMLOG_FIREBASE_API_KEY');
+  const authDomain = String.fromEnvironment('GYMLOG_FIREBASE_AUTH_DOMAIN');
+  if (project.isEmpty ||
+      project.startsWith('demo-') ||
+      appId.isEmpty ||
+      sender.isEmpty ||
+      key.isEmpty ||
+      (kIsWeb && authDomain.isEmpty)) {
+    throw const FormatException('Incomplete Firebase configuration');
+  }
+  return const FirebaseOptions(
+    apiKey: key,
+    appId: appId,
+    messagingSenderId: sender,
+    projectId: project,
+    authDomain: kIsWeb ? authDomain : null,
+  );
+}
+
+class _FirebaseAccounts implements AccountSource {
+  _FirebaseAccounts(this._auth, this._firestore);
+
+  final FirebaseAuth _auth;
+  final FirebaseFirestore _firestore;
+
+  @override
+  String? get currentUid => _auth.currentUser?.uid;
+
+  static AccountIdentity _identity(User user) =>
+      (uid: user.uid, email: user.email, verified: user.emailVerified);
+
+  User _user(String uid) {
+    final user = _auth.currentUser;
+    if (user == null || user.uid != uid) {
+      throw const BackendFailure(BackendFailureKind.session);
+    }
+    return user;
+  }
+
+  @override
+  Stream<AccountIdentity?> watchIdentity() => _auth.authStateChanges().map(
+    (user) => user == null ? null : _identity(user),
+  );
+
+  @override
+  Stream<String?> watchUserId() => watchIdentity().map((user) => user?.uid);
+
+  @override
+  Future<AccountIdentity> refreshIdentity(String uid) => _call(() async {
+    await _user(uid).reload();
+    final user = _user(uid);
+    if (user.emailVerified) await user.getIdToken(true);
+    return _identity(_user(uid));
+  });
+
+  @override
+  Future<bool> fetchAdmission(String uid) => _call(() async {
+    _user(uid);
+    final access = await _firestore
+        .collection('syncAccess')
+        .doc(uid)
+        .get(_server);
+    _user(uid);
+    if (access.metadata.isFromCache || access.metadata.hasPendingWrites) {
+      throw const BackendFailure(BackendFailureKind.network);
+    }
+    return access.data()?['enabled'] == true;
+  });
+
+  @override
+  Future<void> signIn(String email, String password) => _call(() async {
+    await _auth.signInWithEmailAndPassword(email: email, password: password);
+  });
+
+  @override
+  Future<void> signOut() => _call(_auth.signOut);
+
+  @override
+  Future<void> resetPassword(String email) =>
+      _call(() => _auth.sendPasswordResetEmail(email: email));
+
+  @override
+  Future<void> sendVerification() => _call(() async {
+    final user = _auth.currentUser;
+    if (user == null) throw const BackendFailure(BackendFailureKind.session);
+    await user.sendEmailVerification();
+  });
+}
+
+class _FirestoreWorkouts implements RemoteWorkouts {
+  _FirestoreWorkouts(this._firestore);
+
+  final FirebaseFirestore _firestore;
+
+  CollectionReference<Map<String, dynamic>> _collection(String uid) =>
+      _firestore.collection('users').doc(uid).collection('workouts');
+
+  @override
+  Future<WorkoutPage> page(String uid, Object? cursor, void Function() check) =>
+      _call(() async {
+        check();
+        // Firestore appends __name__ in the same descending direction, and
+        // FlutterFire's document cursor explicitly includes that tie-breaker.
+        Query<Map<String, dynamic>> query = _collection(uid)
+            .orderBy('completedAtMs', descending: true)
+            .limit(_pageSize);
+        if (cursor != null) {
+          query = query.startAfterDocument(cursor as DocumentSnapshot);
+        }
+        final result = await query.get(_server);
+        check();
+        if (result.metadata.isFromCache || result.metadata.hasPendingWrites) {
+          throw const BackendFailure(BackendFailureKind.network);
+        }
+        return (
+          workouts: [
+            for (final doc in result.docs)
+              (id: doc.id, session: _decode(doc, uid)),
+          ],
+          next: result.docs.length == _pageSize ? result.docs.last : null,
+        );
+      });
+
+  @override
+  Future<UploadResult> upload(
+    String uid,
+    WorkoutSession session,
+    Map<String, Object?> content,
+    void Function() check,
+  ) => _call(() async {
+    check();
+    final doc = _collection(uid).doc(session.id);
+    return _firestore.runTransaction((transaction) async {
+      check();
+      final existing = await transaction.get(doc);
+      check();
+      if (!existing.exists) {
+        transaction.set(doc, {
+          ...content,
+          'serverCreatedAt': FieldValue.serverTimestamp(),
+        });
+        return UploadResult.confirmed;
+      }
+      final remote = _decode(existing, uid);
+      if (remote == null) return UploadResult.invalidRemote;
+      return equivalentWorkouts(session, remote)
+          ? UploadResult.confirmed
+          : UploadResult.conflict;
+    }, timeout: _deadline);
+  });
+
+  WorkoutSession? _decode(
+    DocumentSnapshot<Map<String, dynamic>> doc,
+    String uid,
+  ) {
+    try {
+      final fields = <String, Object?>{...?doc.data()};
+      if (fields.remove('serverCreatedAt') is! Timestamp) return null;
+      return decodeWorkout(fields, uid: uid, id: doc.id);
+    } on FormatException {
+      return null;
+    }
+  }
+}
+
+Future<T> _call<T>(Future<T> Function() action) async {
+  try {
+    return await action().timeout(_deadline);
+  } on TimeoutException {
+    throw const BackendFailure(BackendFailureKind.network);
+  } on FirebaseException catch (error) {
+    throw BackendFailure(switch (error.code) {
+      'permission-denied' => BackendFailureKind.access,
+      'user-disabled' ||
+      'user-not-found' ||
+      'invalid-user-token' ||
+      'user-token-expired' ||
+      'unauthenticated' => BackendFailureKind.session,
+      'network-request-failed' ||
+      'unavailable' ||
+      'deadline-exceeded' ||
+      'aborted' => BackendFailureKind.network,
+      _ => BackendFailureKind.other,
+    });
+  }
+}

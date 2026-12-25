@@ -1,0 +1,203 @@
+import { after, before, test } from 'node:test';
+import { readFile } from 'node:fs/promises';
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+} from '@firebase/rules-unit-testing';
+import {
+  collection,
+  collectionGroup,
+  deleteDoc,
+  doc,
+  documentId,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  startAfter,
+  Timestamp,
+  updateDoc,
+} from 'firebase/firestore';
+import assert from 'node:assert/strict';
+
+const projectId = 'demo-gymlog';
+const first = 'a'.repeat(32);
+const second = 'b'.repeat(32);
+const users = ['A', 'B', 'unapproved', 'unverified', 'unsigned'];
+let env;
+const clients = {};
+
+function workout(ownerUid, id, updates = {}) {
+  return {
+    ownerUid,
+    id,
+    schemaVersion: 1,
+    startedAtMs: 1710000000000,
+    completedAtMs: 1710000000020,
+    isCompleted: true,
+    exerciseIds: ['bench-press'],
+    notes: null,
+    exercises: [{
+      exerciseId: 'bench-press',
+      exerciseName: 'Bench press',
+      notes: null,
+      sets: [{
+        id: 'a-synthetic-set',
+        resistanceMode: null,
+        weightKg: 60,
+        repetitions: 12,
+        assistanceKg: null,
+        resistanceBand: null,
+        durationSeconds: null,
+        distanceMeters: null,
+        speedKmh: null,
+        averageHeartRateBpm: null,
+        energyKcal: null,
+      }],
+    }],
+    serverCreatedAt: serverTimestamp(),
+    ...updates,
+  };
+}
+
+function completed(db, uid = 'A', id = first) {
+  return doc(db, 'users', uid, 'workouts', id);
+}
+
+function entries(db, uid = 'A') {
+  return collection(db, 'users', uid, 'workouts');
+}
+
+async function setAdmission(uid, enabled) {
+  await env.withSecurityRulesDisabled(async (admin) => {
+    const access = doc(admin.firestore(), 'syncAccess', uid);
+    if (enabled === null) await deleteDoc(access);
+    else await setDoc(access, { enabled });
+  });
+}
+
+before(async () => {
+  if (!process.env.FIRESTORE_EMULATOR_HOST) {
+    throw new Error('Run the rules tests inside firebase emulators:exec');
+  }
+  env = await initializeTestEnvironment({
+    projectId,
+    firestore: { rules: await readFile(new URL('../firestore.rules', import.meta.url), 'utf8') },
+  });
+  await env.clearFirestore();
+  for (const uid of users) {
+    clients[uid] = uid === 'unsigned'
+      ? env.unauthenticatedContext().firestore()
+      : env.authenticatedContext(uid, {
+        email: uid + '@example.test',
+        email_verified: uid !== 'unverified',
+      }).firestore();
+  }
+  for (const uid of ['A', 'B', 'unverified']) await setAdmission(uid, true);
+});
+
+after(async () => { await env?.cleanup(); });
+
+test('verified, admitted A creates and retrieves an immutable workout', async () => {
+  const target = completed(clients.A);
+  await assertSucceeds(setDoc(target, workout('A', first)));
+  const snapshot = await assertSucceeds(getDoc(target));
+  assert.equal(snapshot.data().ownerUid, 'A');
+  assert.equal(snapshot.data().exercises[0].sets[0].repetitions, 12);
+  await assertFails(setDoc(target, workout('A', first)));
+  await assertFails(updateDoc(target, { notes: 'changed' }));
+  await assertFails(deleteDoc(target));
+});
+
+test('other accounts, unsigned, unverified and unapproved clients are denied', async () => {
+  for (const uid of users.filter((uid) => uid !== 'A')) {
+    const db = clients[uid];
+    await assertFails(getDoc(completed(db)));
+    await assertFails(getDocs(query(entries(db), limit(50))));
+    await assertFails(setDoc(completed(db, 'A', second), workout('A', second)));
+    await assertFails(updateDoc(completed(db), { notes: 'changed' }));
+    await assertFails(deleteDoc(completed(db)));
+    if (uid === 'B') continue;
+    await assertFails(getDoc(completed(db, uid)));
+    await assertFails(getDocs(query(entries(db, uid), limit(50))));
+    await assertFails(setDoc(completed(db, uid), workout(uid, first)));
+  }
+});
+
+test('admission is private to the verified owner and changes require administration', async () => {
+  const a = doc(clients.A, 'syncAccess', 'A');
+  const b = doc(clients.A, 'syncAccess', 'B');
+  await assertSucceeds(getDoc(a));
+  await assertFails(getDoc(b));
+  await assertFails(getDoc(doc(clients.unverified, 'syncAccess', 'unverified')));
+  await assertFails(getDocs(query(collection(clients.A, 'syncAccess'), limit(10))));
+  await assertFails(updateDoc(a, { enabled: false }));
+  await assertFails(deleteDoc(a));
+  await assertFails(setDoc(b, { enabled: false }));
+  await assertFails(setDoc(doc(clients.unapproved, 'syncAccess', 'unapproved'), { enabled: true }));
+  for (const enabled of [false, null]) {
+    await setAdmission('A', enabled);
+    await assertFails(getDoc(completed(clients.A)));
+    await assertFails(getDocs(query(entries(clients.A), limit(1))));
+    await assertFails(setDoc(completed(clients.A, 'A', second), workout('A', second)));
+  }
+  await setAdmission('A', true);
+});
+
+test('top-level bounds, scalar types, path and server timestamp are enforced', async () => {
+  const target = completed(clients.A, 'A', second);
+  for (const patch of [
+    { ownerUid: 'B' },
+    { id: first },
+    { schemaVersion: 2 },
+    { schemaVersion: '1' },
+    { isCompleted: false },
+    { notes: 10 },
+    { notes: 'n'.repeat(4097) },
+    { startedAtMs: -1 },
+    { startedAtMs: 1710000000000.5 },
+    { completedAtMs: '1710000000020' },
+    { completedAtMs: 1710000000000 - 1 },
+    { completedAtMs: 8640000000000001 },
+    { exerciseIds: [] },
+    { exerciseIds: ['same', 'same'], exercises: [{}, {}] },
+    { exercises: 'wrong' },
+    { exercises: [] },
+    { exerciseIds: Array.from({ length: 51 }, (_, i) => String(i)), exercises: Array(51).fill({}) },
+    { serverCreatedAt: Timestamp.fromMillis(1) },
+    { unexpected: null },
+  ]) {
+    await assertFails(setDoc(target, workout('A', second, patch)));
+  }
+  const missing = workout('A', second);
+  delete missing.notes;
+  await assertFails(setDoc(target, missing));
+  await assertFails(setDoc(completed(clients.A, 'A', 'short'), workout('A', 'short')));
+});
+
+test('bounded owner query uses a stable descending tie-breaker across pages', async () => {
+  await assertSucceeds(setDoc(completed(clients.A, 'A', second), workout('A', second)));
+  const ordered = query(entries(clients.A), orderBy('completedAtMs', 'desc'), orderBy(documentId(), 'desc'));
+  await assertFails(getDocs(ordered));
+  await assertFails(getDocs(query(ordered, limit(51))));
+  const page = await assertSucceeds(getDocs(query(ordered, limit(1))));
+  assert.equal(page.docs[0].id, second);
+  const next = await assertSucceeds(getDocs(query(ordered, startAfter(page.docs[0]), limit(1))));
+  assert.equal(next.docs[0].id, first);
+  await assertFails(getDocs(query(collectionGroup(clients.A, 'workouts'), limit(50))));
+  await assertFails(getDoc(doc(clients.A, 'users', 'A')));
+  await assertFails(setDoc(doc(clients.A, 'misc', 'A'), {}));
+});
+
+test('nested fields require application validation even after rules accept the envelope', async () => {
+  const invalid = 'c'.repeat(32);
+  const target = completed(clients.A, 'A', invalid);
+  await assertSucceeds(setDoc(target, workout('A', invalid, {
+    exercises: [{ exerciseId: 'bench-press', sets: [{ repetitions: -1 }] }],
+  })));
+  assert.equal((await assertSucceeds(getDoc(target))).data().exercises[0].sets[0].repetitions, -1);
+});

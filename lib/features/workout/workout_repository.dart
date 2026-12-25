@@ -42,14 +42,19 @@ class LocalWorkoutRepository implements WorkoutRepository {
   }
 
   @override
-  Future<List<WorkoutSession>> loadHistory() async {
-    final sessions = (await _store.readHistory())
-        .map(
-          (record) => WorkoutSession.fromMap(
-            jsonDecode(record) as Map<String, Object?>,
-          ),
-        )
-        .toList();
+  Future<List<WorkoutSession>> loadHistory() => _loadHistory();
+
+  Future<List<WorkoutSession>> _loadHistory({bool forPrefill = false}) async {
+    final store = _store;
+    final payloads = forPrefill && store is SyncWorkoutStore
+        ? [
+            for (final record in (await store.readRecords()).values)
+              if (record.state != WorkoutSyncState.conflict &&
+                  record.payload != null)
+                record.payload!,
+          ]
+        : await store.readHistory();
+    final sessions = payloads.map(decodeLocalWorkout).toList();
     if (sessions.any((session) => session.completedAt == null)) {
       throw const FormatException('Invalid completed workout');
     }
@@ -125,7 +130,7 @@ class LocalWorkoutRepository implements WorkoutRepository {
   @override
   Future<List<WorkoutExercise>> prefill(List<Exercise> exercises) async {
     if (exercises.isEmpty) return const [];
-    final history = await loadHistory();
+    final history = await _loadHistory(forPrefill: true);
     return [
       for (final exercise in exercises)
         WorkoutExercise(
@@ -151,6 +156,9 @@ class LocalWorkoutRepository implements WorkoutRepository {
     return const [];
   }
 }
+
+WorkoutSession decodeLocalWorkout(String payload) =>
+    WorkoutSession.fromMap(jsonDecode(payload) as Map<String, Object?>);
 
 final _random = Random.secure();
 

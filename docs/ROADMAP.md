@@ -4,10 +4,12 @@ See the [project context](PROJECT_CONTEXT.md) for requirements and approved
 decisions and the [development guidelines](../AGENTS.md) for the ongoing process.
 Track individual tasks in [GitHub Issues](https://github.com/matijaburic/gymlog/issues).
 
-Phase 3 is the latest delivered development phase. The owner approved
-[PR #6](https://github.com/matijaburic/gymlog/pull/6) for merge on 2026-12-25
-following the compact editor test. Phase 4 is the recommended next task;
-real-data use remains gated by verified recovery and persistent APK signing.
+Phase 4A is the latest owner-approved implementation phase. The owner
+approved [PR #8](https://github.com/matijaburic/gymlog/pull/8) for merge on
+2026-12-25 after the code review, automated checks, separate release builds,
+and manual Android smoke test. Phase 4B is the recommended next task.
+Real-data use remains gated by verified account recovery and persistent APK
+signing.
 
 ## Merged on main
 
@@ -56,16 +58,26 @@ status.
   upgrade rehearsal pass. The owner controls the persistent signing key and
   approves any clean test-device installation after a certificate mismatch.
 
-## Recommended next task: Phase 4 — synchronization and durable signing
+## Phase 4 — synchronization and persistent signing
 
-Add account-scoped synchronization of completed workouts over the verified
-local store. Start with Firebase Spark if feasible, an owner-approved account
-and region, and deny-by-default Firestore rules. Upload idempotently by stable
-session ID and keep local records until the server confirms the write. Verify
-recovery using synthetic workouts on a fresh Android installation and browser
-profile. The real-data gate requires this verified recovery path, or a separately
-approved and restore-tested private export, plus the signed Android upgrade
-rehearsal.
+- **4A, emulator-ready implementation.** [Issue #7](https://github.com/matijaburic/gymlog/issues/7)
+  covers scoped local storage, preserved local-only records, Firebase emulator
+  authentication and synchronization, recovery, rules and a higher Android
+  build number. Independent review and the targeted account-transition fix
+  passed; all 48 Flutter tests, static analysis, formatting, six Firestore
+  emulator rule tests, and separate Android and Web release builds passed.
+  Actual device/browser migration, Android-to-fresh-Web recovery and signing
+  continuity remain runtime acceptance gates. See the [runbook](SYNC_RECOVERY.md).
+  Owner approved merging PR #8. Phase 4B setup and live actions require
+  separate authorization.
+- **4B, separately authorized verification.** Confirm the Firebase project
+  owner, Spark plan, database location and provider before provisioning. Verify
+  owner-scoped access and recovery on the configured backend. Rehearse the
+  persistently signed Android upgrade and the Web same-origin migration and
+  stale-tab scenarios.
+- Use synthetic data until verified account recovery and an in-place signed
+  upgrade have both passed. Phase 5 starts only with owner authorization
+  after those gates pass.
 
 ## Phase 5 — historical workout import (planned)
 

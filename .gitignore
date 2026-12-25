@@ -61,3 +61,9 @@ firebase_options.dart
 *firebase-adminsdk*.json
 /private/
 /exports/
+
+# Owner-supplied Firebase files and local emulators
+.firebaserc
+firebase.local.json
+firebase-tests/node_modules/
+*-debug.log

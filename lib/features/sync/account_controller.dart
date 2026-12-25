@@ -1,0 +1,283 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/backend.dart';
+import '../workout/storage/workout_store.dart';
+import '../workout/storage/workout_store_native.dart'
+    if (dart.library.js_interop) '../workout/storage/workout_store_web.dart';
+import 'sync_backend.dart';
+
+final backendBootstrapProvider = Provider<BackendBootstrap>(
+  (ref) => (configured: false, backend: null),
+);
+
+final scopedStoreFactoryProvider = Provider<SyncWorkoutStore Function(String)>(
+  (ref) => createWorkoutStore,
+);
+
+final accountProvider = NotifierProvider<AccountController, AccountView>(
+  AccountController.new,
+);
+
+final workoutAccessProvider = Provider<WorkoutAccess?>(
+  (ref) => ref.watch(accountProvider.select((account) => account.access)),
+);
+
+enum AccountStatus {
+  disabled,
+  configurationError,
+  initializing,
+  signedOut,
+  unverified,
+  notAdmitted,
+  authorized,
+  offline,
+  expired,
+  permissionDenied,
+  unavailable,
+}
+
+class AccountView {
+  const AccountView(this.status, {this.email, this.access});
+
+  final AccountStatus status;
+  final String? email;
+  final WorkoutAccess? access;
+}
+
+/// Each activation has a fresh identity, including a return to the same UID.
+class WorkoutAccess {
+  WorkoutAccess(this.store, {this.uid, this._isCurrent});
+
+  final SyncWorkoutStore store;
+  final String? uid;
+  bool _closed = false;
+  final bool Function()? _isCurrent;
+  bool get closed => _closed || !(_isCurrent?.call() ?? true);
+
+  void check() {
+    if (closed) throw const SyncCancelled();
+  }
+}
+
+class SyncCancelled implements Exception {
+  const SyncCancelled();
+}
+
+String accountStorageKey(String environment, String project, String uid) =>
+    jsonEncode([environment, project, uid]);
+
+class AccountController extends Notifier<AccountView> {
+  late final BackendBootstrap _bootstrap;
+  late final SyncWorkoutStore Function(String) _storeForScope;
+  AccountIdentity? _identity;
+  bool _receivedIdentity = false;
+  int _generation = 0;
+  bool _permissionBlocked = false;
+  bool _sessionBlocked = false;
+  Future<void>? _checking;
+  WorkoutAccess? _access;
+
+  AccountSource? get source => _bootstrap.backend?.accounts;
+
+  @override
+  AccountView build() {
+    _bootstrap = ref.read(backendBootstrapProvider);
+    _storeForScope = ref.read(scopedStoreFactoryProvider);
+    final source = this.source;
+    if (source == null) {
+      return AccountView(
+        _bootstrap.configured
+            ? AccountStatus.configurationError
+            : AccountStatus.disabled,
+      );
+    }
+    final subscription = source.watchIdentity().listen(
+      _onIdentity,
+      onError: (Object _) {
+        if (!ref.mounted) return;
+        ++_generation;
+        _checking = null;
+        _receivedIdentity = false;
+        _hide(AccountStatus.unavailable);
+      },
+    );
+    ref.onDispose(() {
+      ++_generation;
+      _access?._closed = true;
+      unawaited(subscription.cancel());
+    });
+    return const AccountView(AccountStatus.initializing);
+  }
+
+  void _hide(AccountStatus status) {
+    _access?._closed = true;
+    _access = null;
+    state = AccountView(status, email: _identity?.email);
+  }
+
+  void _onIdentity(AccountIdentity? identity) {
+    if (!ref.mounted ||
+        (_receivedIdentity && _identity?.uid == identity?.uid)) {
+      return;
+    }
+    final expired = identity == null && _sessionBlocked;
+    _receivedIdentity = true;
+    ++_generation;
+    _checking = null;
+    _permissionBlocked = false;
+    _sessionBlocked = false;
+    _identity = identity;
+    _hide(
+      identity != null
+          ? AccountStatus.initializing
+          : expired
+          ? AccountStatus.expired
+          : AccountStatus.signedOut,
+    );
+    if (identity != null) unawaited(refresh());
+  }
+
+  void useLocalOnly() {
+    if ((state.status != AccountStatus.signedOut &&
+            state.status != AccountStatus.expired) ||
+        source?.currentUid != null) {
+      return;
+    }
+    _access ??= WorkoutAccess(
+      _storeForScope('local-only'),
+      isCurrent: () => source?.currentUid == null,
+    );
+    state = AccountView(AccountStatus.signedOut, access: _access);
+  }
+
+  Future<void> signOut(String? expectedUid) async {
+    final session = source;
+    if (session == null || session.currentUid != expectedUid) return;
+    _sessionBlocked = false;
+    await session.signOut();
+  }
+
+  Future<void> refresh({bool deliberate = false}) {
+    final identity = _identity;
+    final backend = _bootstrap.backend;
+    if (identity == null || backend == null || _sessionBlocked) {
+      return Future.value();
+    }
+    if (deliberate) _permissionBlocked = false;
+    return _checking ??= _verify(backend, identity, _generation);
+  }
+
+  bool _current(String uid, int generation) =>
+      ref.mounted && generation == _generation && source?.currentUid == uid;
+
+  Future<void> _verify(
+    SyncBackend backend,
+    AccountIdentity cached,
+    int generation,
+  ) async {
+    final uid = cached.uid;
+    final key = accountStorageKey(backend.environment, backend.project, uid);
+    final store = _access?.store ?? _storeForScope(key);
+    var identity = cached;
+    try {
+      // Yield before completing so refresh can assign the coalesced future.
+      await Future<void>.value();
+      identity = await backend.accounts.refreshIdentity(uid);
+      if (!_current(uid, generation)) return;
+      _identity = identity;
+      if (!identity.verified) {
+        _hide(AccountStatus.unverified);
+        await store.writeAdmission(false);
+        return;
+      }
+      final admitted = await backend.accounts.fetchAdmission(uid);
+      if (!_current(uid, generation)) return;
+      if (!admitted) _hide(AccountStatus.notAdmitted);
+      await store.writeAdmission(admitted && !_permissionBlocked);
+      if (!_current(uid, generation) || !admitted) return;
+      if (_permissionBlocked) {
+        _hide(AccountStatus.permissionDenied);
+      } else {
+        _activate(AccountStatus.authorized, store, uid);
+      }
+    } on BackendFailure catch (error) {
+      final current = _current(uid, generation);
+      final sessionJustEnded =
+          error.kind == BackendFailureKind.session &&
+          ref.mounted &&
+          generation == _generation &&
+          source?.currentUid == null;
+      if (!current && !sessionJustEnded) return;
+      switch (error.kind) {
+        case BackendFailureKind.session:
+          _sessionBlocked = true;
+          _hide(AccountStatus.expired);
+          await _invalidateAdmission(store);
+        case BackendFailureKind.access:
+          _permissionBlocked = true;
+          _hide(AccountStatus.permissionDenied);
+          await _invalidateAdmission(store);
+        case BackendFailureKind.network:
+          if (_permissionBlocked) return;
+          try {
+            final trusted = identity.verified && await store.readAdmission();
+            if (!_current(uid, generation)) return;
+            if (trusted) {
+              _activate(AccountStatus.offline, store, uid);
+            } else {
+              _hide(
+                identity.verified
+                    ? AccountStatus.offline
+                    : AccountStatus.unverified,
+              );
+            }
+          } catch (_) {
+            if (_current(uid, generation)) _hide(AccountStatus.unavailable);
+          }
+        case BackendFailureKind.other:
+          _hide(AccountStatus.unavailable);
+      }
+    } catch (_) {
+      if (_current(uid, generation)) _hide(AccountStatus.unavailable);
+    } finally {
+      if (ref.mounted && generation == _generation) _checking = null;
+    }
+  }
+
+  void _activate(AccountStatus status, SyncWorkoutStore store, String uid) {
+    _access ??= WorkoutAccess(
+      store,
+      uid: uid,
+      isCurrent: () => source?.currentUid == uid,
+    );
+    state = AccountView(status, email: _identity?.email, access: _access);
+  }
+
+  Future<void> _invalidateAdmission(SyncWorkoutStore store) async {
+    try {
+      await store.writeAdmission(false);
+    } catch (_) {
+      // The current activation has already been closed. A storage failure
+      // must not restore it or restart synchronization.
+    }
+  }
+
+  Future<void> onSyncAuthorizationFailure(
+    WorkoutAccess access,
+    BackendFailureKind failure,
+  ) async {
+    if (!ref.mounted || !identical(access, _access)) return;
+    final generation = ++_generation;
+    _checking = null;
+    _sessionBlocked = failure == BackendFailureKind.session;
+    _permissionBlocked = !_sessionBlocked;
+    _hide(
+      _sessionBlocked ? AccountStatus.expired : AccountStatus.permissionDenied,
+    );
+    await _invalidateAdmission(access.store);
+    if (_current(access.uid!, generation)) await refresh();
+  }
+}
