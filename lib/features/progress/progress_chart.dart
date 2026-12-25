@@ -90,7 +90,12 @@ class ProgressChart extends StatelessWidget {
                           : null,
                       accent: repetitions ? colors.tertiary : colors.primary,
                       grid: colors.outlineVariant,
-                      label: colors.onSurfaceVariant,
+                      labelStyle:
+                          (theme.textTheme.bodySmall ?? const TextStyle())
+                              .copyWith(
+                                color: colors.onSurfaceVariant,
+                                fontSize: 11,
+                              ),
                     ),
                     child: const SizedBox.expand(),
                   ),
@@ -143,14 +148,14 @@ class _ProgressChartPainter extends CustomPainter {
     this.repetitionsOnly,
     required this.accent,
     required this.grid,
-    required this.label,
+    required this.labelStyle,
   });
 
   final List<double?> values;
   final List<bool>? repetitionsOnly;
   final Color accent;
   final Color grid;
-  final Color label;
+  final TextStyle labelStyle;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -181,7 +186,7 @@ class _ProgressChartPainter extends CustomPainter {
       final text = TextPainter(
         text: TextSpan(
           text: formatMeasurement(double.parse(value.toStringAsFixed(1))),
-          style: TextStyle(color: label, fontSize: 10),
+          style: labelStyle,
         ),
         textDirection: TextDirection.ltr,
         maxLines: 1,
@@ -243,5 +248,5 @@ class _ProgressChartPainter extends CustomPainter {
       oldDelegate.repetitionsOnly != repetitionsOnly ||
       oldDelegate.accent != accent ||
       oldDelegate.grid != grid ||
-      oldDelegate.label != label;
+      oldDelegate.labelStyle != labelStyle;
 }
