@@ -55,16 +55,19 @@ class AccountTransition extends Notifier<({WorkoutAccess? access})?> {
 
   Future<void> run(
     WorkoutAccess? access,
+    WorkoutController? workout,
     Future<void> Function(bool saved) action,
   ) async {
-    if (state != null || !identical(ref.read(workoutAccessProvider), access)) {
+    if (state != null ||
+        !identical(ref.read(workoutAccessProvider), access) ||
+        !identical(workout?._access, access)) {
       return;
     }
     state = (access: access);
     try {
-      final saved =
-          access == null ||
-          await ref.read(scopedWorkoutProvider(access).notifier)._drainWrites();
+      // The workout controller listens to this barrier. The caller captures
+      // it before entering the transition to avoid a provider dependency cycle.
+      final saved = workout == null || await workout._drainWrites();
       if (ref.mounted &&
           !(access?.closed ?? false) &&
           identical(ref.read(workoutAccessProvider), access)) {

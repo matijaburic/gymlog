@@ -287,7 +287,14 @@ stopped at the official format check before analysis, tests or build.
 The follow-up addresses the reported formatting and analyzer diagnostics,
 excludes the installed Firebase CLI dependencies from Dart analysis, and
 adds app-level regression tests for the voluntary account-transition races.
-The follow-up still requires verification on the official SDK.
+The coordinator corrected the non-const transition banner and removed the
+Riverpod circular dependency by capturing the controller before entering the
+account-transition barrier. On the corrected candidate, official formatting
+checked 41 files without changes, lockfile resolution and static analysis
+passed, and all 48 Flutter tests passed, including the four account-transition
+widget tests. The Firestore rules and emulator test files are unchanged from
+the six passing rule tests. Android and Web release builds remain separate
+CI checks; the device and live recovery gates below are still pending.
 
 Cloud separately exercised the SQLite migration and rollback SQL with
 synthetic rows, and verified login, email verification and password-reset

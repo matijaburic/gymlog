@@ -131,6 +131,7 @@ void main() {
       var flushed = false;
       final finishing = container.read(accountTransitionProvider.notifier).run(
         access,
+        draft,
         (saved) async {
           expect(saved, isTrue);
           flushed = true;

@@ -93,7 +93,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       await change(uid);
     }
 
-    await ref.read(accountTransitionProvider.notifier).run(access, proceed);
+    final workout = access == null
+        ? null
+        : ref.read(scopedWorkoutProvider(access).notifier);
+    await ref
+        .read(accountTransitionProvider.notifier)
+        .run(access, workout, proceed);
   }
 
   @override
