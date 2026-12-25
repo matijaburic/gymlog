@@ -4,10 +4,10 @@ See the [project context](PROJECT_CONTEXT.md) for requirements and approved
 decisions and the [development guidelines](../AGENTS.md) for the ongoing process.
 Track individual tasks in [GitHub Issues](https://github.com/matijaburic/gymlog/issues).
 
-Phase 2 is the latest merged development phase. Phase 3 implementation for
-[issue #5](https://github.com/matijaburic/gymlog/issues/5) includes the
-owner-requested compact workout entry and is pending verification,
-independent review and owner approval to merge.
+Phase 3 is the latest delivered development phase. The owner approved
+[PR #6](https://github.com/matijaburic/gymlog/pull/6) for merge on 2026-12-25
+following the compact editor test. Phase 4 is the recommended next task;
+real-data use remains gated by verified recovery and persistent APK signing.
 
 ## Merged on main
 
@@ -34,15 +34,24 @@ in [issue #3](https://github.com/matijaburic/gymlog/issues/3). See the
 [open pull requests](https://github.com/matijaburic/gymlog/pulls) for live review
 status.
 
-## Phase 3 in progress
+## Phase 3 — local workout logging and compact entry
 
 - Local workout drafts, per-set editing, completed history and prefill use
   transactional Android and web storage.
 - The compact exercise row uses one shared weight field and four repetition
   inputs. Filled boxes save individual sets. Detailed editing retains mixed
   weights, longer set lists and other stored measurements.
-- Independent review should cover persistence, atomic finish, stale browser
-  tabs and Android signing configuration.
+- [PR #6](https://github.com/matijaburic/gymlog/pull/6) closes
+  [issue #5](https://github.com/matijaburic/gymlog/issues/5). Independent
+  static review completed and the shared-weight transition defect was fixed.
+  The final application code at `a3cfd1a` passed formatting, static analysis,
+  all 31 Flutter tests and separate [Android APK](https://github.com/matijaburic/gymlog/actions/runs/51791741769)
+  and [Web](https://github.com/matijaburic/gymlog/actions/runs/51791981730) builds.
+  Owner approved the compact APK UI and merge.
+- Real-device Android restart and signed-upgrade rehearsal, browser offline
+  editing and commit, same-origin reload and stale-tab behavior remain
+  runtime verification tasks. No Firebase synchronization or production
+  signing has been provisioned.
 - Synthetic data only until the documented recovery test and Android signed
   upgrade rehearsal pass. The owner controls the persistent signing key and
   approves any clean test-device installation after a certificate mismatch.
