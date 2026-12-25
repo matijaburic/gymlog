@@ -77,8 +77,8 @@ status.
   Android/Web registrations have been configured. No users or workout records
   have been added. The owner-approved persistent pilot signer is stored in
   protected GitHub environment secrets, with main-only access and owner review.
-  An independent recovery backup has not been verified. Pending: review and
-  merge the proposed signed pilot workflow; verify the actual signer, two
+  An independent recovery backup has not been verified. The owner approved
+  merging the signed pilot workflow on 2026-12-25. Pending: verify the signer, two
   increasing versionCode builds, isolated synthetic in-place installation and
   data retention; then verify Firebase admission, live cross-device recovery,
   Web same-origin migration and stale-tab behavior. Public pilot artifacts

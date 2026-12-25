@@ -206,7 +206,7 @@ verification status.
   The environment is `main`-only and requires the owner as reviewer. Its
   existence and secret names have been verified; independent owner-held key
   recovery backup, actual signed APK builds and upgrade continuity are pending.
-- The proposed workflow in this PR is manually dispatched, `main`-only and
+- The owner-approved manual pilot workflow is `main`-only and
   verifies the public signing certificate before uploading a local-only APK.
   The original Android debug build and the Web workflow remain unchanged.
   Public GitHub artifacts are not private distribution; do not include active

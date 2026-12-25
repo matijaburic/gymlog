@@ -210,7 +210,7 @@ persistently signed Phase 3 baseline where possible. If the signer differs,
 a clean synthetic installation requires separate approval. Never uninstall
 an installation that contains real or unsynced workout data.
 
-### Protected pilot workflow (pending merge and verification)
+### Protected pilot workflow (runtime verification pending)
 
 The owner approved a dedicated persistent pilot signer in the GitHub
 `gymlog-android-signing` environment, restricted to `main` and requiring owner
@@ -226,7 +226,7 @@ no active Firebase configuration and uses local-only storage. Artifacts in a
 public repository are not private delivery. This workflow does not publish or
 deploy. Do not use the protected signing environment on a PR or fork.
 
-After owner approval and merge, run the signed workflow twice on `main`,
+With owner approval of the protected job, run the signed workflow twice on `main`,
 with the second versionCode strictly greater than the first (for example 3
 and 4 for the current pubspec). Record the commit, job links, artifact digests,
 actual matching signer fingerprints and application IDs before installing.

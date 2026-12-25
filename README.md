@@ -92,8 +92,8 @@ verify formatting, analyze, run tests and upload their own build artifact for
 seven days. The Android workflow also caches Gradle dependencies.
 Both workflows produce build artifacts only.
 
-A separate **Build signed Android pilot APK** workflow is intended for
-owner-approved runs on `main` after this change is merged. It uses the
+A separate **Build signed Android pilot APK** workflow is available for
+owner-approved runs on `main`. It uses the
 `gymlog-android-signing` environment, with the owner as required reviewer
 and a `main`-only branch policy. The existing debug Android and Web workflows
 remain independent and do not receive signing secrets. The signed workflow
