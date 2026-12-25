@@ -18,16 +18,17 @@ final _syncLifecycleProvider = Provider<void>((ref) {
       sync?.setForeground(foreground);
       if (foreground) {
         unawaited(
-          account.refresh().then((_) {
-            if (ref.mounted) return sync?.request(reconcile: true);
+          account.refresh().then<void>((_) async {
+            if (ref.mounted) await sync?.request(reconcile: true);
           }),
         );
       }
     },
   );
   final initial = WidgetsBinding.instance.lifecycleState;
-  if (initial != null)
+  if (initial != null) {
     sync?.setForeground(initial == AppLifecycleState.resumed);
+  }
   ref.onDispose(lifecycle.dispose);
 });
 

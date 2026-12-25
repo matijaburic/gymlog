@@ -98,7 +98,11 @@ class AccountController extends Notifier<AccountView> {
     final subscription = source.watchIdentity().listen(
       _onIdentity,
       onError: (Object _) {
-        if (ref.mounted) _hide(AccountStatus.unavailable);
+        if (!ref.mounted) return;
+        ++_generation;
+        _checking = null;
+        _receivedIdentity = false;
+        _hide(AccountStatus.unavailable);
       },
     );
     ref.onDispose(() {
@@ -120,6 +124,7 @@ class AccountController extends Notifier<AccountView> {
         (_receivedIdentity && _identity?.uid == identity?.uid)) {
       return;
     }
+    final expired = identity == null && _sessionBlocked;
     _receivedIdentity = true;
     ++_generation;
     _checking = null;
@@ -127,13 +132,19 @@ class AccountController extends Notifier<AccountView> {
     _sessionBlocked = false;
     _identity = identity;
     _hide(
-      identity == null ? AccountStatus.signedOut : AccountStatus.initializing,
+      identity != null
+          ? AccountStatus.initializing
+          : expired
+          ? AccountStatus.expired
+          : AccountStatus.signedOut,
     );
     if (identity != null) unawaited(refresh());
   }
 
   void useLocalOnly() {
-    if (state.status != AccountStatus.signedOut || source?.currentUid != null) {
+    if ((state.status != AccountStatus.signedOut &&
+            state.status != AccountStatus.expired) ||
+        source?.currentUid != null) {
       return;
     }
     _access ??= WorkoutAccess(
@@ -141,6 +152,13 @@ class AccountController extends Notifier<AccountView> {
       isCurrent: () => source?.currentUid == null,
     );
     state = AccountView(AccountStatus.signedOut, access: _access);
+  }
+
+  Future<void> signOut(String? expectedUid) async {
+    final session = source;
+    if (session == null || session.currentUid != expectedUid) return;
+    _sessionBlocked = false;
+    await session.signOut();
   }
 
   Future<void> refresh({bool deliberate = false}) {
@@ -187,7 +205,13 @@ class AccountController extends Notifier<AccountView> {
         _activate(AccountStatus.authorized, store, uid);
       }
     } on BackendFailure catch (error) {
-      if (!_current(uid, generation)) return;
+      final current = _current(uid, generation);
+      final sessionJustEnded =
+          error.kind == BackendFailureKind.session &&
+          ref.mounted &&
+          generation == _generation &&
+          source?.currentUid == null;
+      if (!current && !sessionJustEnded) return;
       switch (error.kind) {
         case BackendFailureKind.session:
           _sessionBlocked = true;

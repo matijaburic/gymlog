@@ -151,3 +151,36 @@ owner approval.
   measurements and preserves mixed weights, weight-only sets and any number
   of ordered sets, including from older drafts or prefill.
   [Owner feedback](https://github.com/matijaburic/gymlog/issues/5#issuecomment-8064112421).
+
+
+## Phase 4A candidate — account-scoped synchronization
+
+[Issue #7](https://github.com/matijaburic/gymlog/issues/7) tracks the
+emulator-ready implementation and separate owner-approved verification.
+The approved base is `18f56f0587a1b4ff4fcd9eb4fe208be556de3313`. Phase 3
+remains the merged baseline during review.
+
+- SQLite and IndexedDB remain the editor and history source. Schema version 2
+  moves version 1 records into local-only storage without assigning ownership.
+  Authentication selects a namespace built from backend mode, Firebase project
+  and UID. Account completion commits the completed payload, pending state and
+  draft revision together. Active drafts and raw editor text stay local.
+- The pilot uses verified email and password with an administrator-managed
+  admission document. Firestore rules enforce verified ownership and admission
+  on bounded reads and immutable creates. Application validation covers nested
+  fields and payload budgets. Previously authorized sessions can work offline
+  when Firebase Auth still has the identity and local admission is available.
+- Completed remote records use the original session ID. An equivalent existing
+  record confirms an ambiguous retry. Different content is preserved in both
+  places and excluded from prefill. Local and remote history use completion
+  time and ID descending. Remote recovery never rewrites an active draft.
+- Performed workout ownership stays with the originating UID. Future trainers
+  can receive explicitly granted, scoped access through a separate relationship
+  without changing the owner. The admission record governs pilot participation.
+  Templates and assignments remain distinct from performed records.
+- The candidate advances the build version to `0.3.0+3`. Android signing
+  remains owner-controlled. Production setup, real restore testing and
+  in-place persistent-signing continuity require the Phase 4B approvals.
+
+See the [runbook](SYNC_RECOVERY.md) for reproduction steps, limitations and the
+verification status.

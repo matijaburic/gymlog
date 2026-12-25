@@ -85,7 +85,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         if (leave != true || !mounted || access.closed) return;
       }
     }
-    if (source.currentUid == uid) await source.signOut();
+    await ref.read(accountProvider.notifier).signOut(uid);
   }
 
   @override
@@ -94,6 +94,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final displayName = ref.watch(displayNameProvider).asData?.value;
     final controller = ref.read(accountProvider.notifier);
     final source = controller.source;
+    final showSignIn =
+        source != null &&
+        (account.status == AccountStatus.signedOut ||
+            (account.status == AccountStatus.expired &&
+                source.currentUid == null));
     final colors = Theme.of(context).colorScheme;
     final liveSync = ref.watch(syncViewProvider).asData?.value;
     final sync = identical(account.access, liveSync?.access) ? liveSync : null;
@@ -111,7 +116,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           const SizedBox(height: 12),
           const Text('Lokalni treninzi dostupni su samo na ovom uređaju.'),
         ],
-        if (source != null && account.status == AccountStatus.signedOut) ...[
+        if (source != null && showSignIn) ...[
           const SizedBox(height: 16),
           TextField(
             controller: _email,

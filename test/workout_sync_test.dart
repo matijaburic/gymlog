@@ -190,7 +190,7 @@ void main() {
   test(
     'conflict and invalid nested records preserve valid history and exclude conflict prefill',
     () async {
-      final local = _completed(2);
+      final local = _completed(2, repetitions: 10);
       final older = _completed(
         1,
         completed: _time.subtract(const Duration(minutes: 2)),
@@ -303,6 +303,27 @@ void main() {
     );
   }
 
+  test('unknown server outcome retries the same stable document ID', () async {
+    final store = _pendingStore()..seed(_completed(1));
+    final auth = FakeAccounts()..uid = 'A';
+    final remote = FakeRemote()..failAfterCommit = true;
+    final sync = _sync(WorkoutAccess(store, uid: 'A'), auth, remote);
+    addTearDown(sync.dispose);
+    await sync.request();
+    expect(remote.created, 1);
+    expect(sync.view.failure, BackendFailureKind.network);
+    expect(
+      (await store.readRecords()).values.single.state,
+      WorkoutSyncState.pending,
+    );
+    await sync.request(deliberate: true);
+    expect(remote.created, 1);
+    expect(
+      (await store.readRecords()).values.single.state,
+      WorkoutSyncState.confirmed,
+    );
+  });
+
   test('permission denial stops the run and retains pending records', () async {
     final store = _pendingStore()..seed(_completed(1));
     final auth = FakeAccounts()..uid = 'A';
@@ -382,6 +403,7 @@ class FakeRemote implements RemoteWorkouts {
   var created = 0;
   var pages = 0;
   bool denied = false;
+  bool failAfterCommit = false;
 
   Future<void> _wait(void Function() check) async {
     check();
@@ -438,6 +460,9 @@ class FakeRemote implements RemoteWorkouts {
       id: session.id,
     );
     created++;
+    if (failAfterCommit) {
+      throw const BackendFailure(BackendFailureKind.network);
+    }
     return UploadResult.confirmed;
   }
 }

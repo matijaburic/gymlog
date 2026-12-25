@@ -303,6 +303,8 @@ class WorkoutSync {
                 : WorkoutSyncState.rejected,
             issue: 'remote-invalid',
           );
+        } else if (old?.state == WorkoutSyncState.conflict) {
+          continue;
         } else if (old?.payload case final payload?) {
           final equivalent = equivalentWorkouts(
             decodeLocalWorkout(payload),

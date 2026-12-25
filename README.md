@@ -4,7 +4,8 @@ GymLog is a personal gym workout tracker and progress analytics app for Android
 and the web. Phase 1 provides the Croatian app shell, responsive navigation and
 theme controls. Phase 2 adds the exercise catalog, multi-select picker and
 workout data models. Phase 3 adds local workout logging and completed history.
-The app starts with empty workout data.
+The Phase 4A candidate adds optional account-scoped synchronization. The
+default launch uses local storage and does not initialize Firebase.
 
 See the [project context](docs/PROJECT_CONTEXT.md) for requirements and design
 decisions and the [roadmap](docs/ROADMAP.md) for current status and planned work.
@@ -27,12 +28,13 @@ flutter run -d <android-device-id>
 ```
 
 Open **Profil** and toggle **Tamna tema** to switch between dark and light
-mode. Dark is the default. The only persisted preference is the theme, stored
-locally when device or browser storage is available.
+mode. Dark is the default. The theme is stored locally, independently of
+the workout account.
 
 ## Architecture
 
-- `lib/main.dart` loads preferences and starts Riverpod's `ProviderScope`.
+- `lib/main.dart` loads theme preferences, configures the selected backend
+  mode and starts Riverpod's `ProviderScope`.
 - `lib/app/` owns Material 3 themes, GoRouter and the responsive shell. Each
   destination has a URL, including `/#/trening` and `/#/profil` on web.
 - `lib/features/` contains one directory per destination. Add domain and data
@@ -40,14 +42,13 @@ locally when device or browser storage is available.
 - `lib/features/workout/` owns the injectable local repository and Riverpod
   draft and history state.
 - `lib/shared/` holds reusable presentation components.
-- `lib/core/backend.dart` defines optional session and profile interfaces.
-  The defaults perform no network access. A future bootstrap can initialize
-  Firebase and override `sessionSourceProvider` with a Firebase Auth adapter and
-  `profileSourceProvider` with a Cloud Firestore adapter. The profile provider
-  only subscribes when an authenticated user ID is available. Enforce ownership
-  with Firestore rules before connecting real data.
+- `lib/core/backend.dart` and `lib/features/sync/` define injectable
+  authentication and remote workout boundaries. In emulator or explicitly
+  configured Firebase mode, a separate sync service reads committed account
+  records from local storage and reconciles completed workouts with Firestore.
 
-No Firebase project, configuration files, keys or paid services are required.
+The [synchronization and recovery runbook](docs/SYNC_RECOVERY.md) covers
+emulator setup, data ownership, recovery and the verification gates.
 The locally bundled Manrope font is distributed under the
 [SIL Open Font License](assets/fonts/OFL.txt).
 
@@ -73,7 +74,7 @@ restored draft, shared decimal weight and preserving sets that need details.
 | Android APK | `flutter build apk --release` | `build/app/outputs/flutter-apk/app-release.apk` |
 | Web/PWA | `flutter build web --release --no-web-resources-cdn` | `build/web/` |
 
-The Android application ID is `com.matijaburic.gymlog`. Version `0.2.0+2` comes
+The Android application ID is `com.matijaburic.gymlog`. Version `0.3.0+3` comes
 from `pubspec.yaml`. The default release-mode APK uses debug signing and is
 for synthetic-data testing.
 
@@ -101,7 +102,10 @@ Open the exercise name to enter individual weights, add more sets, or view
 preserved measurements such as duration and distance. Finish the workout to
 see it in **Povijest**. Logging saves one draft and the
 completed history on the current Android installation or browser origin
-(scheme, host and port) and profile. Use the same origin when serving a web
+(scheme, host and port) and profile. Existing records stay in local-only
+storage after upgrading. Signing into a pilot account opens a separate draft
+and history. Only server-confirmed completed account workouts can be
+recovered on a different device. Use the same origin when serving a web
 upgrade. A browser must support strict IndexedDB transactions and allow site
 storage. If access fails, enable storage for the site or try a current browser.
 
@@ -141,11 +145,8 @@ GitHub APK workflow uses debug signing for synthetic data.
 [Android app signing](https://developer.android.com/studio/publish/app-signing).
 
 For acceptance, compare the certificates and use `adb install -r` with the
-newer APK on the authorized test target. Rehearse the Phase 2 to Phase 3 theme
-upgrade, then repeat with two Phase 3 APKs using increasing build numbers.
-Use a synthetic completed workout, an active draft with a partial input, and
-the light theme. After updating, check the theme, draft, history and a force-stop
-and restart. For web, open a completed workout and a draft in the same browser
-profile before replacing the served build at the same origin. Reload and verify
-both records and the theme. Use two tabs to verify that an old revision cannot
-save over a newer edit or recreate a finished draft.
+newer APK on the authorized test target. Prefer a persistently signed Phase 3
+baseline and Phase 4 candidate signed with the same owner-controlled key.
+Follow the [upgrade and migration rehearsal](docs/SYNC_RECOVERY.md#persistent-signing-and-migration)
+using a synthetic completed workout, an active draft with partial input and
+the light theme.
