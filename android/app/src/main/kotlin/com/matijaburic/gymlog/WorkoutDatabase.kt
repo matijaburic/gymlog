@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
+import org.json.JSONObject
 import java.io.File
 
 internal class WorkoutDatabase(context: Context) : SQLiteOpenHelper(
@@ -12,7 +13,7 @@ internal class WorkoutDatabase(context: Context) : SQLiteOpenHelper(
     // Android also excludes rollback journals and any future sidecar files here.
     File(context.noBackupFilesDir, "workouts.db").absolutePath,
     null,
-    1,
+    2,
     // Preserve the files on corruption and report the failure to the app.
     { _ -> },
 ) {
@@ -23,8 +24,8 @@ internal class WorkoutDatabase(context: Context) : SQLiteOpenHelper(
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """
-            CREATE TABLE draft (
-                singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+            CREATE TABLE scoped_draft (
+                scope TEXT PRIMARY KEY NOT NULL,
                 revision INTEGER NOT NULL,
                 session_id TEXT,
                 payload TEXT,
@@ -32,37 +33,117 @@ internal class WorkoutDatabase(context: Context) : SQLiteOpenHelper(
             )
             """.trimIndent(),
         )
-        db.execSQL("INSERT INTO draft (singleton, revision) VALUES (1, 0)")
-        db.execSQL("CREATE TABLE completed (session_id TEXT PRIMARY KEY NOT NULL, payload TEXT NOT NULL)")
+        db.execSQL(
+            """
+            CREATE TABLE scoped_completed (
+                scope TEXT NOT NULL,
+                session_id TEXT NOT NULL,
+                record TEXT NOT NULL,
+                PRIMARY KEY (scope, session_id)
+            )
+            """.trimIndent(),
+        )
+        db.execSQL("CREATE TABLE admission (scope TEXT PRIMARY KEY NOT NULL, enabled INTEGER NOT NULL)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        throw SQLiteException("Unsupported workout database upgrade")
+        if (oldVersion != 1 || newVersion != 2) throw SQLiteException("Unsupported workout database upgrade")
+        // SQLiteOpenHelper commits the migration and version together.
+        onCreate(db)
+        db.execSQL(
+            """
+            INSERT INTO scoped_draft (scope, revision, session_id, payload)
+            SELECT 'local-only', revision, session_id, payload FROM draft WHERE singleton = 1
+            """.trimIndent(),
+        )
+        db.rawQuery("SELECT session_id, payload FROM completed", null).use { rows ->
+            while (rows.moveToNext()) {
+                val record = JSONObject()
+                    .put("payload", rows.getString(1))
+                    .put("state", "local")
+                    .put("issue", JSONObject.NULL)
+                putRecord(db, "local-only", rows.getString(0), record.toString(), SQLiteDatabase.CONFLICT_ABORT)
+            }
+        }
+        db.execSQL("DROP TABLE draft")
+        db.execSQL("DROP TABLE completed")
     }
 
     // SQLiteOpenHelper's downgrade handler also throws and rolls back.
 
-    fun readDraft(): Map<String, Any?> = readDraft(writableDatabase)
+    fun readDraft(scope: String): Map<String, Any?> = readDraft(writableDatabase, scope)
 
-    private fun readDraft(db: SQLiteDatabase): Map<String, Any?> =
-        db.rawQuery("SELECT revision, session_id, payload FROM draft WHERE singleton = 1", null)
-            .use { rows ->
-                if (!rows.moveToFirst()) throw SQLiteException("Missing workout draft slot")
-                mapOf(
-                    "revision" to rows.getLong(0),
-                    "id" to rows.getString(1),
-                    "payload" to rows.getString(2),
-                )
-            }
-
-    fun readHistory(): List<String> =
-        readableDatabase.rawQuery("SELECT payload FROM completed", null).use { rows ->
-            buildList {
-                while (rows.moveToNext()) add(rows.getString(0))
+    private fun readDraft(db: SQLiteDatabase, scope: String): Map<String, Any?> =
+        db.rawQuery(
+            "SELECT revision, session_id, payload FROM scoped_draft WHERE scope = ?",
+            arrayOf(scope),
+        ).use { rows ->
+            if (rows.moveToFirst()) {
+                mapOf("revision" to rows.getLong(0), "id" to rows.getString(1), "payload" to rows.getString(2))
+            } else {
+                mapOf("revision" to 0L, "id" to null, "payload" to null)
             }
         }
 
+    fun readHistory(scope: String): Map<String, String> =
+        readableDatabase.rawQuery(
+            "SELECT session_id, record FROM scoped_completed WHERE scope = ?",
+            arrayOf(scope),
+        ).use { rows ->
+            buildMap {
+                while (rows.moveToNext()) put(rows.getString(0), rows.getString(1))
+            }
+        }
+
+    fun readAdmission(scope: String): Boolean =
+        readableDatabase.rawQuery("SELECT enabled FROM admission WHERE scope = ?", arrayOf(scope)).use {
+            it.moveToFirst() && it.getInt(0) == 1
+        }
+
+    fun writeAdmission(scope: String, enabled: Boolean) {
+        val result = writableDatabase.replaceOrThrow("admission", null, ContentValues().apply {
+            put("scope", scope)
+            put("enabled", enabled)
+        })
+        check(result != -1L)
+    }
+
+    private fun putRecord(db: SQLiteDatabase, scope: String, id: String, record: String, conflict: Int) {
+        val result = db.insertWithOnConflict(
+            "scoped_completed",
+            null,
+            ContentValues().apply {
+                put("scope", scope)
+                put("session_id", id)
+                put("record", record)
+            },
+            conflict,
+        )
+        check(result != -1L)
+    }
+
+    fun applyRecords(scope: String, changes: List<Map<String, String?>>): Boolean {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for (change in changes) {
+                val id = checkNotNull(change["id"])
+                val current = db.rawQuery(
+                    "SELECT record FROM scoped_completed WHERE scope = ? AND session_id = ?",
+                    arrayOf(scope, id),
+                ).use { if (it.moveToFirst()) it.getString(0) else null }
+                if (current != change["expected"]) return false
+                putRecord(db, scope, id, checkNotNull(change["next"]), SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return true
+    }
+
     fun write(
+        scope: String,
         expectedRevision: Long,
         expectedId: String?,
         id: String?,
@@ -72,31 +153,19 @@ internal class WorkoutDatabase(context: Context) : SQLiteOpenHelper(
         val db = writableDatabase
         db.beginTransaction()
         try {
-            val current = readDraft(db)
+            val current = readDraft(db, scope)
             if (current["revision"] != expectedRevision || current["id"] != expectedId) {
                 return false
             }
             if (completed != null) {
-                db.insertOrThrow(
-                    "completed",
-                    null,
-                    ContentValues().apply {
-                        put("session_id", checkNotNull(expectedId))
-                        put("payload", completed)
-                    },
-                )
+                putRecord(db, scope, checkNotNull(expectedId), completed, SQLiteDatabase.CONFLICT_ABORT)
             }
-            val rows = db.update(
-                "draft",
-                ContentValues().apply {
-                    put("revision", expectedRevision + 1)
-                    put("session_id", id)
-                    put("payload", draft)
-                },
-                "singleton = 1",
-                null,
-            )
-            check(rows == 1)
+            db.replaceOrThrow("scoped_draft", null, ContentValues().apply {
+                put("scope", scope)
+                put("revision", expectedRevision + 1)
+                put("session_id", id)
+                put("payload", draft)
+            })
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()

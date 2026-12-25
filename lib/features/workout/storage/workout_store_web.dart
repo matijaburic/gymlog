@@ -5,35 +5,82 @@ import 'dart:js_interop';
 import 'package:web/web.dart';
 
 import 'workout_store.dart';
+import 'workout_store_codec.dart';
 
-WorkoutStore createWorkoutStore() => _BrowserWorkoutStore();
+SyncWorkoutStore createWorkoutStore([String scope = 'local-only']) =>
+    _BrowserWorkoutStore(scope);
 
-class _BrowserWorkoutStore implements WorkoutStore {
+class _BrowserWorkoutStore extends SyncWorkoutStore {
+  _BrowserWorkoutStore(this._scope);
+
   static const _database = 'gymlog-workouts';
-  static const _drafts = 'draft';
-  static const _history = 'completed';
-  static final _active = 'active'.toJS;
+  static const _drafts = 'scoped-draft';
+  static const _history = 'scoped-completed';
+  static const _admission = 'admission';
+  static const _local = 'local-only';
+  static const StoredDraft _empty = (revision: 0, id: null, payload: null);
+
+  final String _scope;
 
   Future<IDBDatabase> _open() async {
     final result = Completer<IDBDatabase>();
-    final open = window.indexedDB.open(_database, 1);
+    final open = window.indexedDB.open(_database, 2);
     open.onupgradeneeded = ((IDBVersionChangeEvent event) {
       final database = open.result as IDBDatabase;
-      if (event.oldVersion != 0 || result.isCompleted) {
-        open.transaction!.abort();
+      final transaction = open.transaction!;
+      if (event.oldVersion > 1 || result.isCompleted) {
+        transaction.abort();
         return;
       }
       try {
-        database
-            .createObjectStore(_drafts)
-            .add(_encode((revision: 0, id: null, payload: null)), _active);
-        database.createObjectStore(_history);
+        final drafts = database.createObjectStore(_drafts);
+        final history = database.createObjectStore(_history);
+        database.createObjectStore(_admission);
+        if (event.oldVersion == 1) {
+          final draft = transaction.objectStore('draft').get('active'.toJS);
+          draft.onsuccess = ((Event _) {
+            try {
+              if (draft.result == null) {
+                throw StateError('Missing legacy workout draft slot');
+              }
+              drafts.add(draft.result, _local.toJS);
+              database.deleteObjectStore('draft');
+            } catch (_) {
+              transaction.abort();
+            }
+          }).toJS;
+          final completed = transaction.objectStore('completed').openCursor();
+          completed.onsuccess = ((Event _) {
+            try {
+              final cursor = completed.result as IDBCursorWithValue?;
+              if (cursor == null) {
+                database.deleteObjectStore('completed');
+                return;
+              }
+              final id = (cursor.key as JSString).toDart;
+              final payload = (cursor.value as JSString).toDart;
+              history.add(
+                _encodeRow(id, (
+                  payload: payload,
+                  state: WorkoutSyncState.local,
+                  issue: null,
+                )),
+                _recordKey(_local, id),
+              );
+              cursor.continue_();
+            } catch (_) {
+              transaction.abort();
+            }
+          }).toJS;
+        }
       } catch (_) {
-        open.transaction!.abort();
+        transaction.abort();
       }
     }).toJS;
     open.onblocked = ((Event _) {
-      result.completeError(StateError('Workout database upgrade is blocked'));
+      if (!result.isCompleted) {
+        result.completeError(const BlockedWorkoutUpgrade());
+      }
     }).toJS;
     open.onerror = ((Event _) {
       if (!result.isCompleted) {
@@ -50,6 +97,27 @@ class _BrowserWorkoutStore implements WorkoutStore {
       }
     }).toJS;
     return result.future;
+  }
+
+  static JSArray<JSString> _recordKey(String scope, String id) =>
+      [scope.toJS, id.toJS].toJS;
+
+  IDBKeyRange get _recordsInScope => IDBKeyRange.bound(
+    [_scope.toJS].toJS,
+    <JSAny>[_scope.toJS, <JSAny>[].toJS].toJS,
+  );
+
+  static JSString _encodeRow(String id, StoredWorkout record) =>
+      jsonEncode([id, encodeStoredWorkout(record)]).toJS;
+
+  Map<String, StoredWorkout> _decodeRows(JSAny? data) {
+    final records = <String, StoredWorkout>{};
+    for (final value in (data as JSArray<JSString>).toDart) {
+      final fields = jsonDecode(value.toDart) as List<Object?>;
+      records[fields.first as String] =
+          decodeStoredWorkout(fields.last as String);
+    }
+    return records;
   }
 
   Future<T> _transaction<T>(
@@ -109,17 +177,55 @@ class _BrowserWorkoutStore implements WorkoutStore {
     [_drafts],
     // Probe strict write support before the screen enables a new draft.
     writable: true,
-    read: (transaction) => transaction.objectStore(_drafts).get(_active),
+    read: (transaction) => transaction.objectStore(_drafts).get(_scope.toJS),
     useResult: (_, data) => _decode(data),
   );
 
   @override
-  Future<List<String>> readHistory() => _transaction(
+  Future<Map<String, StoredWorkout>> readRecords() => _transaction(
     [_history],
-    read: (transaction) => transaction.objectStore(_history).getAll(),
-    useResult: (_, data) => (data as JSArray<JSString>).toDart
-        .map((value) => value.toDart)
-        .toList(),
+    read: (transaction) =>
+        transaction.objectStore(_history).getAll(_recordsInScope),
+    useResult: (_, data) => _decodeRows(data),
+  );
+
+  @override
+  Future<bool> applyRecords(Map<String, WorkoutChange> changes) => _transaction(
+    [_history],
+    writable: true,
+    read: (transaction) =>
+        transaction.objectStore(_history).getAll(_recordsInScope),
+    useResult: (transaction, data) {
+      final records = _decodeRows(data);
+      for (final change in changes.entries) {
+        if (records[change.key] != change.value.expected) return false;
+      }
+      final history = transaction.objectStore(_history);
+      for (final change in changes.entries) {
+        history.put(
+          _encodeRow(change.key, change.value.next),
+          _recordKey(_scope, change.key),
+        );
+      }
+      return true;
+    },
+  );
+
+  @override
+  Future<bool> readAdmission() => _transaction(
+    [_admission],
+    read: (transaction) =>
+        transaction.objectStore(_admission).get(_scope.toJS),
+    useResult: (_, data) => (data as JSBoolean?)?.toDart ?? false,
+  );
+
+  @override
+  Future<void> writeAdmission(bool admitted) => _transaction<void>(
+    [_admission],
+    writable: true,
+    read: (transaction) =>
+        transaction.objectStore(_admission).put(admitted.toJS, _scope.toJS),
+    useResult: (_, _) {},
   );
 
   @override
@@ -131,22 +237,30 @@ class _BrowserWorkoutStore implements WorkoutStore {
   }) => _transaction<void>(
     [_drafts, if (completed != null) _history],
     writable: true,
-    read: (transaction) => transaction.objectStore(_drafts).get(_active),
+    read: (transaction) => transaction.objectStore(_drafts).get(_scope.toJS),
     useResult: (transaction, data) {
       final current = _decode(data);
       if (current.revision != expected.revision || current.id != expected.id) {
         throw const StaleWorkout();
       }
       if (completed != null) {
-        transaction
-            .objectStore(_history)
-            .add(completed.toJS, expected.id!.toJS);
+        final sessionId = expected.id!;
+        transaction.objectStore(_history).add(
+          _encodeRow(sessionId, (
+            payload: completed,
+            state: _scope == _local
+                ? WorkoutSyncState.local
+                : WorkoutSyncState.pending,
+            issue: null,
+          )),
+          _recordKey(_scope, sessionId),
+        );
       }
       transaction
           .objectStore(_drafts)
           .put(
             _encode((revision: current.revision + 1, id: id, payload: draft)),
-            _active,
+            _scope.toJS,
           );
     },
   );
@@ -158,6 +272,7 @@ class _BrowserWorkoutStore implements WorkoutStore {
   }).toJS;
 
   static StoredDraft _decode(JSAny? data) {
+    if (data == null) return _empty;
     final map = jsonDecode((data as JSString).toDart) as Map<String, Object?>;
     return (
       revision: map['revision'] as int,

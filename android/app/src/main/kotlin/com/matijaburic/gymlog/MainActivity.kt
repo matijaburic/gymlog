@@ -19,16 +19,24 @@ class MainActivity : FlutterActivity() {
             messenger.makeBackgroundTaskQueue(),
         ).apply {
             setMethodCallHandler { call, result ->
-                if (call.method !in setOf("draft", "history", "write")) {
+                if (call.method !in setOf("draft", "history", "write", "apply", "admission", "setAdmission")) {
                     result.notImplemented()
                     return@setMethodCallHandler
                 }
                 try {
+                    val scope = checkNotNull(call.argument<String>("scope"))
                     val response = WorkoutDatabase(context).use { database ->
                         when (call.method) {
-                            "draft" -> database.readDraft()
-                            "history" -> database.readHistory()
+                            "draft" -> database.readDraft(scope)
+                            "history" -> database.readHistory(scope)
+                            "apply" -> database.applyRecords(scope, checkNotNull(call.argument("changes")))
+                            "admission" -> database.readAdmission(scope)
+                            "setAdmission" -> {
+                                database.writeAdmission(scope, checkNotNull(call.argument("admitted")))
+                                null
+                            }
                             else -> database.write(
+                                scope,
                                 checkNotNull(call.argument<Number>("revision")).toLong(),
                                 call.argument<String>("expectedId"),
                                 call.argument<String>("id"),
