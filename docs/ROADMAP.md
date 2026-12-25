@@ -6,9 +6,10 @@ Track individual tasks in [GitHub Issues](https://github.com/matijaburic/gymlog/
 
 Phase 3 is the latest delivered development phase. The owner approved
 [PR #6](https://github.com/matijaburic/gymlog/pull/6) for merge on 2026-12-25
-following the compact editor test. The Phase 4A implementation is under
-review. Real-data use remains gated by verified account recovery and
-persistent APK signing.
+following the compact editor test. Phase 4A [PR #8](https://github.com/matijaburic/gymlog/pull/8)
+has passed the code review, automated checks and separate release builds;
+owner approval to merge is pending. Real-data use remains gated by verified
+account recovery and persistent APK signing.
 
 ## Merged on main
 
@@ -62,9 +63,12 @@ status.
 - **4A, implementation candidate.** [Issue #7](https://github.com/matijaburic/gymlog/issues/7)
   covers scoped local storage, preserved local-only records, Firebase emulator
   authentication and synchronization, recovery, rules and a higher Android
-  build number. Independent review, Flutter checks, builds, emulator rules
-  execution and the Android-to-fresh-Web recovery scenario remain acceptance
-  gates. See the [runbook](SYNC_RECOVERY.md).
+  build number. Independent review and the targeted account-transition fix
+  passed; all 48 Flutter tests, static analysis, formatting, six Firestore
+  emulator rule tests, and separate Android and Web release builds passed.
+  Actual device/browser migration, Android-to-fresh-Web recovery and signing
+  continuity remain runtime acceptance gates. See the [runbook](SYNC_RECOVERY.md).
+  Await owner approval to merge and then explicitly authorize the Phase 4B setup.
 - **4B, separately authorized verification.** Confirm the Firebase project
   owner, Spark plan, database location and provider before provisioning. Verify
   owner-scoped access and recovery on the configured backend. Rehearse the
