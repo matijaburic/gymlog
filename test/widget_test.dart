@@ -298,6 +298,58 @@ void main() {
     });
   }
 
+  for (final (rawWeight, displayedWeight, savedWeight) in [
+    ('70,5', '70,5', 70.5),
+    ('70.5', '70.5', 70.5),
+    ('70,', '70,5', 70.5),
+    ('0', '0', 0.0),
+    ('neispravno', '70,5', 70.5),
+  ]) {
+    testWidgets('First detailed set preserves shared weight "$rawWeight"', (
+      tester,
+    ) async {
+      final store = MemoryWorkoutStore();
+      final repository = LocalWorkoutRepository(store: store);
+      await openApp(tester, const Size(390, 844), store: store);
+      await tapVisible(tester, find.text('Trening'));
+      await tapVisible(tester, find.text('Započni trening'));
+      await tapVisible(tester, find.text('Dodaj vježbe'));
+      await tester.enterText(input('Pretraži vježbe'), 'CUCANJ');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.widgetWithText(CheckboxListTile, 'Čučanj'));
+      await tapVisible(tester, find.text('Potvrdi odabir (1)'));
+      await tester.enterText(input('kg'), rawWeight);
+      await tester.pumpAndSettle();
+
+      await tapVisible(tester, find.byTooltip('Prikaži serije · Čučanj'));
+      await tapVisible(tester, find.text('Dodaj seriju'));
+      expect(
+        tester.widget<TextField>(input('Težina (kg)')).controller!.text,
+        rawWeight,
+      );
+      await tester.enterText(input('Ponavljanja'), '8');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.byTooltip('Sakrij serije · Čučanj'));
+      expect(tester.widget<TextField>(input('kg')).controller!.text, rawWeight);
+
+      if (rawWeight != displayedWeight) {
+        await tapVisible(tester, find.text('Završi trening'));
+        expect(await repository.loadHistory(), isEmpty);
+        expect(
+          tester.widget<TextField>(input('kg')).controller!.text,
+          rawWeight,
+        );
+        await tester.enterText(input('kg'), displayedWeight);
+        await tester.pumpAndSettle();
+      }
+      await tapVisible(tester, find.text('Završi trening'));
+      final set =
+          (await repository.loadHistory()).single.exercises.single.sets.single;
+      expect(set.weightKg, savedWeight);
+      expect(set.repetitions, 8);
+    });
+  }
+
   testWidgets(
     'Detailed editor retains mixed weights, extra sets and duration',
     (tester) async {

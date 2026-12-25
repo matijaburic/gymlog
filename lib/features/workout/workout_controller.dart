@@ -151,10 +151,35 @@ class WorkoutController extends Notifier<WorkoutView> {
     await _queueSave();
   }, retry: () => replaceExercises(selectedIds));
 
-  void addSet(String exerciseId) => _changeSets(
-    exerciseId,
-    (sets) => [...sets, WorkoutSet(id: newWorkoutId())],
-  );
+  void addSet(String exerciseId) {
+    final draft = _draft;
+    if (!state.writable || draft == null) return;
+    final exercise = draft.session.exercises
+        .where((entry) => entry.exerciseId == exerciseId)
+        .firstOrNull;
+    if (exercise == null) return;
+
+    final weight = exercise.sets.isEmpty
+        ? draft.compactFor(exercise)?.weight ?? ''
+        : '';
+    final set = WorkoutSet(
+      id: newWorkoutId(),
+      weightKg: parseMeasurement(SetField.weight, weight).value?.toDouble(),
+    );
+    _changeSets(
+      exerciseId,
+      (sets) => [...sets, set],
+      editedInputs: weight.isEmpty
+          ? null
+          : {
+              ...draft.inputs,
+              set.id: {SetField.weight.key: weight},
+            },
+      editedCompactInputs: exercise.sets.isEmpty
+          ? ({...draft.compactInputs}..remove(exerciseId))
+          : null,
+    );
+  }
 
   void removeSet(String exerciseId, String setId) =>
       _changeSets(exerciseId, (sets) => sets.where((set) => set.id != setId));

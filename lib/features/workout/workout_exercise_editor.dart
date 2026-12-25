@@ -6,7 +6,7 @@ import 'workout_measurement_labels.dart';
 import 'workout_session.dart';
 
 class WorkoutValidationMessage extends StatelessWidget {
-  const WorkoutValidationMessage(this.message);
+  const WorkoutValidationMessage(this.message, {super.key});
 
   final String message;
 
