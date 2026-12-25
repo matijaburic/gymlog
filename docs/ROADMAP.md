@@ -4,12 +4,12 @@ See the [project context](PROJECT_CONTEXT.md) for requirements and approved
 decisions and the [development guidelines](../AGENTS.md) for the ongoing process.
 Track individual tasks in [GitHub Issues](https://github.com/matijaburic/gymlog/issues).
 
-Phase 3 is the latest delivered development phase. The owner approved
-[PR #6](https://github.com/matijaburic/gymlog/pull/6) for merge on 2026-12-25
-following the compact editor test. Phase 4A [PR #8](https://github.com/matijaburic/gymlog/pull/8)
-has passed the code review, automated checks and separate release builds;
-owner approval to merge is pending. Real-data use remains gated by verified
-account recovery and persistent APK signing.
+Phase 4A is the latest owner-approved implementation phase. The owner
+approved [PR #8](https://github.com/matijaburic/gymlog/pull/8) for merge on
+2026-12-25 after the code review, automated checks, separate release builds,
+and manual Android smoke test. Phase 4B is the recommended next task.
+Real-data use remains gated by verified account recovery and persistent APK
+signing.
 
 ## Merged on main
 
@@ -60,7 +60,7 @@ status.
 
 ## Phase 4 — synchronization and persistent signing
 
-- **4A, implementation candidate.** [Issue #7](https://github.com/matijaburic/gymlog/issues/7)
+- **4A, emulator-ready implementation.** [Issue #7](https://github.com/matijaburic/gymlog/issues/7)
   covers scoped local storage, preserved local-only records, Firebase emulator
   authentication and synchronization, recovery, rules and a higher Android
   build number. Independent review and the targeted account-transition fix
@@ -68,7 +68,8 @@ status.
   emulator rule tests, and separate Android and Web release builds passed.
   Actual device/browser migration, Android-to-fresh-Web recovery and signing
   continuity remain runtime acceptance gates. See the [runbook](SYNC_RECOVERY.md).
-  Await owner approval to merge and then explicitly authorize the Phase 4B setup.
+  Owner approved merging PR #8. Phase 4B setup and live actions require
+  separate authorization.
 - **4B, separately authorized verification.** Confirm the Firebase project
   owner, Spark plan, database location and provider before provisioning. Verify
   owner-scoped access and recovery on the configured backend. Rehearse the
