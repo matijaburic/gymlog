@@ -178,25 +178,81 @@ class WorkoutController extends Notifier<WorkoutView> {
     );
   }
 
+  void editCompact(String exerciseId, String text, {int? repetitionIndex}) {
+    final draft = _draft;
+    if (!state.writable || draft == null) return;
+    final exercise = draft.session.exercises
+        .where((entry) => entry.exerciseId == exerciseId)
+        .firstOrNull;
+    if (exercise == null) return;
+    final compact = draft.compactFor(exercise);
+    if (compact == null) return;
+
+    final slots = compact.slots.toList();
+    final weight = repetitionIndex == null ? text : compact.weight;
+    if (repetitionIndex != null) {
+      if (text.trim().isEmpty) {
+        slots[repetitionIndex] = null;
+      } else {
+        slots[repetitionIndex] ??= newWorkoutId();
+      }
+    }
+    final oldSets = {for (final set in exercise.sets) set.id: set};
+    final parsedWeight = parseMeasurement(SetField.weight, weight).value;
+    final inputs = {...draft.inputs};
+    final sets = <WorkoutSet>[];
+    for (final (index, id) in slots.indexed) {
+      if (id == null) continue;
+      final repetitions = index == repetitionIndex
+          ? text
+          : draft.textFor(oldSets[id]!, SetField.repetitions);
+      final set = WorkoutSet(
+        id: id,
+        weightKg: parsedWeight?.toDouble(),
+        repetitions:
+            parseMeasurement(SetField.repetitions, repetitions).value as int?,
+      );
+      sets.add(set);
+      inputs[id] = {
+        SetField.weight.key: weight,
+        SetField.repetitions.key: repetitions,
+      };
+    }
+    _changeSets(
+      exerciseId,
+      (_) => sets,
+      editedInputs: inputs,
+      editedCompactInputs: {
+        ...draft.compactInputs,
+        exerciseId: CompactExerciseInput(weight, slots),
+      },
+    );
+  }
+
   void _changeSets(
     String exerciseId,
     Iterable<WorkoutSet> Function(List<WorkoutSet>) change, {
     Map<String, Map<String, String>>? editedInputs,
+    Map<String, CompactExerciseInput>? editedCompactInputs,
   }) {
     if (!state.writable || _draft == null) return;
     final draft = _draft!;
-    _draft = draft.withExercises([
-      for (final entry in draft.session.exercises)
-        if (entry.exerciseId == exerciseId)
-          WorkoutExercise(
-            exerciseId: entry.exerciseId,
-            exerciseName: entry.exerciseName,
-            notes: entry.notes,
-            sets: change(entry.sets),
-          )
-        else
-          entry,
-    ], editedInputs: editedInputs);
+    _draft = draft.withExercises(
+      [
+        for (final entry in draft.session.exercises)
+          if (entry.exerciseId == exerciseId)
+            WorkoutExercise(
+              exerciseId: entry.exerciseId,
+              exerciseName: entry.exerciseName,
+              notes: entry.notes,
+              sets: change(entry.sets),
+            )
+          else
+            entry,
+      ],
+      editedInputs: editedInputs,
+      editedCompactInputs: editedCompactInputs,
+    );
     unawaited(_queueSave());
   }
 

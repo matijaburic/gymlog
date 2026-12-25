@@ -63,7 +63,8 @@ Widget tests cover Croatian navigation, responsive layouts, larger text,
 empty states and theme switching. Provider tests cover signed-out behavior
 and user-scoped profile access. Workout tests use synthetic records for draft
 restoration, set edits, picker removal, prefill, atomic promotion and stale
-revisions.
+revisions. Compact-entry coverage includes clearing a box, retaining gaps in a
+restored draft, shared decimal weight and preserving sets that need details.
 
 ## Build and preview
 
@@ -92,9 +93,13 @@ Both workflows produce build artifacts only.
 
 ## Local workout data
 
-In **Trening**, start a workout, select exercises, and enter kilograms,
-repetitions, or both. Use a decimal comma or decimal point for kilograms.
-Finish the workout to see it in **Povijest**. Logging saves one draft and the
+In **Trening**, start a workout and select exercises. Use the shared **kg**
+field and enter repetitions in any of boxes **1** to **4**. Weight is optional
+and accepts a decimal comma or point. Each filled box saves one set in box
+order. Clearing a box removes that set, and entering zero records zero.
+Open the exercise name to enter individual weights, add more sets, or view
+preserved measurements such as duration and distance. Finish the workout to
+see it in **Povijest**. Logging saves one draft and the
 completed history on the current Android installation or browser origin
 (scheme, host and port) and profile. Use the same origin when serving a web
 upgrade. A browser must support strict IndexedDB transactions and allow site

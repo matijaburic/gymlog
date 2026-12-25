@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/destination.dart';
 import '../../shared/empty_panel.dart';
 import '../workout/workout_controller.dart';
-import '../workout/workout_draft.dart';
+import '../workout/workout_measurement_labels.dart';
 import '../workout/workout_session.dart';
 
 class HistoryScreen extends ConsumerWidget {
@@ -104,26 +104,9 @@ class _SetDetails extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final details = <String>[
-      _measure('Težina', set.weightKg, ' kg'),
-      _measure('Ponavljanja', set.repetitions),
-      if (set.resistanceMode case final mode?)
-        switch (mode) {
-          ResistanceMode.externalWeight => 'Vanjsko opterećenje',
-          ResistanceMode.bodyweight => 'Vlastita težina',
-          ResistanceMode.assisted => 'Potpomognuto',
-          ResistanceMode.band => 'Elastična traka',
-        },
-      if (set.assistanceKg != null) _measure('Pomoć', set.assistanceKg, ' kg'),
-      if (set.resistanceBand case final band? when band.isNotEmpty)
-        'Traka: $band',
-      if (set.durationSeconds != null)
-        _measure('Trajanje', set.durationSeconds, ' s'),
-      if (set.distanceMeters != null)
-        _measure('Udaljenost', set.distanceMeters, ' m'),
-      if (set.speedKmh != null) _measure('Brzina', set.speedKmh, ' km/h'),
-      if (set.averageHeartRateBpm != null)
-        _measure('Prosječni puls', set.averageHeartRateBpm, ' otk./min'),
-      if (set.energyKcal != null) _measure('Energija', set.energyKcal, ' kcal'),
+      measurementLabel('Težina', set.weightKg, ' kg'),
+      measurementLabel('Ponavljanja', set.repetitions),
+      ...additionalMeasurementLabels(set),
     ];
     return Padding(
       padding: const EdgeInsets.only(top: 8),
@@ -133,7 +116,4 @@ class _SetDetails extends StatelessWidget {
       ),
     );
   }
-
-  static String _measure(String label, num? value, [String unit = '']) =>
-      '$label: ${value == null ? '—' : '${formatMeasurement(value)}$unit'}';
 }

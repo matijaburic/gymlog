@@ -117,8 +117,11 @@ owner approval.
   contain one draft slot with an increasing revision, nullable session ID
   and nullable JSON draft payload, plus completed records keyed by session ID.
   The payload contains the existing Firestore-compatible session map and
-  draft-only raw editor inputs keyed by set ID. Session maps keep UTC epoch
-  milliseconds, ordered exercises and sets, and saved exercise names.
+  draft-only raw editor inputs keyed by set ID. Optional compact editor
+  metadata stores shared raw weight and four set ID slots per exercise. Older
+  drafts omit this metadata and keep their original sets and raw inputs.
+  Session maps keep UTC epoch milliseconds, ordered exercises and sets, and
+  saved exercise names.
   [Android Auto Backup](https://developer.android.com/identity/data/autobackup).
 - Each mutation compares the expected active session ID and revision inside
   the storage transaction. Finish validates a committed revision and inserts
@@ -136,3 +139,12 @@ owner approval.
   looks up the newest matching completed session, copies ordered sets under
   new IDs, and leaves original notes with their source session. Draft editing
   covers weight and repetitions and retains the other Phase 2 measurements.
+- The default workout editor follows the owner's compact entry feedback. Each
+  exercise has one shared optional weight and four independent repetition
+  slots. Empty slots do not create sets. Filling a slot records a set and
+  clearing it removes that set. Draft metadata preserves gaps and unfinished
+  text across navigation and reopening. The detailed editor keeps each set
+  independently editable for weights and repetitions. It displays retained
+  measurements and preserves mixed weights, weight-only sets and any number
+  of ordered sets, including from older drafts or prefill.
+  [Owner feedback](https://github.com/matijaburic/gymlog/issues/5#issuecomment-8064112421).

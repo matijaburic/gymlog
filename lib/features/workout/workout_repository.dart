@@ -142,14 +142,13 @@ class LocalWorkoutRepository implements WorkoutRepository {
         (entry) => entry.exerciseId == id,
       );
       if (entries.isEmpty) continue;
-      final sets = entries.expand((entry) => entry.sets).toList();
-      if (sets.isEmpty) break;
       return [
-        for (final set in sets)
-          WorkoutSet.fromMap({...set.toMap(), 'id': newWorkoutId()}),
+        for (final entry in entries)
+          for (final set in entry.sets)
+            WorkoutSet.fromMap({...set.toMap(), 'id': newWorkoutId()}),
       ];
     }
-    return [WorkoutSet(id: newWorkoutId())];
+    return const [];
   }
 }
 

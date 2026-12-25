@@ -5,8 +5,9 @@ decisions and the [development guidelines](../AGENTS.md) for the ongoing process
 Track individual tasks in [GitHub Issues](https://github.com/matijaburic/gymlog/issues).
 
 Phase 2 is the latest merged development phase. Phase 3 implementation for
-[issue #5](https://github.com/matijaburic/gymlog/issues/5) is in progress on the recovered test branch, pending the owner-requested compact
-workout entry revision, independent review and owner approval to merge.
+[issue #5](https://github.com/matijaburic/gymlog/issues/5) includes the
+owner-requested compact workout entry and is pending verification,
+independent review and owner approval to merge.
 
 ## Merged on main
 
@@ -37,9 +38,9 @@ status.
 
 - Local workout drafts, per-set editing, completed history and prefill use
   transactional Android and web storage.
-- The owner requested a compact exercise row with one shared weight field and
-  four repetition inputs; empty boxes do not count as sets. Preserve detailed
-  per-set editing and all existing measurements. This revision is pending.
+- The compact exercise row uses one shared weight field and four repetition
+  inputs. Filled boxes save individual sets. Detailed editing retains mixed
+  weights, longer set lists and other stored measurements.
 - Independent review should cover persistence, atomic finish, stale browser
   tabs and Android signing configuration.
 - Synthetic data only until the documented recovery test and Android signed

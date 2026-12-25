@@ -121,8 +121,7 @@ void main() {
           entry(squat.id, []),
         ]),
       );
-      final blank = (await repository.prefill([squat])).single.sets.single;
-      expect(hasMeasurement(blank), isFalse);
+      expect((await repository.prefill([squat])).single.sets, isEmpty);
       store.failHistory = true;
       await expectLater(repository.prefill([squat]), throwsStateError);
     },
@@ -144,7 +143,7 @@ void main() {
       expect(draft.session.startedAt.isUtc, isTrue);
 
       final prefilled = (await a.prefill([squat])).single;
-      expect(hasMeasurement(prefilled.sets.single), isFalse);
+      expect(prefilled.sets, isEmpty);
       final incomplete = await a.save(start, draft.withExercises([prefilled]));
       await expectLater(a.finish(incomplete), throwsA(isA<InvalidWorkout>()));
 
@@ -191,6 +190,104 @@ void main() {
   );
 
   test(
+    'One to four boxes commit only recorded sets with shared kilograms',
+    () async {
+      for (var count = 1; count <= CompactExerciseInput.slotCount; count++) {
+        final repository = LocalWorkoutRepository(store: MemoryWorkoutStore());
+        final container = ProviderContainer(
+          overrides: [
+            workoutRepositoryProvider.overrideWithValue(repository),
+            exerciseCatalogProvider.overrideWithValue([squat]),
+          ],
+        );
+        try {
+          final controller = container.read(workoutProvider.notifier);
+          await Future<void>.delayed(Duration.zero);
+          await controller.start();
+          await controller.replaceExercises([squat.id]);
+          controller.editCompact(squat.id, '15,25');
+          await Future<void>.delayed(Duration.zero);
+          final draft = (await repository.loadDraft()).draft!;
+          expect(draft.session.exercises.single.sets, isEmpty);
+          expect(
+            draft.compactFor(draft.session.exercises.single)!.weight,
+            '15,25',
+          );
+
+          for (var index = count - 1; index >= 0; index--) {
+            controller.editCompact(squat.id, '$index', repetitionIndex: index);
+          }
+          await controller.finish();
+          final sets =
+              (await repository.loadHistory()).single.exercises.single.sets;
+          expect(
+            sets.map((set) => set.repetitions),
+            List.generate(count, (i) => i),
+          );
+          expect(sets.map((set) => set.weightKg), List.filled(count, 15.25));
+          expect((await repository.loadDraft()).draft, isNull);
+        } finally {
+          container.dispose();
+        }
+      }
+    },
+  );
+
+  test(
+    'Complex prefills and older drafts keep every ordered set in details',
+    () async {
+      final store = MemoryWorkoutStore();
+      final repository = LocalWorkoutRepository(store: store);
+      final started = await repository.start(await repository.loadDraft());
+      final compatibleSets = [
+        const WorkoutSet(id: 'e0', weightKg: 12, repetitions: 6),
+        const WorkoutSet(id: 'e1', weightKg: 14, repetitions: 5),
+        const WorkoutSet(id: 'e2', durationSeconds: 20, speedKmh: 0),
+      ];
+      final sameWeight = [
+        for (var i = 0; i < 5; i++)
+          WorkoutSet(id: 's$i', weightKg: 12, repetitions: i),
+      ];
+      final cases = [
+        compatibleSets.take(2).toList(),
+        [compatibleSets.last],
+        sameWeight,
+      ];
+      for (final (index, sets) in cases.indexed) {
+        store.seed(
+          record('prefill-$index', DateTime.utc(2025, 1, index + 1), [
+            entry(squat.id, sets),
+          ]),
+        );
+        final prefilled = (await repository.prefill([squat])).single;
+        final draft = started.draft!.withExercises([prefilled]);
+        expect(draft.compactFor(prefilled), isNull);
+        expect(draft.canFinish, isTrue);
+        expect(prefilled.sets.map((set) => set.toMap()), [
+          for (final (position, set) in sets.indexed)
+            {...set.toMap(), 'id': prefilled.sets[position].id},
+        ]);
+      }
+
+      final legacy = started.draft!.withExercises([
+        entry(squat.id, [
+          ...compatibleSets,
+          const WorkoutSet(id: 'legacy-blank'),
+        ]),
+      ]);
+      final restored = WorkoutDraft.fromMap(legacy.toMap());
+      expect(restored.session.exercises.single.sets.map((set) => set.id), [
+        'e0',
+        'e1',
+        'e2',
+        'legacy-blank',
+      ]);
+      expect(restored.compactFor(restored.session.exercises.single), isNull);
+      expect(restored.canFinish, isFalse);
+    },
+  );
+
+  test(
     'Queued input restores unfinished text and can retry a failed write',
     () async {
       final store = MemoryWorkoutStore();
@@ -206,6 +303,8 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       await controller.start();
       await controller.replaceExercises([squat.id, squat.id]);
+      controller.addSet(squat.id);
+      await Future<void>.delayed(Duration.zero);
       final exercise = container
           .read(workoutProvider)
           .draft!
