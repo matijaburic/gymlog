@@ -226,6 +226,19 @@ no active Firebase configuration and uses local-only storage. Artifacts in a
 public repository are not private delivery. This workflow does not publish or
 deploy. Do not use the protected signing environment on a PR or fork.
 
+First protected local-only signing run [51832061216](https://github.com/matijaburic/gymlog/actions/runs/51832061216)
+on 2026-12-25 passed formatting, analysis, all 48 Flutter tests and APK
+compilation, but the certificate comparison failed and artifact upload was
+skipped. The actual APK digest was not logged; do not conclude whether
+the keystore or the packaged signer differs. No signed APK is available yet.
+
+The workflow checks the protected PKCS12 public certificate before compilation,
+against the same approved fingerprint used to verify the final APK. The
+verification step logs only public signer count and SHA-256 metadata, checks
+signature validity with the Android SDK, and rejects anything other than one
+matching APK signer. A failure at either checkpoint must stop artifact upload.
+Never change the approved fingerprint merely to make a run pass.
+
 With owner approval of the protected job, run the signed workflow twice on `main`,
 with the second versionCode strictly greater than the first (for example 3
 and 4 for the current pubspec). Record the commit, job links, artifact digests,

@@ -18,6 +18,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     environment: gymlog-android-signing
+    env:
+      # Public certificate fingerprint, not a credential. Never learn this from the build.
+      EXPECTED_PILOT_SHA256: f5e209f5e74be380138924fbe95e81dc14296a1fe38484f2e2ea9985638a8578
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -81,6 +84,15 @@ jobs:
           chmod 600 "$GYMLOG_KEYSTORE_PATH"
           test -s "$GYMLOG_KEYSTORE_PATH"
           unset GYMLOG_KEYSTORE_BASE64
+          # Export only the public certificate, never the private key or password.
+          keystore_digest=$(keytool -exportcert -storetype PKCS12 \
+            -keystore "$GYMLOG_KEYSTORE_PATH" -alias "$GYMLOG_KEY_ALIAS" \
+            -storepass:env GYMLOG_KEYSTORE_PASSWORD | sha256sum | awk '{print $1}')
+          printf 'Protected keystore certificate SHA-256: %s\n' "$keystore_digest"
+          if [[ "$keystore_digest" != "$EXPECTED_PILOT_SHA256" ]]; then
+            echo 'Protected keystore certificate differs from the approved fingerprint; refusing build.' >&2
+            exit 1
+          fi
           args=(--release --no-pub)
           if [[ -n "$BUILD_NUMBER" ]]; then
             args+=(--build-number "$BUILD_NUMBER")
@@ -97,11 +109,16 @@ jobs:
           test -x "$apksigner"
           apk=build/app/outputs/flutter-apk/app-release.apk
           test -s "$apk"
-          certificates=$("$apksigner" verify --print-certs "$apk")
-          digest=$(printf '%s\n' "$certificates" | awk -F': ' '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $2}' | tr -d ':' | tr '[:upper:]' '[:lower:]')
-          expected=f5e209f5e74be380138924fbe95e81dc14296a1fe38484f2e2ea9985638a8578
-          if [[ "$digest" != "$expected" ]]; then
-            echo 'Unexpected or multiple signer certificates; refusing artifact upload.' >&2
+          certificates=$("$apksigner" verify --verbose --print-certs "$apk")
+          # These are public signer metadata only; include diagnostics even on mismatch.
+          printf '%s\n' "$certificates" | grep -E '^Number of signers:|^Signer .* certificate SHA-256 digest:' || true
+          count=$(printf '%s\n' "$certificates" | sed -nE 's/^Number of signers:[[:space:]]*([0-9]+)[[:space:]]*$/\1/p')
+          # Reject any extra/rotated signer certificate, not just distinct digests.
+          signer_lines=$(printf '%s\n' "$certificates" | awk '/^Signer .* certificate SHA-256 digest:/ {n++} END {print n+0}')
+          raw_digest=$(printf '%s\n' "$certificates" | sed -nE 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*([[:xdigit:]:]+)[[:space:]]*$/\1/p')
+          digest=$(printf '%s' "$raw_digest" | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          if [[ "$count" != 1 || "$signer_lines" != 1 || "$digest" != "$EXPECTED_PILOT_SHA256" ]]; then
+            echo 'Unexpected, missing or multiple signer certificates; refusing artifact upload.' >&2
             exit 1
           fi
           printf 'Verified pilot APK signer SHA-256: %s\n' "$digest"

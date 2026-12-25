@@ -208,6 +208,11 @@ verification status.
   recovery backup, actual signed APK builds and upgrade continuity are pending.
 - The owner-approved manual pilot workflow is `main`-only and
   verifies the public signing certificate before uploading a local-only APK.
+  First protected local-only signing run [51832061216](https://github.com/matijaburic/gymlog/actions/runs/51832061216)
+  on 2026-12-25 passed formatting, analysis, all 48 Flutter tests and APK
+  compilation, but the certificate comparison failed and artifact upload was
+  skipped. The actual APK digest was not logged; do not conclude whether
+  the keystore or the packaged signer differs. No signed APK is available yet.
   The original Android debug build and the Web workflow remain unchanged.
   Public GitHub artifacts are not private distribution; do not include active
   Firebase configuration, private exports or sensitive signing material.
