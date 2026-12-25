@@ -102,8 +102,12 @@ unsigned workflows. It runs the same formatting, analysis and tests, then verifi
 before uploading an APK. These artifacts are accessible to GitHub users who
 can download artifacts from the public repository; they are synthetic-data,
 local-only builds, not private or production releases. No Firebase client
-configuration is included. The optional `build_number` dispatch input permits
+configuration is included in the default local-only mode. The optional `build_number` dispatch input permits
 an increasing versionCode for the upgrade rehearsal without a source change.
+The configured Firebase pilot mode and separate encrypted Web pilot workflow
+are available for owner-approved live recovery testing. They upload only
+encrypted configured artifacts; see the [runbook](docs/SYNC_RECOVERY.md#configured-pilot-artifact-delivery-unexecuted).
+Actual configuration, protected builds and recovery remain pending.
 
 ## Local workout data
 

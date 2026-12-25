@@ -162,8 +162,8 @@ The owner approved merging [PR #8](https://github.com/matijaburic/gymlog/pull/8)
 on 2026-12-25 after independent review, clean static analysis, 48 passing
 Flutter tests, six passing Firestore emulator rule tests, separate successful
 Android and Web builds, and a manual Android smoke test following clean
-installation. Live recovery, in-place migration and persistent signing
-continuity are still unverified.
+installation. Live recovery and legacy-schema in-place migration remain unverified. The
+separate Phase 4B signed-update rehearsal is recorded below.
 
 - SQLite and IndexedDB remain the editor and history source. Schema version 2
   moves version 1 records into local-only storage without assigning ownership.
@@ -188,7 +188,7 @@ continuity are still unverified.
   Templates and assignments remain distinct from performed records.
 - Phase 4A advances the build version to `0.3.0+3`. Android signing
   remains owner-controlled. The owner separately authorized the Phase 4B
-  pilot setup; actual restore testing and signing continuity remain pending.
+  pilot setup; actual restore testing remains pending.
 
 See the [runbook](SYNC_RECOVERY.md) for reproduction steps, limitations and the
 verification status.
@@ -204,26 +204,30 @@ verification status.
 - The owner cannot install a desktop app and approved storing a distinct
   persistent **pilot** signing key in protected GitHub environment secrets.
   The environment is `main`-only and requires the owner as reviewer. Its
-  existence and secret names have been verified; independent owner-held key
-  recovery backup, actual signed APK builds and upgrade continuity are pending.
+  existence and secret names have been verified. Independent owner-held key
+  recovery backup remains pending.
 - The owner-approved manual pilot workflow is `main`-only and
   verifies the public signing certificate before uploading a local-only APK.
-  First protected local-only signing run [51832061216](https://github.com/matijaburic/gymlog/actions/runs/51832061216)
-  on 2026-12-25 passed formatting, analysis, all 48 Flutter tests and APK
-  compilation, but the certificate comparison failed and artifact upload was
-  skipped. The actual APK digest was not logged; do not conclude whether
-  the keystore or the packaged signer differs. No signed APK is available yet.
-  The second protected run [51843242492](https://github.com/matijaburic/gymlog/actions/runs/51843242492)
-  also passed all 48 Flutter tests, analysis, formatting and compilation.
-  The protected keystore's certificate matched the approved fingerprint.
-  Android's verification command reported one signer, but its displayed
-  certificate digest was not captured by the text parser; the upload was
-  correctly blocked. The actual APK's certificate is still unverified.
-  Use Android's APK verification API to compare the actual verified X.509
-  certificate bytes; do not rely on the command-line text format.
-  The original Android debug build and the Web workflow remain unchanged.
-  Public GitHub artifacts are not private distribution; do not include active
-  Firebase configuration, private exports or sensitive signing material.
+  The first two protected runs failed closed at certificate comparison.
+  [PR #11](https://github.com/matijaburic/gymlog/pull/11) uses Android's
+  ApkVerifier API to verify the actual signer certificate.
+  [Signed +3](https://github.com/matijaburic/gymlog/actions/runs/51845482081)
+  and [signed +4](https://github.com/matijaburic/gymlog/actions/runs/51852899979)
+  passed all 48 Flutter tests, formatting and analysis. Independent verification
+  of both downloaded APKs confirmed the same approved signer, identical app ID,
+  and increasing versionCode (3 to 4). The owner confirmed an in-place upgrade
+  retained completed workouts on 2026-12-25
+  ([test result](https://github.com/matijaburic/gymlog/issues/7#issuecomment-8078068426)).
+  Draft/theme retention and legacy-schema migration were not separately verified.
+- The configured pilot build path approved for Phase 4B uses per-platform
+  client configuration from protected environment secrets, validates required
+  client identifiers, and uploads only encrypted configured artifacts for an
+  explicitly supplied public recipient certificate. The private recipient key
+  stays outside GitHub. The ordinary debug Android and Web workflows and
+  default local-only signed APK remain independent. Actual environment setup,
+  protected runs and private delivery remain pending validation.
+  No Firebase client configuration, private credentials, real data or signing
+  key backup is committed or included in a plaintext public artifact.
 - When the repository becomes private, recheck GitHub plan support for
   environments, secrets, approvals and build minutes before changing visibility.
   Plan Play App Signing and a recoverable signing key before any publication.
