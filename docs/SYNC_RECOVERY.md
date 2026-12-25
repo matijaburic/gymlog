@@ -293,8 +293,14 @@ account-transition barrier. On the corrected candidate, official formatting
 checked 41 files without changes, lockfile resolution and static analysis
 passed, and all 48 Flutter tests passed, including the four account-transition
 widget tests. The Firestore rules and emulator test files are unchanged from
-the six passing rule tests. Android and Web release builds remain separate
-CI checks; the device and live recovery gates below are still pending.
+the six passing rule tests. The separate [Web release build](https://github.com/matijaburic/gymlog/actions/runs/51809684826)
+passed on `ccabc8ad`. The Android build initially hit upstream AGP 9.3.1
+JDK 17 lint issue [522845800](https://developer.android.com/build/releases/agp-9-3-0-release-notes#fixed-issues).
+AGP 9.3.2 fixes that issue without disabling lint or changing JDK; the
+[Android release build](https://github.com/matijaburic/gymlog/actions/runs/51810826268)
+passed on `ecb16106` with clean analysis and all 48 tests. The only code
+change between the two tested commits is the Android-specific AGP patch.
+The device and live recovery gates below are still pending.
 
 Cloud separately exercised the SQLite migration and rollback SQL with
 synthetic rows, and verified login, email verification and password-reset
