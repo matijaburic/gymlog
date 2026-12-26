@@ -399,6 +399,25 @@ String _resultLabel(ExerciseProgressPoint? point, ProgressVariant variant) {
   return '${formatMeasurement(weight)} kg · ${repetitions == null ? '—' : formatMeasurement(repetitions)} pon.';
 }
 
+/// The comparison uses the same descriptive total as the repetitions chart.
+/// Personal records and the best-set labels retain their original semantics.
+String _comparisonResultLabel(
+  ExerciseProgressPoint? point,
+  ProgressVariant variant,
+) {
+  if (point == null) return '—';
+  final total = point.totalRepetitionsLabel ?? '—';
+  final weight = point.weightKg;
+  return [
+    if (weight != null) '${formatMeasurement(weight)} kg',
+    '$total pon. ukupno',
+    if (!point.hasVariant)
+      'Varijanta nije zabilježena'
+    else if (variant == externalProgressVariant && weight == null)
+      'težina nije zapisana',
+  ].join(' · ');
+}
+
 String _signedMeasurement(double? value, String unit) {
   if (value == null) return '—';
   final rounded = double.parse(value.toStringAsFixed(3));
@@ -432,12 +451,12 @@ class _ProgressResults extends StatelessWidget {
           entries: [
             (
               'Prethodni rezultat',
-              _resultLabel(previous, variant),
+              _comparisonResultLabel(previous, variant),
               previous == null ? null : date(previous.completedAt),
             ),
             (
               'Trenutačni rezultat',
-              _resultLabel(current, variant),
+              _comparisonResultLabel(current, variant),
               current == null ? null : date(current.completedAt),
             ),
             if (external)
@@ -454,9 +473,12 @@ class _ProgressResults extends StatelessWidget {
               ),
           ],
           footer: !variant.comparable
-              ? 'Otpor nije dovoljno određen. Zapisi se ne uspoređuju.'
-              : 'Zadnja dva završena treninga s ovom vježbom, za odabranu varijantu. '
-                    'Praznine se ne preskaču.${external ? ' Postotak se računa samo uz pozitivnu prethodnu težinu.' : ''}',
+              ? 'Ponavljanja su zbroj svih zapisanih serija vježbe. '
+                    'Otpor nije dovoljno određen za usporedbu.'
+              : 'Zadnja dva završena treninga s ovom vježbom. '
+                    'Ponavljanja su zbroj svih zapisanih serija; težina i promjena '
+                    'odnose se na odabranu varijantu. Praznine se ne preskaču.'
+                    '${external ? ' Postotak se računa samo uz pozitivnu prethodnu težinu.' : ''}',
         ),
         const SizedBox(height: 12),
         if (variant.comparable)

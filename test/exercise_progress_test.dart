@@ -407,6 +407,65 @@ void main() {
     },
   );
 
+  test(
+    'integer axis ticks enclose fractional values without rounding markers',
+    () {
+      final ticks = progressIntegerAxisTicks([13.5, null, 21.5]);
+      expect(ticks, [10, 15, 20, 25]);
+      final dates = [
+        DateTime.utc(2025, 1, 1),
+        DateTime.utc(2025, 1, 2),
+        DateTime.utc(2025, 1, 3),
+      ];
+      final positions = progressChartPositions(
+        [13.5, null, 21.5],
+        dates,
+        const Size(300, 164),
+      );
+      expect(positions[1], isNull);
+      expect(
+        positions.last!.dy,
+        closeTo(152 - 140 * (21.5 - 10) / 15, .000001),
+      );
+      expect(
+        positions.first!.dy,
+        closeTo(152 - 140 * (13.5 - 10) / 15, .000001),
+      );
+      expect(progressChartHitIndices(positions, positions.last!), [2]);
+    },
+  );
+
+  test(
+    'integer axis ticks handle zero, singletons, narrow and large ranges',
+    () {
+      expect(progressIntegerAxisTicks([null, double.nan, -1]), isEmpty);
+      expect(progressIntegerAxisTicks([0]), [0, 1]);
+      expect(progressIntegerAxisTicks([4.5]), [3, 4, 5, 6]);
+      for (final values in [
+        [0.1, 0.2],
+        [50.25, 50.75],
+        [1000.25, 5000.75],
+        [1e15, 1.01e15],
+      ]) {
+        final ticks = progressIntegerAxisTicks(values);
+        expect(ticks.length, inInclusiveRange(2, 7));
+        expect(ticks.first, lessThanOrEqualTo(values.first));
+        expect(ticks.last, greaterThanOrEqualTo(values.last));
+        expect(
+          ticks,
+          everyElement(
+            predicate<double>((value) => value == value.truncateToDouble()),
+          ),
+        );
+        final step = ticks[1] - ticks[0];
+        expect(step, greaterThanOrEqualTo(1));
+        for (var index = 1; index < ticks.length; index++) {
+          expect(ticks[index] - ticks[index - 1], step);
+        }
+      }
+    },
+  );
+
   test('chart hit testing selects drawn markers and overlapping workouts', () {
     final dates = [
       DateTime.utc(2025, 1, 1),

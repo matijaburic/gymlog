@@ -242,24 +242,70 @@ bool _singleDate(List<ExerciseProgressPoint> points) {
   return a.year == b.year && a.month == b.month && a.day == b.day;
 }
 
-typedef _ChartLayout = ({Rect rect, double minValue, double range});
-
-_ChartLayout? _chartLayout(List<double?> values, Size size) {
+/// Whole-number grid ticks with human-readable 1/2/5 × 10^n spacing.
+/// Bounds enclose the padded data range; actual measurements are never rounded.
+List<double> progressIntegerAxisTicks(List<double?> values) {
   final valid = values
       .whereType<double>()
       .where((value) => value.isFinite && value >= 0)
       .toList();
-  if (valid.isEmpty || size.width < 80 || size.height < 40) return null;
+  if (valid.isEmpty) return const [];
   final low = valid.reduce(math.min);
   final high = valid.reduce(math.max);
   final padding = math.max((high - low) * .1, math.max(high * .04, 1));
-  final minValue = math.max(0.0, low - padding);
-  final range = high + padding - minValue;
+  final lower = math.max(0.0, low - padding);
+  final upper = high + padding;
+  final range = upper - lower;
+  if (!range.isFinite || range <= 0) return const [];
+  final target = math.max(1.0, range / 3);
+  final magnitude = math
+      .pow(10.0, (math.log(target) / math.ln10).floor())
+      .toDouble();
+  final normalized = target / magnitude;
+  final step =
+      magnitude *
+      (normalized <= 1
+          ? 1
+          : normalized <= 2
+          ? 2
+          : normalized <= 5
+          ? 5
+          : 10);
+  if (!step.isFinite || step < 1) return const [];
+  final first = (lower / step).floorToDouble() * step;
+  final last = (upper / step).ceilToDouble() * step;
+  final intervals = (last - first) / step;
+  if (!first.isFinite ||
+      !last.isFinite ||
+      !intervals.isFinite ||
+      intervals < 1 ||
+      intervals > 6) {
+    return const [];
+  }
+  return [
+    for (var index = 0; index <= intervals.round(); index++)
+      first + index * step,
+  ];
+}
+
+typedef _ChartLayout = ({
+  Rect rect,
+  double minValue,
+  double range,
+  List<double> ticks,
+});
+
+_ChartLayout? _chartLayout(List<double?> values, Size size) {
+  if (size.width < 80 || size.height < 40) return null;
+  final ticks = progressIntegerAxisTicks(values);
+  if (ticks.isEmpty) return null;
+  final range = ticks.last - ticks.first;
   if (!range.isFinite || range <= 0) return null;
   return (
     rect: Rect.fromLTRB(52, 12, size.width - 8, size.height - 12),
-    minValue: minValue,
+    minValue: ticks.first,
     range: range,
+    ticks: ticks,
   );
 }
 
@@ -335,16 +381,12 @@ class _ProgressChartPainter extends CustomPainter {
     final gridPaint = Paint()
       ..color = grid
       ..strokeWidth = 1;
-    for (var tick = 0; tick <= 2; tick++) {
-      final fraction = tick / 2;
+    for (final value in layout.ticks) {
+      final fraction = (value - minValue) / range;
       final y = chart.bottom - chart.height * fraction;
-      final value = minValue + range * fraction;
       canvas.drawLine(Offset(chart.left, y), Offset(chart.right, y), gridPaint);
       final text = TextPainter(
-        text: TextSpan(
-          text: formatMeasurement(double.parse(value.toStringAsFixed(1))),
-          style: labelStyle,
-        ),
+        text: TextSpan(text: formatMeasurement(value), style: labelStyle),
         textDirection: TextDirection.ltr,
         maxLines: 1,
         ellipsis: '…',

@@ -126,7 +126,18 @@ and every resistance variant. A tap/click on either chart marker must show
 all recorded sets in order. The maximum-load chart and existing
 variant-specific records and statistics stay unchanged; null gaps and
 account isolation remain intact. [Issue #19](https://github.com/matijaburic/gymlog/issues/19)
-tracks the focused implementation, pending review and owner-approved merge.
+was implemented in [PR #20](https://github.com/matijaburic/gymlog/pull/20),
+merged after independent review and owner approval on 2026-12-26. Signed
+configured APK +8 ([build](https://github.com/matijaburic/gymlog/actions/runs/51946709578))
+passed 77 Flutter tests and same-certificate verification. The owner
+confirmed the chart and ordered details display.
+
+[Issue #21](https://github.com/matijaburic/gymlog/issues/21) is the follow-up:
+previous/current workout comparison uses total repetitions (not only the
+best set); both charts have integer-only numeric Y-axis ticks while exact
+fractional data points and details remain unchanged. Preserve personal
+records, kg change, account scope, storage and sync. Pending focused PR
+review and owner-approved merge.
 
 ## Fractional repetitions — merged; configured startup correction merged
 
