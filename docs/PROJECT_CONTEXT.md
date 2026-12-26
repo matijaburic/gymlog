@@ -299,7 +299,13 @@ FlutterFire Firestore delegate requires a default Firebase app even when
 using a named app. The pending correction ([issue #17](https://github.com/matijaburic/gymlog/issues/17))
 initializes the same project as default before plugin use while preserving the original named app for Auth
 and Firestore. No workout storage, scope, signer, rule or rollout changes.
-Manual in-place upgrade and local-history retention remain unverified.
+Manual in-place upgrade and local-history retention remain unverified. The owner also requires
+local-only access on initialization failure. On a failed configured bootstrap,
+automatically open only the permanent `local-only` namespace, show a Croatian
+local-only warning across routes and expose no account history or sync.
+New edits remain device-local, never uploaded. Unknown identities and failed
+account authorization after a successful bootstrap still fail closed. No scope
+migration or admission changes.
 
 - `WorkoutSet.repetitions` uses a nullable numeric value; existing integers,
   explicit zero and null retain their meaning. Exactly integral values are

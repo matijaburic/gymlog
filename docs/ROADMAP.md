@@ -129,7 +129,10 @@ formatting and persistent certificate verification. The owner reported that
 history is inaccessible due to a configuration error ([issue #17](https://github.com/matijaburic/gymlog/issues/17)). The locked native
 Firestore delegate requires a default Firebase app even for a named app;
 this focused correction initializes the same project as default while keeping
-Auth and Firestore on the existing named app. No database or scope changes.
+Auth and Firestore on the existing named app. If Firebase initialization
+fails, the owner requested automatic access to the existing `local-only`
+scope with an explicit local-only notice; account-scoped data and sync remain
+blocked. No database or scope changes.
 Pending separate approval and a compatible APK upgrade, verify signed-out
 local history, draft, decimal entry and restart. Do not uninstall or clear
 storage. No rule deployment or fractional cloud capability enablement has

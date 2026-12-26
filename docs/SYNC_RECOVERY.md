@@ -64,9 +64,15 @@ same validated options before accessing Firestore, retaining the existing
 named Firebase app and account scopes. Never clear storage or uninstall on
 this screen. After an approved matching-signer upgrade, open Profil →
 Nastavi lokalno while signed out and verify existing history and draft
-retention. A bootstrap failure continues to fail closed; do not bypass the
-account gate or expose another account's records. No cloud flag, rule or
-storage changes are required for this fix.
+retention. If initialization fails, open only the permanent `local-only`
+namespace automatically, with a Croatian warning that history is local-only
+and new workouts stay on this device. No account UID, cached admission,
+account store, or synchronization is activated. Existing local history and
+draft remain usable while all account-scoped data stays closed. If Firebase
+initializes successfully but identity is still unknown or authorization
+fails, the existing account gate remains closed; never use cached admission
+to bypass it. Reopening the app retries normal initialization. No cloud flag,
+rule or storage changes are required for this fix.
 
 ## Sync and recovery semantics
 
