@@ -288,7 +288,28 @@ release or deployment occurred.
   a positive earlier load. Personal records and statistics use actual stored
   measurements. Preserve Croatian UI, themes and responsive layout.
 
-## Fractional repetitions — merged; configured startup correction pending
+### Owner clarification — total repetitions and set drill-down (issue #19)
+
+[Issue #19](https://github.com/matijaburic/gymlog/issues/19) supersedes the
+old repetition chart projection. The owner clarified on 2026-12-26 that
+the repetitions chart must plot the sum of all recorded repetitions for
+the exercise in each completed workout, across all sets and resistance
+variants, including fractions. This is a descriptive count, not a
+resistance-adjusted performance record. The weight chart still uses the
+actual maximum external weight. Personal records, corresponding
+repetitions at the maximum load, and selected-variant statistics are
+unchanged. Missing repetition measurements do not contribute a fabricated
+zero; a workout without any recorded repetitions remains a chart gap.
+Display the exact decimal sum (including explicit zero) without binary
+floating-point artifacts. On tap/click of either chart's actual marker,
+show all sets of that exercise in original order with their recorded
+measurements and resistance metadata. Expandable per-workout results also
+provide access to the same details, including missing-value workouts.
+Detail selection stays inline in the active account scope; no data
+model, serialization, synchronization, signing or Firebase change.
+Pending merge of the focused implementation for issue #19.
+
+## Fractional repetitions — merged; configured startup correction merged
 
 [Issue #15](https://github.com/matijaburic/gymlog/issues/15) supersedes the
 previous compatibility audit. The owner confirmed that 4.5 denotes four full
@@ -296,10 +317,10 @@ repetitions and one partial repetition. [PR #16](https://github.com/matijaburic/
 approval on 2026-12-26. Signed Firebase APK +6 was then built and delivered
 privately; its configured startup failed on the owner device. The native
 FlutterFire Firestore delegate requires a default Firebase app even when
-using a named app. The pending correction ([issue #17](https://github.com/matijaburic/gymlog/issues/17))
-initializes the same project as default before plugin use while preserving the original named app for Auth
+using a named app. The correction ([PR #18](https://github.com/matijaburic/gymlog/pull/18),
+merged on 2026-12-26 at main commit `6ade2a58`) initializes the same project as default before plugin use while preserving the original named app for Auth
 and Firestore. No workout storage, scope, signer, rule or rollout changes.
-Manual in-place upgrade and local-history retention remain unverified. The owner also requires
+Configured signed APK +7 passed the Android build and same-certificate check; the owner confirmed in-place access to the previous local history and saving fractional repetitions on 2026-12-26. The owner also requires
 local-only access on initialization failure. On a failed configured bootstrap,
 automatically open only the permanent `local-only` namespace, show a Croatian
 local-only warning across routes and expose no account history or sync.

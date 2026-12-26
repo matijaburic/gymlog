@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:gymlog/features/progress/exercise_progress.dart';
 import 'package:gymlog/features/progress/progress_chart.dart';
 import 'package:gymlog/features/workout/workout_session.dart';
@@ -48,6 +49,8 @@ void main() {
       expect(result.points.map((p) => p.sessionId), ['a', 'b', 'c']);
       expect(result.current!.weightKg, 52.5);
       expect(result.current!.repetitions, 8);
+      expect(result.current!.totalRepetitions, 27);
+      expect(result.current!.sets.map((set) => set.id), ['1', '2', '3']);
       expect(result.previous!.weightKg, 50);
       expect(result.previous!.repetitions, 9);
       expect(result.weightRecord, same(result.current));
@@ -93,6 +96,7 @@ void main() {
       ], 'cucanj');
       expect(result.points.map((p) => p.weightKg), [12.5, null, 0, null]);
       expect(result.points.map((p) => p.repetitions), [null, null, 0, null]);
+      expect(result.points.map((p) => p.totalRepetitions), [8, 27, 0, null]);
       expect(result.points[1].hasVariant, isFalse);
       expect(result.weightRecord!.weightKg, 12.5);
       expect(result.weightRecord!.repetitions, isNull);
@@ -171,6 +175,7 @@ void main() {
       expect(external.variants, hasLength(6));
       expect(external.repRecord!.repetitions, 6);
       expect(external.points.map((p) => p.repetitions), [5, null, 6]);
+      expect(external.points.map((p) => p.totalRepetitions), [58, 75, 61]);
       ExerciseProgress select(bool Function(ProgressVariant) predicate) =>
           calculateExerciseProgress(
             history,
@@ -179,6 +184,7 @@ void main() {
           );
       final body = select((v) => v.mode == ResistanceMode.bodyweight);
       expect(body.points.map((p) => p.repetitions), [8, null, 10]);
+      expect(body.points.map((p) => p.totalRepetitions), [58, 75, 61]);
       expect(body.repRecord!.repetitions, 10);
       final assisted = select((v) => v.assistanceKg == 20);
       expect(assisted.points.map((p) => p.repetitions), [15, null, 16]);
@@ -367,9 +373,56 @@ void main() {
       ]),
     ], 'cucanj');
     expect(result.points.map((p) => p.repetitions), [4, 4.5, 3.5]);
+    expect(result.points.map((p) => p.totalRepetitions), [4, 15.75, 3.5]);
     expect(result.repRecord!.repetitions, 7.25);
     expect(result.repRecord!.weightKg, 15);
     expect(result.weightRecord!.repetitions, 3.5);
+  });
+
+  test(
+    'totals preserve exact decimal sums and ignore missing measurements',
+    () {
+      final result = calculateExerciseProgress([
+        session('a', 1, [
+          const WorkoutSet(id: '1', weightKg: 20, repetitions: 0.1),
+          const WorkoutSet(id: '2', weightKg: 30, repetitions: 0.2),
+          const WorkoutSet(id: '3', weightKg: 40),
+        ]),
+        session('b', 2, [const WorkoutSet(id: '4', weightKg: 10)]),
+        session('c', 3, [const WorkoutSet(id: '5', repetitions: 0)]),
+      ], 'cucanj');
+      expect(result.points.map((point) => point.totalRepetitionsLabel), [
+        '0,3',
+        null,
+        '0',
+      ]);
+      expect(result.points.map((point) => point.totalRepetitions), [
+        0.3,
+        null,
+        0,
+      ]);
+      expect(result.points.first.weightKg, 40);
+      expect(result.points.first.repetitions, isNull);
+      expect(result.repRecord!.repetitions, 0.2);
+    },
+  );
+
+  test('chart hit testing selects drawn markers and overlapping workouts', () {
+    final dates = [
+      DateTime.utc(2025, 1, 1),
+      DateTime.utc(2025, 1, 2),
+      DateTime.utc(2025, 1, 3),
+      DateTime.utc(2025, 1, 3),
+    ];
+    final positions = progressChartPositions(
+      [2, null, 3, 3],
+      dates,
+      const Size(300, 164),
+    );
+    expect(positions[1], isNull);
+    expect(progressChartHitIndices(positions, positions[3]!), [2, 3]);
+    expect(progressChartHitIndices(positions, positions[0]!), [0]);
+    expect(progressChartHitIndices(positions, const Offset(0, 0)), isEmpty);
   });
 
   test('zero baseline returns kg difference but not percentage', () {
@@ -456,6 +509,8 @@ void main() {
       ], 'cucanj');
       expect(result.points.single.weightKg, 40);
       expect(result.points.single.repetitions, 0);
+      expect(result.points.single.totalRepetitionsLabel, '0');
+      expect(result.points.single.sets.map((set) => set.id), ['1', '2']);
     },
   );
 

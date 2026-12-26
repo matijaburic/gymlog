@@ -16,6 +16,7 @@ import '../workout/workout_draft.dart';
 import '../workout/workout_session.dart';
 import 'exercise_progress.dart';
 import 'progress_chart.dart';
+import 'progress_set_details.dart';
 
 class ProgressScreen extends ConsumerWidget {
   const ProgressScreen({super.key});
@@ -250,7 +251,10 @@ class _ScopedProgressState extends ConsumerState<_ScopedProgress> {
                       else
                         Text(_variantLabel(progress.variant)),
                       const SizedBox(height: 12),
-                      _ProgressResults(progress: progress),
+                      _ProgressResults(
+                        key: ValueKey((selected.id, progress.variant)),
+                        progress: progress,
+                      ),
                     ],
                   ],
                 );
@@ -405,7 +409,7 @@ String _signedMeasurement(double? value, String unit) {
 }
 
 class _ProgressResults extends StatelessWidget {
-  const _ProgressResults({required this.progress});
+  const _ProgressResults({super.key, required this.progress});
 
   final ExerciseProgress progress;
 
@@ -488,7 +492,6 @@ class _ProgressResults extends StatelessWidget {
               points: progress.points,
               repetitions: true,
               comparable: variant.comparable,
-              externalWeight: external,
             );
             if (!external) return reps;
             return constraints.maxWidth >= 700
@@ -519,18 +522,16 @@ class _ProgressResults extends StatelessWidget {
           Card(
             color: theme.colorScheme.surfaceContainer,
             margin: const EdgeInsets.only(bottom: 8),
-            child: ListTile(
+            child: ExpansionTile(
               key: ValueKey(point.sessionId),
               title: Text(_resultLabel(point, variant)),
               subtitle: Text(
-                locale.formatFullDate(point.completedAt.toLocal()),
+                '${locale.formatFullDate(point.completedAt.toLocal())} · '
+                'Ukupno: ${point.totalRepetitionsLabel ?? '—'} pon.',
               ),
-              trailing: external && point.repetitionsOnly
-                  ? const Tooltip(
-                      message: 'Najviše ponavljanja bez usporedive težine',
-                      child: Icon(Icons.info_outline),
-                    )
-                  : null,
+              childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [ProgressSetDetails(point: point)],
             ),
           ),
       ],

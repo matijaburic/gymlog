@@ -72,6 +72,44 @@ void main() {
       expect(find.text('+5%'), findsOneWidget);
       expect(find.text('12,25 pon.'), findsOneWidget);
       expect(find.byType(ProgressChart), findsNWidgets(2));
+      final repsChart = find.byWidgetPredicate(
+        (widget) => widget is ProgressChart && widget.repetitions,
+      );
+      final chart = tester.widget<ProgressChart>(repsChart);
+      expect(chart.points.map((point) => point.totalRepetitions), [10, 20.75]);
+      final canvas = find.byKey(const ValueKey('total-reps-plot'));
+      await tester.ensureVisible(canvas);
+      await tester.pumpAndSettle();
+      final rect = tester.getRect(canvas);
+      final positions = progressChartPositions(
+        chart.points.map((point) => point.totalRepetitions).toList(),
+        chart.points.map((point) => point.completedAt).toList(),
+        rect.size,
+      );
+      await tester.tapAt(rect.topLeft + positions.last!);
+      await tester.pumpAndSettle();
+      expect(find.text('Ukupno ponavljanja: 20,75'), findsOneWidget);
+      expect(find.text('Težina: 52,5 kg · Ponavljanja: 8,5'), findsOneWidget);
+      expect(find.text('Težina: 40 kg · Ponavljanja: 12,25'), findsOneWidget);
+      expect(find.text('Serija 1'), findsOneWidget);
+      expect(find.text('Serija 2'), findsOneWidget);
+      await tapVisible(tester, find.byTooltip('Zatvori serije'));
+
+      final weightCanvas = find.byKey(const ValueKey('weight-plot'));
+      await tester.ensureVisible(weightCanvas);
+      await tester.pumpAndSettle();
+      final weightRect = tester.getRect(weightCanvas);
+      final weightPositions = progressChartPositions(
+        chart.points.map((point) => point.weightKg).toList(),
+        chart.points.map((point) => point.completedAt).toList(),
+        weightRect.size,
+      );
+      await tester.tapAt(weightRect.topLeft + weightPositions.last!);
+      await tester.pumpAndSettle();
+      expect(find.text('Ukupno ponavljanja: 20,75'), findsOneWidget);
+      expect(find.text('Težina: 52,5 kg · Ponavljanja: 8,5'), findsOneWidget);
+      expect(find.text('Težina: 40 kg · Ponavljanja: 12,25'), findsOneWidget);
+      await tapVisible(tester, find.byTooltip('Zatvori serije'));
       expect(tester.takeException(), isNull);
 
       await tapVisible(tester, find.text('Čučanj'));
@@ -119,6 +157,7 @@ void main() {
     );
     expect(weightChart.points.map((point) => point.weightKg), [12.5, null]);
     expect(weightChart.points.map((point) => point.repetitions), [null, 10]);
+    expect(weightChart.points.map((point) => point.totalRepetitions), [8, 10]);
     await tester.ensureVisible(find.text('Rezultati po treningu'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
@@ -281,6 +320,12 @@ void main() {
       findsOneWidget,
     );
 
+    await tapVisible(tester, find.byKey(const ValueKey('a')));
+    expect(find.text('Ukupno ponavljanja: 21'), findsOneWidget);
+    expect(
+      find.textContaining('Traka: Synthetic account A band'),
+      findsOneWidget,
+    );
     await tapVisible(tester, find.byType(DropdownButton<ProgressVariant>));
     expect(
       find.text('Elastična traka · Synthetic account A band'),
@@ -293,6 +338,11 @@ void main() {
       findsNothing,
     );
     expect(find.text('42 kg · 7 pon.'), findsNothing);
+    expect(find.text('Ukupno ponavljanja: 21'), findsNothing);
+    expect(
+      find.textContaining('Traka: Synthetic account A band'),
+      findsNothing,
+    );
     expect(find.byType(ProgressChart), findsNothing);
     await chooseSquat(tester);
     expect(find.text('25 kg · 6 pon.'), findsWidgets);
