@@ -236,3 +236,10 @@ analytics. No live rules or flags enabled. See the [runbook](SYNC_RECOVERY.md#ph
 - Custom exercise creation and persistence.
 - Completed workout editing and further progress analytics.
 - Offline PWA startup.
+
+## Phase 5C editor checkpoint (issue #25, proposed)
+
+Profile-based compact four-slot entry and detailed per-set/interval editing
+are implemented for review against the catalog and compatibility foundations.
+Storage and cloud rollout gates remain unchanged; modality analytics and
+dedicated assessment records are separate work.

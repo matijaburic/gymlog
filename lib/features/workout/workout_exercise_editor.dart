@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'editor_profile.dart';
 import 'workout_controller.dart';
 import 'workout_draft.dart';
 import 'workout_measurement_labels.dart';
@@ -24,6 +25,7 @@ class WorkoutExerciseEditor extends StatefulWidget {
   const WorkoutExerciseEditor({
     super.key,
     required this.exercise,
+    required this.profile,
     required this.draft,
     required this.view,
     required this.controller,
@@ -31,6 +33,7 @@ class WorkoutExerciseEditor extends StatefulWidget {
   });
 
   final WorkoutExercise exercise;
+  final EditorProfile profile;
   final WorkoutDraft draft;
   final WorkoutView view;
   final WorkoutController controller;
@@ -48,7 +51,12 @@ class _WorkoutExerciseEditorState extends State<WorkoutExerciseEditor> {
     final exercise = widget.exercise;
     final draft = widget.draft;
     final view = widget.view;
-    final compact = draft.compactFor(exercise);
+    final profile = widget.profile;
+    final compact = draft.compactFor(
+      exercise,
+      primary: profile.primary,
+      sharedWeight: profile.sharedWeight,
+    );
     final name = exercise.exerciseName;
     final colors = Theme.of(context).colorScheme;
     final toggle = Tooltip(
@@ -95,6 +103,7 @@ class _WorkoutExerciseEditorState extends State<WorkoutExerciseEditor> {
                   _CompactRow(
                     toggle: toggle,
                     exercise: exercise,
+                    profile: profile,
                     draft: draft,
                     input: compact,
                     view: view,
@@ -115,6 +124,22 @@ class _WorkoutExerciseEditorState extends State<WorkoutExerciseEditor> {
                     ],
                   ),
                 if (_expanded) ...[
+                  if (profile.carry)
+                    const Text(
+                      'Težina je ukupna težina svih girji, ne težina jedne girje.',
+                    ),
+                  if (profile.primary.seconds)
+                    const Text('Trajanje: sekunde ili min:sek (npr. 1:15).'),
+                  if (exercise.sets.isEmpty &&
+                      compact == null &&
+                      (draft
+                              .compactInputs[exercise.exerciseId]
+                              ?.weight
+                              .isNotEmpty ??
+                          false))
+                    Text(
+                      'Prethodni nedovršeni unos težine: ${draft.compactInputs[exercise.exerciseId]!.weight} kg. Dodavanje serije ga čuva.',
+                    ),
                   if (exercise.notes case final notes? when notes.isNotEmpty)
                     Text(notes),
                   if (exercise.sets.isEmpty && view.showValidation)
@@ -125,6 +150,7 @@ class _WorkoutExerciseEditorState extends State<WorkoutExerciseEditor> {
                     _SetEditor(
                       key: ValueKey(set.id),
                       set: set,
+                      profile: profile,
                       draft: draft,
                       index: index,
                       exerciseName: name,
@@ -136,6 +162,13 @@ class _WorkoutExerciseEditorState extends State<WorkoutExerciseEditor> {
                         field,
                         text,
                       ),
+                      onMetadata: (key, value) =>
+                          widget.controller.editSetMetadata(
+                            exercise.exerciseId,
+                            set.id,
+                            key,
+                            value,
+                          ),
                       onRemove: () => widget.controller.removeSet(
                         exercise.exerciseId,
                         set.id,
@@ -170,6 +203,7 @@ class _CompactRow extends StatelessWidget {
   const _CompactRow({
     required this.toggle,
     required this.exercise,
+    required this.profile,
     required this.draft,
     required this.input,
     required this.view,
@@ -178,6 +212,7 @@ class _CompactRow extends StatelessWidget {
 
   final Widget toggle;
   final WorkoutExercise exercise;
+  final EditorProfile profile;
   final WorkoutDraft draft;
   final CompactExerciseInput input;
   final WorkoutView view;
@@ -190,34 +225,46 @@ class _CompactRow extends StatelessWidget {
     final repetitions = [
       for (final id in input.slots)
         if (sets[id] case final set?)
-          draft.textFor(set, SetField.repetitions)
+          draft.textFor(set, profile.primary)
         else
           '',
     ];
     final validWeight = parseMeasurement(SetField.weight, input.weight).valid;
     final validReps = [
       for (final text in repetitions)
-        parseMeasurement(SetField.repetitions, text).valid,
+        parseMeasurement(profile.primary, text).valid,
     ];
     final fields = [
-      _CompactField(
-        label: 'kg',
-        accessibleLabel: 'Zajednička težina (kg) · $name',
-        value: input.weight,
-        valid: validWeight,
-        writable: view.writable,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        action: TextInputAction.next,
-        onChanged: (text) => controller.editCompact(exercise.exerciseId, text),
-      ),
+      if (profile.sharedWeight)
+        _CompactField(
+          label: 'kg',
+          accessibleLabel: profile.carry
+              ? 'Ukupna težina (kg) · $name'
+              : 'Zajednička težina (kg) · $name',
+          value: input.weight,
+          valid: validWeight,
+          writable: view.writable,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          action: TextInputAction.next,
+          onChanged: (text) => controller.editCompact(
+            exercise.exerciseId,
+            text,
+            primary: profile.primary,
+            sharedWeight: profile.sharedWeight,
+          ),
+        ),
       for (final (index, text) in repetitions.indexed)
         _CompactField(
-          label: '${index + 1}',
-          accessibleLabel: 'Ponavljanja serije ${index + 1} · $name',
+          label: profile.primary.seconds ? '${index + 1} s' : '${index + 1}',
+          accessibleLabel: profile.primary.seconds
+              ? 'Trajanje serije ${index + 1} (s) · $name'
+              : 'Ponavljanja serije ${index + 1} · $name',
           value: text,
           valid: validReps[index],
           writable: view.writable,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          keyboardType: profile.primary.seconds
+              ? TextInputType.datetime
+              : const TextInputType.numberWithOptions(decimal: true),
           action: index == repetitions.length - 1
               ? TextInputAction.done
               : TextInputAction.next,
@@ -225,6 +272,8 @@ class _CompactRow extends StatelessWidget {
             exercise.exerciseId,
             text,
             repetitionIndex: index,
+            primary: profile.primary,
+            sharedWeight: profile.sharedWeight,
           ),
         ),
     ];
@@ -270,12 +319,16 @@ class _CompactRow extends StatelessWidget {
             'Unesi valjanu težinu od nule naviše.',
           ),
         if (validReps.contains(false))
-          const WorkoutValidationMessage(
-            'Unesi valjan broj ponavljanja od nule naviše.',
+          WorkoutValidationMessage(
+            profile.primary.seconds
+                ? 'Unesi trajanje u sekundama ili min:sek.'
+                : 'Unesi valjan broj ponavljanja od nule naviše.',
           ),
         if (view.showValidation && exercise.sets.isEmpty)
-          const WorkoutValidationMessage(
-            'Unesi ponavljanja za barem jednu seriju.',
+          WorkoutValidationMessage(
+            profile.primary.seconds
+                ? 'Unesi trajanje za barem jednu seriju.'
+                : 'Unesi ponavljanja za barem jednu seriju.',
           ),
       ],
     );
@@ -362,22 +415,26 @@ class _SetEditor extends StatefulWidget {
   const _SetEditor({
     super.key,
     required this.set,
+    required this.profile,
     required this.draft,
     required this.index,
     required this.exerciseName,
     required this.writable,
     required this.showValidation,
     required this.onChanged,
+    required this.onMetadata,
     required this.onRemove,
   });
 
   final WorkoutSet set;
+  final EditorProfile profile;
   final WorkoutDraft draft;
   final int index;
   final String exerciseName;
   final bool writable;
   final bool showValidation;
   final void Function(SetField, String) onChanged;
+  final void Function(String, String?) onMetadata;
   final VoidCallback onRemove;
 
   @override
@@ -413,7 +470,41 @@ class _SetEditorState extends State<_SetEditor> {
   @override
   Widget build(BuildContext context) {
     final number = widget.index + 1;
-    final extra = additionalMeasurementLabels(widget.set);
+    final profile = widget.profile;
+    final retained = {...widget.set.toMap()};
+    for (final field in profile.fields) {
+      retained[field.key] = null;
+    }
+    if (profile.carry) {
+      for (final field in [
+        'carryKettlebellCount',
+        'carryLaterality',
+        'carryPosition',
+      ]) {
+        retained[field] = null;
+      }
+    }
+    if (profile.bodyweight) {
+      retained['resistanceBand'] = null;
+      retained['resistanceMode'] = null;
+    }
+    if (profile.supportsNotes) retained['notes'] = null;
+    final extra = [
+      if (!profile.fields.contains(SetField.weight) &&
+          widget.set.weightKg != null)
+        measurementLabel(
+          'Ranije unesena težina (zadržana)',
+          widget.set.weightKg,
+          ' kg',
+        ),
+      if (!profile.fields.contains(SetField.repetitions) &&
+          widget.set.repetitions != null)
+        measurementLabel(
+          'Ranije unesena ponavljanja (zadržana)',
+          widget.set.repetitions,
+        ),
+      ...additionalMeasurementLabels(WorkoutSet.fromMap(retained)),
+    ];
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Column(
@@ -431,24 +522,105 @@ class _SetEditorState extends State<_SetEditor> {
           ),
           LayoutBuilder(
             builder: (context, constraints) {
-              final weight = _field(SetField.weight);
-              final reps = _field(SetField.repetitions);
-              if (constraints.maxWidth < 270 ||
-                  MediaQuery.textScalerOf(context).scale(14) > 21) {
-                return Column(
-                  children: [weight, const SizedBox(height: 8), reps],
-                );
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              final narrow =
+                  constraints.maxWidth < 270 ||
+                  MediaQuery.textScalerOf(context).scale(14) > 21;
+              final width = narrow
+                  ? constraints.maxWidth
+                  : (constraints.maxWidth - 8) / 2;
+              return Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
-                  Expanded(child: weight),
-                  const SizedBox(width: 8),
-                  Expanded(child: reps),
+                  for (final field in profile.fields)
+                    SizedBox(width: width, child: _field(field)),
+                  if (profile.bodyweight) ...[
+                    SizedBox(
+                      width: width,
+                      child: _choice(
+                        'resistanceMode',
+                        'Vrsta otpora',
+                        widget.set.resistanceMode?.name,
+                        const {
+                          'bodyweight': 'Vlastita težina',
+                          'assisted': 'Potpomognuto',
+                          'band': 'Traka',
+                          'externalWeight': 'Vanjsko opterećenje',
+                        },
+                      ),
+                    ),
+                    SizedBox(
+                      width: width,
+                      child: _text(
+                        'resistanceBand',
+                        'Elastična traka',
+                        widget.set.resistanceBand,
+                        200,
+                      ),
+                    ),
+                  ],
+                  if (profile.carry) ...[
+                    SizedBox(
+                      width: width,
+                      child: _choice(
+                        'carryKettlebellCount',
+                        'Broj girji',
+                        widget.set.carryKettlebellCount?.toString(),
+                        const {'1': 'Jedna', '2': 'Dvije'},
+                      ),
+                    ),
+                    SizedBox(
+                      width: width,
+                      child: _choice(
+                        'carryLaterality',
+                        'Strana',
+                        widget.set.carryLaterality?.name,
+                        const {
+                          'unilateral': 'Jednostrano',
+                          'bilateral': 'Obostrano',
+                        },
+                      ),
+                    ),
+                    SizedBox(
+                      width: width,
+                      child: _choice(
+                        'carryPosition',
+                        'Položaj',
+                        widget.set.carryPosition?.name,
+                        const {'sides': 'Uz tijelo', 'overhead': 'Iznad glave'},
+                      ),
+                    ),
+                  ],
+                  if (profile.supportsNotes)
+                    SizedBox(
+                      width: constraints.maxWidth,
+                      child: _text('notes', 'Bilješka', widget.set.notes, 4096),
+                    ),
                 ],
               );
             },
           ),
+          for (final field in SetField.values)
+            if (!profile.fields.contains(field) &&
+                !parseMeasurement(
+                  field,
+                  widget.draft.textFor(widget.set, field),
+                ).valid)
+              Row(
+                children: [
+                  const Expanded(
+                    child: WorkoutValidationMessage(
+                      'Neispravan nedovršeni unos iz starije verzije.',
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: widget.writable
+                        ? () => widget.onChanged(field, '')
+                        : null,
+                    child: const Text('Očisti unos'),
+                  ),
+                ],
+              ),
           if (extra.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4),
@@ -464,25 +636,80 @@ class _SetEditorState extends State<_SetEditor> {
     );
   }
 
+  Widget _choice(
+    String key,
+    String label,
+    String? value,
+    Map<String, String> options,
+  ) => DropdownButtonFormField<String>(
+    key: ValueKey("${widget.set.id}-$key"),
+    initialValue: value ?? '',
+    isExpanded: true,
+    decoration: InputDecoration(
+      border: const OutlineInputBorder(),
+      labelText: label,
+    ),
+    items: [
+      const DropdownMenuItem(value: '', child: Text('Nepoznato')),
+      for (final entry in options.entries)
+        DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+    ],
+    onChanged: widget.writable
+        ? (value) => widget.onMetadata(key, value)
+        : null,
+  );
+
+  Widget _text(String key, String label, String? value, int maxLength) =>
+      TextFormField(
+        key: ValueKey((widget.set.id, key)),
+        initialValue: value ?? '',
+        enabled: widget.writable,
+        maxLength: maxLength,
+        decoration: InputDecoration(
+          border: const OutlineInputBorder(),
+          labelText: label,
+          counterText: '',
+        ),
+        onChanged: (value) => widget.onMetadata(key, value),
+      );
+
   Widget _field(SetField field) {
     final controller = _controllers[field]!;
-    final weight = field == SetField.weight;
     final valid = parseMeasurement(field, controller.text).valid;
+    final label = switch (field) {
+      SetField.weight =>
+        widget.profile.carry ? 'Ukupna težina (kg)' : 'Težina (kg)',
+      SetField.repetitions => 'Ponavljanja',
+      SetField.duration => 'Trajanje (s ili min:sek)',
+      SetField.distance => 'Udaljenost (m)',
+      SetField.speed => 'Brzina (km/h)',
+      SetField.assistance => 'Pomoć (kg)',
+      SetField.rest => 'Odmor (s ili min:sek)',
+      SetField.cadence => 'Kadenca (RPM)',
+      SetField.jumpHeight => 'Visina skoka (cm)',
+      SetField.boxHeight => 'Visina kutije (cm)',
+    };
     return TextField(
       controller: controller,
       enabled: widget.writable,
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      textInputAction: weight ? TextInputAction.next : TextInputAction.done,
+      keyboardType: field.seconds
+          ? TextInputType.datetime
+          : const TextInputType.numberWithOptions(decimal: true),
+      textInputAction: field == widget.profile.fields.last
+          ? TextInputAction.done
+          : TextInputAction.next,
       onChanged: (text) => widget.onChanged(field, text),
       decoration: InputDecoration(
         border: const OutlineInputBorder(),
-        labelText: weight ? 'Težina (kg)' : 'Ponavljanja',
+        labelText: label,
         errorMaxLines: 3,
         errorText: valid
             ? null
-            : weight
-            ? 'Unesi valjan broj od nule naviše.'
-            : 'Unesi valjan broj ponavljanja od nule naviše.',
+            : field.seconds
+            ? 'Unesi sekunde ili min:sek.'
+            : field == SetField.repetitions
+            ? 'Unesi valjan broj ponavljanja od nule naviše.'
+            : 'Unesi valjan broj od nule naviše.',
       ),
     );
   }
