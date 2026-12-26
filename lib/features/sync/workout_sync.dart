@@ -20,6 +20,7 @@ class SyncView {
     this.failure,
     this.records = const {},
     this.deferredFractional = const {},
+    this.deferredAdvanced = const {},
     this.historyVersion = 0,
     this.access,
   });
@@ -29,6 +30,7 @@ class SyncView {
   final BackendFailureKind? failure;
   final Map<String, WorkoutSyncState> records;
   final Set<String> deferredFractional;
+  final Set<String> deferredAdvanced;
   final int historyVersion;
   final WorkoutAccess? access;
 
@@ -105,6 +107,12 @@ class WorkoutSync {
       for (final entry in _records.entries)
         if (entry.value.state == WorkoutSyncState.pending &&
             entry.value.issue == 'fractional-rollout')
+          entry.key,
+    }),
+    deferredAdvanced: Set.unmodifiable({
+      for (final entry in _records.entries)
+        if (entry.value.state == WorkoutSyncState.pending &&
+            entry.value.issue == 'advanced-rollout')
           entry.key,
     }),
   );
@@ -250,7 +258,9 @@ class WorkoutSync {
         UploadResult.confirmed => (WorkoutSyncState.confirmed, null),
         UploadResult.deferredSchema => (
           WorkoutSyncState.pending,
-          'fractional-rollout',
+          content['schemaVersion'] == advancedWorkoutSchema
+              ? 'advanced-rollout'
+              : 'fractional-rollout',
         ),
         UploadResult.conflict => (
           WorkoutSyncState.conflict,

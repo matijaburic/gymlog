@@ -22,6 +22,25 @@ List<String> additionalMeasurementLabels(WorkoutSet set) => [
   if (set.speedKmh != null) measurementLabel('Brzina', set.speedKmh, ' km/h'),
   if (set.averageHeartRateBpm != null)
     measurementLabel('Prosječni puls', set.averageHeartRateBpm, ' otk./min'),
+  if (set.restSeconds != null) measurementLabel('Odmor', set.restSeconds, ' s'),
+  if (set.cadenceRpm != null)
+    measurementLabel('Kadenca', set.cadenceRpm, ' o/min'),
+  if (set.jumpHeightCm != null)
+    measurementLabel('Visina skoka', set.jumpHeightCm, ' cm'),
+  if (set.boxHeightCm != null)
+    measurementLabel('Visina kutije', set.boxHeightCm, ' cm'),
+  if (set.carryKettlebellCount != null)
+    measurementLabel('Broj girji', set.carryKettlebellCount),
+  if (set.carryLaterality case final laterality?)
+    switch (laterality) {
+      CarryLaterality.unilateral => 'Jednostrano nošenje',
+      CarryLaterality.bilateral => 'Obostrano nošenje',
+    },
+  if (set.carryPosition case final position?)
+    switch (position) {
+      CarryPosition.sides => 'Girje uz tijelo',
+      CarryPosition.overhead => 'Girje iznad glave',
+    },
   if (set.energyKcal != null)
     measurementLabel('Energija', set.energyKcal, ' kcal'),
 ];

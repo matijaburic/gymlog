@@ -225,7 +225,9 @@ class _FirestoreWorkouts implements RemoteWorkouts {
       final existing = await transaction.get(doc);
       check();
       if (!existing.exists) {
-        if (content['schemaVersion'] == fractionalWorkoutSchema) {
+        final version = content['schemaVersion'];
+        if (version == fractionalWorkoutSchema ||
+            version == advancedWorkoutSchema) {
           // A server-side opt-in is deliberately separate from admission.
           // Read it in this transaction before writing, so revocation retries
           // safely. Integer workouts and existing confirmations do not need it.
@@ -236,7 +238,11 @@ class _FirestoreWorkouts implements RemoteWorkouts {
           if (admission.data()?['enabled'] != true) {
             throw const BackendFailure(BackendFailureKind.access);
           }
-          if (admission.data()?['fractionalRepetitions'] != true) {
+          // Schema 3 can carry fractional reps as well as advanced fields.
+          // Require both gates conservatively rather than bypassing v2 rollout.
+          if (admission.data()?['fractionalRepetitions'] != true ||
+              (version == advancedWorkoutSchema &&
+                  admission.data()?['advancedMeasurements'] != true)) {
             return UploadResult.deferredSchema;
           }
         }

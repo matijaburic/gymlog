@@ -192,6 +192,15 @@ Evaluate data ownership, access control, user relationships and scalability
 against the [long-term product vision](PROJECT_CONTEXT.md#long-term-product-vision-owner-approved-2026-12-25)
 before extending the architecture. Do not implement future features early.
 
+## Phase 5B compatibility checkpoint (issue #24, proposed)
+
+Advanced workout-set metadata (rest seconds, cadence, jump/box height,
+carry count/side/position) is defined independently from the logging UI.
+Schema 4 blocks older local readers without rewriting rows; wire v3
+requires both administrator-controlled capability flags and preserves v1/v2.
+Pending focused review and owner-approved merge, then adaptive editor and
+analytics. No live rules or flags enabled. See the [runbook](SYNC_RECOVERY.md#phase-5-advanced-measurement-compatibility-proposed-issue-24).
+
 ## Other planned or deferred work
 
 - Custom exercise creation and persistence.

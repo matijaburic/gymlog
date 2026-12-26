@@ -94,6 +94,11 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                   padding: EdgeInsets.only(bottom: 12),
                   child: Text(fractionalSyncWaitingLabel),
                 ),
+              if (sync?.deferredAdvanced.isNotEmpty ?? false)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 12),
+                  child: Text(advancedSyncWaitingLabel),
+                ),
               if (sync?.recovery == RecoveryStatus.incomplete)
                 Align(
                   alignment: AlignmentDirectional.centerStart,

@@ -39,6 +39,70 @@ WorkoutSession record(
 );
 
 void main() {
+  test('advanced sets persist through restart, finish and prefill without losing fields', () async {
+    final store = MemoryWorkoutStore();
+    final repository = LocalWorkoutRepository(store: store);
+    final started = await repository.start(await repository.loadDraft());
+    const sets = [
+      WorkoutSet(
+        id: 'a',
+        weightKg: 48,
+        durationSeconds: 35,
+        carryKettlebellCount: 2,
+        carryLaterality: CarryLaterality.bilateral,
+        carryPosition: CarryPosition.overhead,
+      ),
+      WorkoutSet(
+        id: 'b',
+        weightKg: 24,
+        distanceMeters: 10,
+        carryKettlebellCount: 1,
+        carryLaterality: CarryLaterality.unilateral,
+        carryPosition: CarryPosition.sides,
+      ),
+      WorkoutSet(
+        id: 'c',
+        durationSeconds: 15,
+        cadenceRpm: 100.5,
+        restSeconds: 0,
+      ),
+    ];
+    final saved = await repository.save(
+      started,
+      started.draft!.withExercises([entry(squat.id, sets)]),
+    );
+    final reopened = LocalWorkoutRepository(store: store);
+    final draft = (await reopened.loadDraft()).draft!;
+    expect(draft.canFinish, isTrue);
+    expect(draft.compactFor(draft.session.exercises.single), isNull);
+    expect(
+      draft.session.exercises.single.sets.map((set) => set.toMap()),
+      sets.map((set) => set.toMap()),
+    );
+    await reopened.finish(saved);
+    expect(
+      (await reopened.loadHistory()).single.exercises.single.sets.map(
+        (set) => set.toMap(),
+      ),
+      sets.map((set) => set.toMap()),
+    );
+    final prefilled = (await reopened.prefill([squat])).single.sets;
+    for (final (index, set) in prefilled.indexed) {
+      expect(set.id, isNot(sets[index].id));
+      expect({...set.toMap(), 'id': sets[index].id}, sets[index].toMap());
+    }
+    expect(
+      hasMeasurement(
+        const WorkoutSet(id: 'config-only', carryKettlebellCount: 2),
+      ),
+      isFalse,
+    );
+    expect(
+      hasMeasurement(const WorkoutSet(id: 'actual', restSeconds: 0)),
+      isTrue,
+    );
+  });
+
   test('Decimal input preserves null, explicit zero and invalid text', () {
     expect(parseMeasurement(SetField.weight, ' 12,5 ').value, 12.5);
     expect(parseMeasurement(SetField.weight, '12.5').value, 12.5);

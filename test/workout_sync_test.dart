@@ -59,6 +59,53 @@ WorkoutExercise _benchEntry(num repetitions) => WorkoutExercise(
   ],
 );
 
+WorkoutSession _advanced(int value) => WorkoutSession(
+  id: _id(value),
+  startedAt: _time.subtract(const Duration(minutes: 5)),
+  completedAt: _time,
+  exercises: [
+    WorkoutExercise(
+      exerciseId: 'farmers-carry',
+      exerciseName: 'Synthetic carry',
+      sets: const [
+        WorkoutSet(
+          id: 'carry',
+          weightKg: 48,
+          durationSeconds: 30,
+          carryKettlebellCount: 2,
+          carryLaterality: CarryLaterality.bilateral,
+          carryPosition: CarryPosition.overhead,
+        ),
+        WorkoutSet(id: 'carry-unknown', weightKg: 24, distanceMeters: 20.5),
+      ],
+    ),
+    WorkoutExercise(
+      exerciseId: 'air-bike',
+      exerciseName: 'Synthetic cardio',
+      sets: const [
+        WorkoutSet(
+          id: 'interval',
+          durationSeconds: 15,
+          restSeconds: 0,
+          cadenceRpm: 90.5,
+        ),
+      ],
+    ),
+    WorkoutExercise(
+      exerciseId: 'plyo',
+      exerciseName: 'Synthetic jumps',
+      sets: const [
+        WorkoutSet(
+          id: 'jump',
+          repetitions: 4.5,
+          jumpHeightCm: 30.5,
+          boxHeightCm: 50,
+        ),
+      ],
+    ),
+  ],
+);
+
 void main() {
   test(
     'wire round-trip keeps every measurement, position, ID, zero and null',
@@ -191,6 +238,105 @@ void main() {
       ),
       isFalse,
     );
+  });
+
+  test('v3 accepts explicit advanced fields without changing v1 or v2', () {
+    final advanced = _advanced(9);
+    final wire = encodeWorkout(advanced, 'A');
+    expect(wire['schemaVersion'], advancedWorkoutSchema);
+    expect(
+      equivalentWorkouts(
+        decodeWorkout(wire, uid: 'A', id: advanced.id),
+        advanced,
+      ),
+      isTrue,
+    );
+    expect(
+      encodeWorkout(_completed(1), 'A')['schemaVersion'],
+      integerWorkoutSchema,
+    );
+    expect(
+      encodeWorkout(_completed(2, repetitions: 4.5), 'A')['schemaVersion'],
+      fractionalWorkoutSchema,
+    );
+    for (final version in [integerWorkoutSchema, fractionalWorkoutSchema]) {
+      expect(
+        () => decodeWorkout(
+          {...wire, 'schemaVersion': version},
+          uid: 'A',
+          id: advanced.id,
+        ),
+        throwsFormatException,
+      );
+    }
+    for (final invalid in <Map<String, Object?>>[
+      {'carryKettlebellCount': 3},
+      {'carryKettlebellCount': 0},
+      {'carryLaterality': 'unknown'},
+      {'carryPosition': 'unknown'},
+      {'restSeconds': -1},
+      {'restSeconds': 1.5},
+      {'cadenceRpm': -1},
+      {'jumpHeightCm': double.infinity},
+      {'boxHeightCm': null},
+      {'unrecognizedMeasurement': 1},
+    ]) {
+      final malformed = encodeWorkout(advanced, 'A');
+      final exercises = malformed['exercises'] as List<Map<String, Object?>>;
+      final sets = exercises.first['sets'] as List<Map<String, Object?>>;
+      sets[0] = {...sets[0], ...invalid};
+      expect(
+        () => decodeWorkout(malformed, uid: 'A', id: advanced.id),
+        throwsFormatException,
+        reason: '$invalid',
+      );
+    }
+  });
+
+  test('advanced rollout requires both gates and preserves pending bytes, old readers and recovery', () async {
+    final old = _completed(1, repetitions: 4);
+    final advanced = _advanced(2);
+    final store = _pendingStore()
+      ..seed(old)
+      ..seed(advanced);
+    final original = (await store.readRecords())[advanced.id]!.payload;
+    final auth = FakeAccounts()..uid = 'A';
+    final remote = FakeRemote();
+    final access = WorkoutAccess(store, uid: 'A');
+    final sync = _sync(access, auth, remote);
+    addTearDown(sync.dispose);
+    await sync.request(reconcile: true);
+    expect(sync.view.records[old.id], WorkoutSyncState.confirmed);
+    expect(sync.view.deferredAdvanced, {advanced.id});
+    expect(sync.view.deferredFractional, isEmpty);
+    expect((await store.readRecords())[advanced.id]!.payload, original);
+    remote.advancedEnabled = true;
+    await sync.request(deliberate: true, reconcile: true);
+    expect(sync.view.deferredAdvanced, {advanced.id});
+    expect(remote.created, 1);
+    remote.fractionalEnabled = true;
+    await sync.request(deliberate: true, reconcile: true);
+    expect(sync.view.deferredAdvanced, isEmpty);
+    expect(sync.view.records[advanced.id], WorkoutSyncState.confirmed);
+    expect((await store.readRecords())[advanced.id]!.payload, original);
+    expect(remote.created, 2);
+    remote.advancedEnabled = false;
+    await sync.request(deliberate: true, reconcile: true);
+    expect(remote.created, 2);
+    final fresh = _pendingStore();
+    final recovery = _sync(WorkoutAccess(fresh, uid: 'A'), auth, remote);
+    addTearDown(recovery.dispose);
+    remote.advancedReader = false;
+    await recovery.request(reconcile: true);
+    expect(recovery.view.recovery, RecoveryStatus.incomplete);
+    remote.advancedReader = true;
+    await recovery.request(deliberate: true, reconcile: true);
+    expect(recovery.view.recovery, RecoveryStatus.restored);
+    final recovered = (await LocalWorkoutRepository(
+      store: fresh,
+    ).loadHistory()).singleWhere((s) => s.id == advanced.id);
+    expect(equivalentWorkouts(recovered, advanced), isTrue);
+    expect(remote.created, 2);
   });
 
   test('disabled fractional rollout retains pending bytes, syncs integers, then recovers once', () async {
@@ -559,6 +705,8 @@ class FakeRemote implements RemoteWorkouts {
   bool denied = false;
   bool failAfterCommit = false;
   bool fractionalEnabled = false;
+  bool advancedEnabled = false;
+  bool advancedReader = true;
   bool legacyReader = false;
 
   Future<void> _wait(void Function() check) async {
@@ -594,10 +742,13 @@ class FakeRemote implements RemoteWorkouts {
           (
             id: row.key,
             session:
-                legacyReader &&
-                    row.value != null &&
-                    encodeWorkout(row.value!, uid)['schemaVersion'] ==
-                        fractionalWorkoutSchema
+                row.value != null &&
+                    ((legacyReader &&
+                            encodeWorkout(row.value!, uid)['schemaVersion'] !=
+                                integerWorkoutSchema) ||
+                        (!advancedReader &&
+                            encodeWorkout(row.value!, uid)['schemaVersion'] ==
+                                advancedWorkoutSchema))
                 ? null
                 : row.value,
           ),
@@ -622,8 +773,10 @@ class FakeRemote implements RemoteWorkouts {
           ? UploadResult.confirmed
           : UploadResult.conflict;
     }
-    if (content['schemaVersion'] == fractionalWorkoutSchema &&
-        !fractionalEnabled) {
+    if ((content['schemaVersion'] == fractionalWorkoutSchema &&
+            !fractionalEnabled) ||
+        (content['schemaVersion'] == advancedWorkoutSchema &&
+            (!advancedEnabled || !fractionalEnabled))) {
       return UploadResult.deferredSchema;
     }
     rows[session.id] = decodeWorkout(

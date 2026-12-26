@@ -31,6 +31,17 @@ const _setFields = {
   ..._decimalFields,
 };
 
+// Wire v1/v2 preserve their exact original nested fields. New fields are
+// permitted only in v3, and only when actually recorded.
+const _advancedIntegerFields = {'restSeconds', 'carryKettlebellCount'};
+const _advancedDecimalFields = {'cadenceRpm', 'jumpHeightCm', 'boxHeightCm'};
+const _advancedSetFields = {
+  ..._advancedIntegerFields,
+  ..._advancedDecimalFields,
+  'carryLaterality',
+  'carryPosition',
+};
+
 const _maxExercises = 50;
 const _maxSets = 250;
 const _maxNote = 4096;
@@ -39,6 +50,7 @@ const _maxDate = 8640000000000000;
 const _maxSafeInteger = 9007199254740991;
 const integerWorkoutSchema = 1;
 const fractionalWorkoutSchema = 2;
+const advancedWorkoutSchema = 3;
 const _maxPayloadBytes = 512 * 1024;
 final _sessionId = RegExp(r'^[0-9a-f]{32}$');
 
@@ -47,9 +59,14 @@ Map<String, Object?> encodeWorkout(WorkoutSession session, String uid) {
     (exercise) =>
         exercise.sets.any((set) => fractionalRepetitions(set.repetitions)),
   );
+  final hasAdvanced = session.exercises.any(
+    (exercise) => exercise.sets.any((set) => set.hasAdvancedMeasurements),
+  );
   final fields = {
     ...session.toMap(),
-    'schemaVersion': hasFraction
+    'schemaVersion': hasAdvanced
+        ? advancedWorkoutSchema
+        : hasFraction
         ? fractionalWorkoutSchema
         : integerWorkoutSchema,
     'ownerUid': uid,
@@ -70,7 +87,9 @@ WorkoutSession decodeWorkout(
   final start = fields['startedAtMs'];
   final end = fields['completedAtMs'];
   if (version is! int ||
-      (version != integerWorkoutSchema && version != fractionalWorkoutSchema)) {
+      (version != integerWorkoutSchema &&
+          version != fractionalWorkoutSchema &&
+          version != advancedWorkoutSchema)) {
     throw const FormatException('Unsupported workout schema');
   }
   if (!_sessionId.hasMatch(id) ||
@@ -97,6 +116,7 @@ WorkoutSession decodeWorkout(
   final exerciseIds = <String>{};
   final setIds = <String>{};
   var hasFraction = false;
+  var hasAdvanced = false;
   for (final (position, value) in entries.indexed) {
     final entry = _requireFields(value, _exerciseFields);
     final exerciseId = entry['exerciseId'];
@@ -117,7 +137,8 @@ WorkoutSession decodeWorkout(
       throw const FormatException('Invalid workout exercise');
     }
     for (final value in sets) {
-      final set = _requireFields(value, _setFields);
+      final set = _requireSetFields(value, version);
+      hasAdvanced |= set.keys.any(_advancedSetFields.contains);
       final setId = set['id'];
       final mode = set['resistanceMode'];
       final band = set['resistanceBand'];
@@ -156,10 +177,43 @@ WorkoutSession decodeWorkout(
         }
         measured = true;
       }
+      for (final key in _advancedIntegerFields) {
+        if (!set.containsKey(key)) continue;
+        final number = set[key];
+        if (number is! int ||
+            number < 0 ||
+            number > _maxSafeInteger ||
+            (key == 'carryKettlebellCount' && number != 1 && number != 2)) {
+          throw const FormatException('Invalid advanced integer measurement');
+        }
+        if (key == 'restSeconds') measured = true;
+      }
+      for (final key in _advancedDecimalFields) {
+        if (!set.containsKey(key)) continue;
+        final number = set[key];
+        if (number is! num || !number.isFinite || number < 0) {
+          throw const FormatException('Invalid advanced numeric measurement');
+        }
+        measured = true;
+      }
+      if (set.containsKey('carryLaterality') &&
+          !CarryLaterality.values.any(
+            (value) => value.name == set['carryLaterality'],
+          )) {
+        throw const FormatException('Invalid carry laterality');
+      }
+      if (set.containsKey('carryPosition') &&
+          !CarryPosition.values.any(
+            (value) => value.name == set['carryPosition'],
+          )) {
+        throw const FormatException('Invalid carry position');
+      }
       if (!measured) throw const FormatException('Unmeasured workout set');
     }
   }
-  if ((version == fractionalWorkoutSchema) != hasFraction) {
+  if ((version == advancedWorkoutSchema) != hasAdvanced ||
+      (version != advancedWorkoutSchema &&
+          ((version == fractionalWorkoutSchema) != hasFraction))) {
     throw const FormatException('Noncanonical workout schema');
   }
   // JSON includes field names and values. The margin covers Firestore's
@@ -168,6 +222,18 @@ WorkoutSession decodeWorkout(
     throw const FormatException('Workout exceeds sync size limit');
   }
   return WorkoutSession.fromMap(fields);
+}
+
+Map<String, Object?> _requireSetFields(Object? data, int version) {
+  if (version != advancedWorkoutSchema) return _requireFields(data, _setFields);
+  if (data is! Map<String, Object?> ||
+      !_setFields.every(data.containsKey) ||
+      !data.keys.every(
+        (key) => _setFields.contains(key) || _advancedSetFields.contains(key),
+      )) {
+    throw const FormatException('Invalid advanced workout fields');
+  }
+  return data;
 }
 
 Map<String, Object?> _requireFields(Object? data, Set<String> keys) {

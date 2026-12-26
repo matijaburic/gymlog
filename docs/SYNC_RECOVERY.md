@@ -129,6 +129,46 @@ still store malformed nested data in its own account. The application rejects
 it safely. The rules test and Dart validation test exercise this boundary.
 [Firestore field validation](https://firebase.google.com/docs/firestore/security/rules-fields).
 
+## Phase 5 advanced measurement compatibility (proposed, issue #24)
+
+The advanced measurement foundation adds optional per-set rest seconds,
+cadence RPM, jump height cm, box height cm, kettle count (1 or 2), carry
+laterality and carry position. Existing weightKg on all carries remains the
+total as entered; unknown count/position remains null. New metadata fields
+are serialized only when actually recorded. All legacy set maps and v1/v2
+wire payloads remain identical. Version 3 is canonical only when at least
+one advanced field is present; v1/v2 cannot carry new fields. V3 validates
+the original required fields and a strict allowlist of non-null advanced
+fields, and supports both integer and fractional reps. Metadata alone does
+not turn an unmeasured set into a completed measurement. Decoder rejects
+unknown/invalid wire records and existing valid local rows remain intact.
+
+SQLite/IndexedDB schema version 4 is a non-destructive reader barrier;
+versions 2 and 3 need no row changes, and version 1 still follows the
+existing transactional scoped copy. Older readers cannot open the same
+database. Preserve draft raw fields, revision, owner scope, pending and
+confirmed bytes, all set fields and prefill, and cached admission.
+
+V3 creation requires **both** administrator-only capabilities
+`advancedMeasurements == true` **and** `fractionalRepetitions == true`
+on the existing verified owner's admission document, because v3 supports
+fractions and the server cannot recursively distinguish all nested
+measurements. The transaction verifies these gates before new writes;
+otherwise it defers exact advanced payload bytes and shows an explicit
+Croatian pending message. V1 and v2 behavior and gates are unchanged.
+Existing equivalent remote records can be acknowledged and recovered after
+either feature flag is paused. Existing records remain immutable and
+account-scoped. Old v1/v2 clients reject v3 as incomplete recovery, never
+truncate or overwrite it. Upgraded readers repair rejected-without-payload
+markers from the original documents.
+
+Proposed Firestore rules and synthetic tests are version controlled but
+must not be deployed without separate owner approval. Leave both flags
+absent/false for rollout until all active clients are upgraded and actual
+account recovery, signing backup and signed upgrade have been verified.
+No real workout or body data, production settings, rules, flags, merge,
+APK build or publication is authorized by implementation of this PR.
+
 ## Fractional repetition rollout
 
 The fractional repetition code is merged in PR #16, **not a live Firebase
