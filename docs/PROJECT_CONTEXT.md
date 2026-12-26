@@ -331,7 +331,7 @@ merge.
 
 Proposed focused implementation: the existing per-set model gains nullable
 rest seconds, cadence RPM, jump/box height in cm, count of kettlebells,
-carry laterality and carry position. Missing values remain null; carried
+carry laterality and carry position and optional per-set notes (including notes-only mobility). Missing values remain null; carried
 weight is always the total entered, never multiplied based on count.
 Legacy payloads stay identical. Reader storage version 4 is a metadata-only
 barrier for version 2/3 and preserves the transactional version-1 copy.

@@ -103,6 +103,11 @@ WorkoutSession _advanced(int value) => WorkoutSession(
         ),
       ],
     ),
+    WorkoutExercise(
+      exerciseId: 'mobility',
+      exerciseName: 'Synthetic mobility',
+      sets: const [WorkoutSet(id: 'notes', notes: 'Synthetic note')],
+    ),
   ],
 );
 
@@ -279,6 +284,8 @@ void main() {
       {'cadenceRpm': -1},
       {'jumpHeightCm': double.infinity},
       {'boxHeightCm': null},
+      {'notes': ''},
+      {'notes': null},
       {'unrecognizedMeasurement': 1},
     ]) {
       final malformed = encodeWorkout(advanced, 'A');

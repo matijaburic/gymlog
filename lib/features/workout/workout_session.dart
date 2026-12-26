@@ -44,6 +44,7 @@ class WorkoutSet {
     this.carryKettlebellCount,
     this.carryLaterality,
     this.carryPosition,
+    this.notes,
   });
 
   final String id;
@@ -68,6 +69,7 @@ class WorkoutSet {
   final int? carryKettlebellCount;
   final CarryLaterality? carryLaterality;
   final CarryPosition? carryPosition;
+  final String? notes;
 
   bool get hasAdvancedMeasurements =>
       restSeconds != null ||
@@ -76,7 +78,8 @@ class WorkoutSet {
       boxHeightCm != null ||
       carryKettlebellCount != null ||
       carryLaterality != null ||
-      carryPosition != null;
+      carryPosition != null ||
+      notes != null;
 
   factory WorkoutSet.fromMap(Map<String, Object?> map) {
     final mode = map['resistanceMode'] as String?;
@@ -103,6 +106,7 @@ class WorkoutSet {
       carryPosition: map['carryPosition'] == null
           ? null
           : CarryPosition.values.byName(map['carryPosition'] as String),
+      notes: map['notes'] as String?,
     );
   }
 
@@ -126,6 +130,7 @@ class WorkoutSet {
       'carryKettlebellCount': carryKettlebellCount,
     if (carryLaterality != null) 'carryLaterality': carryLaterality!.name,
     if (carryPosition != null) 'carryPosition': carryPosition!.name,
+    if (notes != null) 'notes': notes,
   };
 }
 

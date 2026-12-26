@@ -40,6 +40,7 @@ const _advancedSetFields = {
   ..._advancedDecimalFields,
   'carryLaterality',
   'carryPosition',
+  'notes',
 };
 
 const _maxExercises = 50;
@@ -207,6 +208,15 @@ WorkoutSession decodeWorkout(
             (value) => value.name == set['carryPosition'],
           )) {
         throw const FormatException('Invalid carry position');
+      }
+      if (set.containsKey('notes')) {
+        final notes = set['notes'];
+        if (notes is! String ||
+            notes.trim().isEmpty ||
+            notes.length > _maxNote) {
+          throw const FormatException('Invalid set notes');
+        }
+        measured = true;
       }
       if (!measured) throw const FormatException('Unmeasured workout set');
     }

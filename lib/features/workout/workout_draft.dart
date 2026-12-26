@@ -92,7 +92,8 @@ bool hasMeasurement(WorkoutSet set) =>
       set.jumpHeightCm,
       set.boxHeightCm,
     ].whereType<num>().any((value) => value.isFinite && value >= 0) ||
-    (set.resistanceBand?.trim().isNotEmpty ?? false);
+    (set.resistanceBand?.trim().isNotEmpty ?? false) ||
+    (set.notes?.trim().isNotEmpty ?? false);
 
 enum SetProblem { weight, repetitions, blank }
 

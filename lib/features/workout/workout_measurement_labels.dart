@@ -41,6 +41,8 @@ List<String> additionalMeasurementLabels(WorkoutSet set) => [
       CarryPosition.sides => 'Girje uz tijelo',
       CarryPosition.overhead => 'Girje iznad glave',
     },
+  if (set.notes case final notes? when notes.trim().isNotEmpty)
+    'Bilješka: $notes',
   if (set.energyKcal != null)
     measurementLabel('Energija', set.energyKcal, ' kcal'),
 ];

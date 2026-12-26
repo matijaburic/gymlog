@@ -133,14 +133,15 @@ it safely. The rules test and Dart validation test exercise this boundary.
 
 The advanced measurement foundation adds optional per-set rest seconds,
 cadence RPM, jump height cm, box height cm, kettle count (1 or 2), carry
-laterality and carry position. Existing weightKg on all carries remains the
+laterality, carry position, and optional per-set notes (including notes-only mobility). Existing weightKg on all carries remains the
 total as entered; unknown count/position remains null. New metadata fields
 are serialized only when actually recorded. All legacy set maps and v1/v2
 wire payloads remain identical. Version 3 is canonical only when at least
 one advanced field is present; v1/v2 cannot carry new fields. V3 validates
 the original required fields and a strict allowlist of non-null advanced
-fields, and supports both integer and fractional reps. Metadata alone does
-not turn an unmeasured set into a completed measurement. Decoder rejects
+fields, and supports both integer and fractional reps. Equipment metadata alone does
+not turn an unmeasured set into a completed measurement; a recorded
+non-blank note is valid for a notes-only entry. Decoder rejects
 unknown/invalid wire records and existing valid local rows remain intact.
 
 SQLite/IndexedDB schema version 4 is a non-destructive reader barrier;
