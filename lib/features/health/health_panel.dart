@@ -391,6 +391,7 @@ class _HealthFormState extends State<_HealthForm> {
       counterText: '',
     ),
     validator: (text) {
+      if ((text?.length ?? 0) > max) return 'Unos je predugačak.';
       if (required && (text?.trim().isEmpty ?? true)) {
         return 'Unesi naziv testa.';
       }
