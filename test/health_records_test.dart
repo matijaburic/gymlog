@@ -408,60 +408,63 @@ void main() {
     expect(HealthRecord.fromPayload(saved.payload!).number('weightKg'), 81.25);
   });
 
-  test('invalid pending health rows do not prevent upload or recovery', () async {
-    final remote = TestHealthRemote()..enabled = true;
-    final storage = MemoryWorkoutStore();
-    final local = HealthStore(storage, signedIn: true, check: () {});
-    const malformed = '{broken JSON';
-    final wrongId = body(7).payload;
-    await storage.applyRecords({
-      id(1): (
-        expected: null,
-        next: (
-          payload: malformed,
-          state: WorkoutSyncState.pending,
-          issue: null,
+  test(
+    'invalid pending health rows do not prevent upload or recovery',
+    () async {
+      final remote = TestHealthRemote()..enabled = true;
+      final storage = MemoryWorkoutStore();
+      final local = HealthStore(storage, signedIn: true, check: () {});
+      const malformed = '{broken JSON';
+      final wrongId = body(7).payload;
+      await storage.applyRecords({
+        id(1): (
+          expected: null,
+          next: (
+            payload: malformed,
+            state: WorkoutSyncState.pending,
+            issue: null,
+          ),
         ),
-      ),
-      id(2): (
-        expected: null,
-        next: (
-          payload: wrongId,
-          state: WorkoutSyncState.pending,
-          issue: null,
+        id(2): (
+          expected: null,
+          next: (
+            payload: wrongId,
+            state: WorkoutSyncState.pending,
+            issue: null,
+          ),
         ),
-      ),
-    });
-    await local.save(body(3));
-    remote.data['A'] = {id(2): body(2), id(4): body(4)};
-    final sync = HealthSync(
-      local,
-      'A',
-      remote,
-      check: () {},
-      onAuthorizationFailure: (_) async {},
-    );
-    expect(await sync.synchronize(), HealthSyncStatus.incomplete);
-    expect(remote.creates, 1);
-    expect(remote.data['A']![id(3)]!.equivalent(body(3)), isTrue);
-    final rows = await storage.readRecords();
-    expect(rows[id(1)]!.payload, malformed);
-    expect(rows[id(1)]!.state, WorkoutSyncState.rejected);
-    expect(rows[id(2)]!.payload, wrongId);
-    expect(rows[id(2)]!.state, WorkoutSyncState.conflict);
-    expect(rows[id(3)]!.state, WorkoutSyncState.confirmed);
-    expect(rows[id(4)]!.state, WorkoutSyncState.confirmed);
-    expect(rows[id(1)]!.issue, 'health-local-invalid');
-    expect(rows[id(2)]!.issue, 'health-local-invalid');
-    final snapshot = await local.read();
-    expect(snapshot.records.map((r) => r.id).toSet(), {id(3), id(4)});
-    expect(snapshot.invalid, 1);
-    expect(snapshot.conflicts, 1);
-    expect(snapshot.pending, 0);
-    expect(await sync.synchronize(), HealthSyncStatus.incomplete);
-    expect(remote.creates, 1);
-    expect((await storage.readRecords())[id(2)]!.payload, wrongId);
-  });
+      });
+      await local.save(body(3));
+      remote.data['A'] = {id(2): body(2), id(4): body(4)};
+      final sync = HealthSync(
+        local,
+        'A',
+        remote,
+        check: () {},
+        onAuthorizationFailure: (_) async {},
+      );
+      expect(await sync.synchronize(), HealthSyncStatus.incomplete);
+      expect(remote.creates, 1);
+      expect(remote.data['A']![id(3)]!.equivalent(body(3)), isTrue);
+      final rows = await storage.readRecords();
+      expect(rows[id(1)]!.payload, malformed);
+      expect(rows[id(1)]!.state, WorkoutSyncState.rejected);
+      expect(rows[id(2)]!.payload, wrongId);
+      expect(rows[id(2)]!.state, WorkoutSyncState.conflict);
+      expect(rows[id(3)]!.state, WorkoutSyncState.confirmed);
+      expect(rows[id(4)]!.state, WorkoutSyncState.confirmed);
+      expect(rows[id(1)]!.issue, 'health-local-invalid');
+      expect(rows[id(2)]!.issue, 'health-local-invalid');
+      final snapshot = await local.read();
+      expect(snapshot.records.map((r) => r.id).toSet(), {id(3), id(4)});
+      expect(snapshot.invalid, 1);
+      expect(snapshot.conflicts, 1);
+      expect(snapshot.pending, 0);
+      expect(await sync.synchronize(), HealthSyncStatus.incomplete);
+      expect(remote.creates, 1);
+      expect((await storage.readRecords())[id(2)]!.payload, wrongId);
+    },
+  );
 
   test('late sync after account switch cannot send or apply another account record', () async {
     final remote = TestHealthRemote()
