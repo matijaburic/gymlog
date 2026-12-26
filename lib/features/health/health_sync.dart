@@ -99,8 +99,9 @@ class HealthSync {
                   : WorkoutSyncState.conflict,
               issue: 'health-invalid',
             );
-            if (next != current)
+            if (next != current) {
               changes[remoteRow.id] = (expected: current, next: next);
+            }
             continue;
           }
           final payload = current?.payload;

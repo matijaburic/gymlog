@@ -9,7 +9,7 @@ permissions:
 jobs:
   browser-storage:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
         with:
@@ -20,5 +20,10 @@ jobs:
           flutter-version: '3.50.4'
           cache: false
       - run: flutter pub get --enforce-lockfile
+      - run: dart format --output=none --set-exit-if-changed lib test
+      - run: flutter analyze --no-pub
+      - run: flutter test --no-pub --reporter expanded
       - name: Synthetic IndexedDB migration and health isolation
         run: CHROME_EXECUTABLE="$(command -v google-chrome)" flutter test --no-pub --platform chrome test/workout_store_web_test.dart --reporter expanded
+      - name: Validate Web release compilation without publication
+        run: flutter build web --release --no-pub --no-web-resources-cdn
