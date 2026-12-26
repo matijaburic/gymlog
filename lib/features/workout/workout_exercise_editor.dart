@@ -217,7 +217,7 @@ class _CompactRow extends StatelessWidget {
           value: text,
           valid: validReps[index],
           writable: view.writable,
-          keyboardType: TextInputType.number,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
           action: index == repetitions.length - 1
               ? TextInputAction.done
               : TextInputAction.next,
@@ -271,7 +271,7 @@ class _CompactRow extends StatelessWidget {
           ),
         if (validReps.contains(false))
           const WorkoutValidationMessage(
-            'Unesi cijeli broj ponavljanja od nule naviše.',
+            'Unesi valjan broj ponavljanja od nule naviše.',
           ),
         if (view.showValidation && exercise.sets.isEmpty)
           const WorkoutValidationMessage(
@@ -471,7 +471,7 @@ class _SetEditorState extends State<_SetEditor> {
     return TextField(
       controller: controller,
       enabled: widget.writable,
-      keyboardType: TextInputType.numberWithOptions(decimal: weight),
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
       textInputAction: weight ? TextInputAction.next : TextInputAction.done,
       onChanged: (text) => widget.onChanged(field, text),
       decoration: InputDecoration(
@@ -482,7 +482,7 @@ class _SetEditorState extends State<_SetEditor> {
             ? null
             : weight
             ? 'Unesi valjan broj od nule naviše.'
-            : 'Unesi cijeli broj od nule naviše.',
+            : 'Unesi valjan broj ponavljanja od nule naviše.',
       ),
     );
   }

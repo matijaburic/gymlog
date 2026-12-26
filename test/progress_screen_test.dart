@@ -58,19 +58,19 @@ void main() {
         )
         ..seed(
           session('b', 2, [
-            const WorkoutSet(id: '2', weightKg: 52.5, repetitions: 8),
-            const WorkoutSet(id: '3', weightKg: 40, repetitions: 12),
+            const WorkoutSet(id: '2', weightKg: 52.5, repetitions: 8.5),
+            const WorkoutSet(id: '3', weightKg: 40, repetitions: 12.25),
           ]),
         );
       await openApp(tester, size, store: store);
       await openProgress(tester);
       await chooseSquat(tester);
 
-      expect(find.text('52,5 kg · 8 pon.'), findsWidgets);
+      expect(find.text('52,5 kg · 8,5 pon.'), findsWidgets);
       expect(find.text('50 kg · 10 pon.'), findsWidgets);
       expect(find.text('+2,5 kg'), findsOneWidget);
       expect(find.text('+5%'), findsOneWidget);
-      expect(find.text('12 pon.'), findsOneWidget);
+      expect(find.text('12,25 pon.'), findsOneWidget);
       expect(find.byType(ProgressChart), findsNWidgets(2));
       expect(tester.takeException(), isNull);
 
@@ -79,7 +79,7 @@ void main() {
       await tester.pumpAndSettle();
       await tapVisible(tester, find.byKey(const ValueKey('bench-press')));
       expect(find.text('Još nema podataka'), findsOneWidget);
-      expect(find.text('52,5 kg · 8 pon.'), findsNothing);
+      expect(find.text('52,5 kg · 8,5 pon.'), findsNothing);
       expect(find.byType(ProgressChart), findsNothing);
       expect(tester.takeException(), isNull);
     });

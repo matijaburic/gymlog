@@ -298,6 +298,63 @@ void main() {
     });
   }
 
+  testWidgets(
+    'Both editors accept fractional reps; history and prefill preserve them',
+    (tester) async {
+      final store = MemoryWorkoutStore();
+      final repository = LocalWorkoutRepository(store: store);
+      await openApp(tester, const Size(390, 844), store: store);
+      await tapVisible(tester, find.text('Trening'));
+      await tapVisible(tester, find.text('Započni trening'));
+      await tapVisible(tester, find.text('Dodaj vježbe'));
+      await tester.enterText(input('Pretraži vježbe'), 'CUCANJ');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.widgetWithText(CheckboxListTile, 'Čučanj'));
+      await tapVisible(tester, find.text('Potvrdi odabir (1)'));
+      expect(
+        tester.widget<TextField>(input('1')).keyboardType,
+        const TextInputType.numberWithOptions(decimal: true),
+      );
+      await tester.enterText(input('kg'), '20');
+      await tester.enterText(input('1'), '4,5');
+      await tester.enterText(input('2'), '7.5');
+      await tester.enterText(input('3'), '4,');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.text('Završi trening'));
+      expect(await repository.loadHistory(), isEmpty);
+      await tester.enterText(input('3'), '4.0');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.byTooltip('Prikaži serije · Čučanj'));
+      final reps = input('Ponavljanja');
+      expect(
+        tester.widget<TextField>(reps.first).keyboardType,
+        const TextInputType.numberWithOptions(decimal: true),
+      );
+      await tester.enterText(reps.at(1), '7,25');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.text('Završi trening'));
+      final result =
+          (await repository.loadHistory()).single.exercises.single.sets;
+      expect(result.map((set) => set.repetitions), [4.5, 7.25, 4]);
+      await tapVisible(tester, find.text('Povijest'));
+      await tapVisible(tester, find.byType(ExpansionTile));
+      expect(find.text('Težina: 20 kg · Ponavljanja: 4,5'), findsOneWidget);
+      expect(find.text('Težina: 20 kg · Ponavljanja: 7,25'), findsOneWidget);
+      expect(find.text('Težina: 20 kg · Ponavljanja: 4'), findsOneWidget);
+      await tapVisible(tester, find.text('Trening'));
+      await tapVisible(tester, find.text('Započni trening'));
+      await tapVisible(tester, find.text('Dodaj vježbe'));
+      await tester.enterText(input('Pretraži vježbe'), 'CUCANJ');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.widgetWithText(CheckboxListTile, 'Čučanj'));
+      await tapVisible(tester, find.text('Potvrdi odabir (1)'));
+      expect(tester.widget<TextField>(input('1')).controller!.text, '4,5');
+      expect(tester.widget<TextField>(input('2')).controller!.text, '7,25');
+      expect(tester.widget<TextField>(input('3')).controller!.text, '4');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   for (final (rawWeight, displayedWeight, savedWeight) in [
     ('70,5', '70,5', 70.5),
     ('70.5', '70.5', 70.5),

@@ -89,6 +89,11 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                     child: Text(recoveryLabel(sync.recovery)!),
                   ),
                 ),
+              if (sync?.deferredFractional.isNotEmpty ?? false)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 12),
+                  child: Text(fractionalSyncWaitingLabel),
+                ),
               if (sync?.recovery == RecoveryStatus.incomplete)
                 Align(
                   alignment: AlignmentDirectional.centerStart,

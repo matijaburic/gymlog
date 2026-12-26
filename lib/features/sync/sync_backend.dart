@@ -4,7 +4,7 @@ import '../workout/workout_session.dart';
 typedef RemoteWorkout = ({String id, WorkoutSession? session});
 typedef WorkoutPage = ({List<RemoteWorkout> workouts, Object? next});
 
-enum UploadResult { confirmed, conflict, invalidRemote }
+enum UploadResult { confirmed, conflict, invalidRemote, deferredSchema }
 
 abstract interface class RemoteWorkouts {
   Future<WorkoutPage> page(String uid, Object? cursor, void Function() check);

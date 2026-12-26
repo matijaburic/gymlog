@@ -13,7 +13,7 @@ internal class WorkoutDatabase(context: Context) : SQLiteOpenHelper(
     // Android also excludes rollback journals and any future sidecar files here.
     File(context.noBackupFilesDir, "workouts.db").absolutePath,
     null,
-    2,
+    3,
     // Preserve the files on corruption and report the failure to the app.
     { _ -> },
 ) {
@@ -47,7 +47,10 @@ internal class WorkoutDatabase(context: Context) : SQLiteOpenHelper(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion != 1 || newVersion != 2) throw SQLiteException("Unsupported workout database upgrade")
+        if (newVersion != 3 || oldVersion !in 1..2) throw SQLiteException("Unsupported workout database upgrade")
+        // Version 3 is a reader compatibility barrier, not a row migration.
+        // Old readers must fail before encountering a fractional JSON value.
+        if (oldVersion == 2) return
         // SQLiteOpenHelper commits the migration and version together.
         onCreate(db)
         db.execSQL(

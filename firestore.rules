@@ -19,7 +19,10 @@ service cloud.firestore {
         'isCompleted', 'exerciseIds', 'notes', 'exercises', 'serverCreatedAt'
       ];
       return d.keys().hasAll(fields) && d.keys().hasOnly(fields)
-        && d.schemaVersion is int && d.schemaVersion == 1
+        && d.schemaVersion is int
+        && (d.schemaVersion == 1
+          || (d.schemaVersion == 2
+            && get(/databases/$(database)/documents/syncAccess/$(uid)).data.get('fractionalRepetitions', false) == true))
         && d.ownerUid == uid && d.id == sessionId
         && sessionId.matches('^[0-9a-f]{32}$')
         && d.isCompleted == true

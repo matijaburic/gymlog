@@ -6,8 +6,11 @@ theme controls. Phase 2 adds the exercise catalog, multi-select picker and
 workout data models. Phase 3 adds local workout logging and completed history.
 Phase 4A adds optional account-scoped synchronization. The
 default launch uses local storage and does not initialize Firebase. The
-[exercise progress review candidate](https://github.com/matijaburic/gymlog/issues/13)
+[exercise progress feature (merged PR #14)](https://github.com/matijaburic/gymlog/pull/14)
 adds **Napredak** for actual per-exercise results, charts and personal records.
+The [fractional repetitions review candidate](https://github.com/matijaburic/gymlog/issues/15)
+adds exact partial repetition logging and a staged synchronization compatibility
+strategy. It is not yet merged or deployed.
 
 See the [project context](docs/PROJECT_CONTEXT.md) for requirements and design
 decisions and the [roadmap](docs/ROADMAP.md) for current status and planned work.
@@ -72,8 +75,13 @@ Progress tests cover actual session maxima and corresponding repetitions,
 missing measurements, recorded zero, personal records, valid changes, chart
 gaps, actual elapsed date spacing, resistance-variant isolation (including
 unknown assistance and band levels), exercise search, narrow and wide layouts,
-and account isolation. Fractional repetition support requires a separately
-approved model/editor/wire compatibility change; see the project context audit.
+and account isolation. The fractional repetition candidate adds input precision,
+JSON, draft/prefill, history, analytics, sync/restore and versioned rules tests.
+Run the actual browser storage migration tests with
+`flutter test --platform chrome test/workout_store_web_test.dart`. The
+[recovery runbook](docs/SYNC_RECOVERY.md#fractional-repetition-rollout)
+describes the version barrier and opt-in for schema 2; no live rule deployment
+or admission changes are included.
 
 ## Build and preview
 
@@ -120,7 +128,10 @@ Both configured pilot builds and private artifact delivery have been verified; l
 ## Local workout data
 
 In **Trening**, start a workout and select exercises. Use the shared **kg**
-field and enter repetitions in any of boxes **1** to **4**. Weight is optional
+field and enter repetitions in any of boxes **1** to **4**. In the fractional
+repetitions candidate, both editors accept `4,5` or `4.5`: four full reps
+plus one partial rep. Whole numbers display without trailing decimal places.
+Weight is optional
 and accepts a decimal comma or point. Each filled box saves one set in box
 order. Clearing a box removes that set, and entering zero records zero.
 Open the exercise name to enter individual weights, add more sets, or view

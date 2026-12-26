@@ -24,14 +24,16 @@ class _BrowserWorkoutStore extends SyncWorkoutStore {
 
   Future<IDBDatabase> _open() async {
     final result = Completer<IDBDatabase>();
-    final open = window.indexedDB.open(_database, 2);
+    final open = window.indexedDB.open(_database, 3);
     open.onupgradeneeded = ((IDBVersionChangeEvent event) {
       final database = open.result as IDBDatabase;
       final transaction = open.transaction!;
-      if (event.oldVersion > 1 || result.isCompleted) {
+      if (event.oldVersion > 2 || result.isCompleted) {
         transaction.abort();
         return;
       }
+      // Version 3 blocks older readers; version 2 rows and stores stay intact.
+      if (event.oldVersion == 2) return;
       try {
         final drafts = database.createObjectStore(_drafts);
         final history = database.createObjectStore(_history);

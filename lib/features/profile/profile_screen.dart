@@ -281,6 +281,8 @@ class _SyncDetails extends StatelessWidget {
           else if (sync.failure != null)
             const Text('Sinkronizacija nije uspjela.'),
           if (recoveryLabel(sync.recovery) case final label?) Text(label),
+          if (sync.deferredFractional.isNotEmpty)
+            const Text(fractionalSyncWaitingLabel),
           for (final status in WorkoutSyncState.values)
             if (sync.count(status) > 0)
               Text('${workoutSyncLabel(status)} · ${sync.count(status)}'),

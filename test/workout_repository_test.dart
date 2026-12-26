@@ -46,7 +46,7 @@ void main() {
     expect(parseMeasurement(SetField.weight, '12,').valid, isFalse);
     expect(parseMeasurement(SetField.weight, '-1').valid, isFalse);
     expect(parseMeasurement(SetField.weight, 'Infinity').valid, isFalse);
-    expect(parseMeasurement(SetField.repetitions, '1.2').valid, isFalse);
+    expect(parseMeasurement(SetField.repetitions, '1.2').value, 1.2);
     expect(parseMeasurement(SetField.repetitions, '').value, isNull);
     expect(parseMeasurement(SetField.repetitions, '0').value, 0);
     expect(parseMeasurement(SetField.weight, '0,0').value, 0);
@@ -55,6 +55,102 @@ void main() {
       1e-8,
     );
   });
+
+  test(
+    'Fractional input accepts both separators without silently rounding',
+    () {
+      final values = <String, num>{
+        '4,5': 4.5,
+        '7.5': 7.5,
+        ',5': .5,
+        '.5': .5,
+        '004.500': 4.5,
+        '04,000': 4,
+        '0.0': 0,
+        '0': 0,
+        '0,125': .125,
+        '0.1': .1,
+        '9007199254740991': 9007199254740991,
+      };
+      for (final entry in values.entries) {
+        final result = parseMeasurement(SetField.repetitions, entry.key);
+        expect(result.valid, isTrue, reason: entry.key);
+        expect(result.value, entry.value, reason: entry.key);
+        expect(
+          parseMeasurement(
+            SetField.repetitions,
+            formatMeasurement(result.value!),
+          ).value,
+          entry.value,
+        );
+      }
+      expect(formatMeasurement(4.0), '4');
+      expect(formatMeasurement(4.5), '4,5');
+      expect(parseMeasurement(SetField.repetitions, '4,000').value, isA<int>());
+      for (final input in [
+        '4,',
+        '4.',
+        '-0.5',
+        '4,5.1',
+        'NaN',
+        'Infinity',
+        '1e2',
+        '9007199254740992',
+        '9007199254740990.5',
+        '4.0000000000000001',
+        '0.${'0' * 340}1',
+      ]) {
+        expect(
+          parseMeasurement(SetField.repetitions, input).valid,
+          isFalse,
+          reason: input,
+        );
+      }
+    },
+  );
+
+  test(
+    'Fractional and integer sets persist through draft, finish and prefill',
+    () async {
+      final store = MemoryWorkoutStore();
+      final repository = LocalWorkoutRepository(store: store);
+      final started = await repository.start(await repository.loadDraft());
+      final saved = await repository.save(
+        started,
+        started.draft!.withExercises([
+          entry(squat.id, [
+            const WorkoutSet(id: 'a', repetitions: 4.5, weightKg: 20),
+            const WorkoutSet(id: 'b', repetitions: 7, weightKg: 20),
+            const WorkoutSet(id: 'c', repetitions: 0, weightKg: 20),
+            const WorkoutSet(id: 'd', weightKg: 20),
+          ]),
+        ]),
+      );
+      final reloaded = LocalWorkoutRepository(store: store);
+      final draft = (await reloaded.loadDraft()).draft!;
+      expect(
+        draft.session.exercises.single.sets.map((set) => set.repetitions),
+        [4.5, 7, 0, null],
+      );
+      expect(
+        draft.textFor(
+          draft.session.exercises.single.sets[0],
+          SetField.repetitions,
+        ),
+        '4,5',
+      );
+      await reloaded.finish(saved);
+      expect(
+        (await reloaded.loadHistory()).single.exercises.single.sets.map(
+          (set) => set.repetitions,
+        ),
+        [4.5, 7, 0, null],
+      );
+      final prefill = (await reloaded.prefill([squat])).single;
+      expect(prefill.sets.map((set) => set.repetitions), [4.5, 7, 0, null]);
+      expect(prefill.sets.map((set) => set.id), isNot(contains('a')));
+    },
+  );
 
   test(
     'Prefill uses the newest exact ID, stable tie and all ordered entries',

@@ -207,6 +207,21 @@ class _FirestoreWorkouts implements RemoteWorkouts {
       final existing = await transaction.get(doc);
       check();
       if (!existing.exists) {
+        if (content['schemaVersion'] == fractionalWorkoutSchema) {
+          // A server-side opt-in is deliberately separate from admission.
+          // Read it in this transaction before writing, so revocation retries
+          // safely. Integer workouts and existing confirmations do not need it.
+          final admission = await transaction.get(
+            _firestore.collection('syncAccess').doc(uid),
+          );
+          check();
+          if (admission.data()?['enabled'] != true) {
+            throw const BackendFailure(BackendFailureKind.access);
+          }
+          if (admission.data()?['fractionalRepetitions'] != true) {
+            return UploadResult.deferredSchema;
+          }
+        }
         transaction.set(doc, {
           ...content,
           'serverCreatedAt': FieldValue.serverTimestamp(),

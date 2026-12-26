@@ -72,11 +72,11 @@ function entries(db, uid = 'A') {
   return collection(db, 'users', uid, 'workouts');
 }
 
-async function setAdmission(uid, enabled) {
+async function setAdmission(uid, enabled, fractionalRepetitions) {
   await env.withSecurityRulesDisabled(async (admin) => {
     const access = doc(admin.firestore(), 'syncAccess', uid);
     if (enabled === null) await deleteDoc(access);
-    else await setDoc(access, { enabled });
+    else await setDoc(access, { enabled, ...(fractionalRepetitions === undefined ? {} : { fractionalRepetitions }) });
   });
 }
 
@@ -200,4 +200,49 @@ test('nested fields require application validation even after rules accept the e
     exercises: [{ exerciseId: 'bench-press', sets: [{ repetitions: -1 }] }],
   })));
   assert.equal((await assertSucceeds(getDoc(target))).data().exercises[0].sets[0].repetitions, -1);
+});
+
+test('fractional schema is opt-in, immutable, account-scoped and remains readable after pause', async () => {
+  const id = 'd'.repeat(32);
+  const next = 'e'.repeat(32);
+  const v1 = 'f'.repeat(32);
+  function fractional(uid, sessionId) {
+    const data = workout(uid, sessionId, { schemaVersion: 2 });
+    data.exercises[0].sets[0].repetitions = 4.5;
+    return data;
+  }
+  const access = doc(clients.A, 'syncAccess', 'A');
+  const target = completed(clients.A, 'A', id);
+  await assertFails(setDoc(target, fractional('A', id)));
+  await assertFails(updateDoc(access, { fractionalRepetitions: true }));
+  await setAdmission('A', true, 'true');
+  await assertFails(setDoc(target, fractional('A', id)));
+  await setAdmission('A', true, true);
+  try {
+    await assertSucceeds(setDoc(target, fractional('A', id)));
+    const stored = await assertSucceeds(getDoc(target));
+    assert.equal(stored.data().schemaVersion, 2);
+    assert.equal(stored.data().exercises[0].sets[0].repetitions, 4.5);
+    await assertFails(setDoc(target, workout('A', id))); // old writer cannot replace it
+    await assertFails(updateDoc(target, { schemaVersion: 1 }));
+    await assertFails(deleteDoc(target));
+    await assertFails(getDoc(completed(clients.B, 'A', id)));
+    await assertFails(setDoc(completed(clients.B, 'A', next), fractional('A', next)));
+    await assertFails(setDoc(completed(clients.B, 'B', next), fractional('B', next)));
+    await setAdmission('unverified', true, true);
+    await assertFails(setDoc(completed(clients.unverified, 'unverified', next),
+      fractional('unverified', next)));
+    const page = await assertSucceeds(getDocs(query(entries(clients.A), limit(50))));
+    assert.equal(page.docs.find(row => row.id === id).data().exercises[0].sets[0].repetitions, 4.5);
+    await setAdmission('A', true, false);
+    await assertFails(setDoc(completed(clients.A, 'A', next), fractional('A', next)));
+    assert.equal((await assertSucceeds(getDoc(target))).data().schemaVersion, 2);
+    await assertSucceeds(setDoc(completed(clients.A, 'A', v1), workout('A', v1)));
+    await setAdmission('A', false, true);
+    await assertFails(setDoc(completed(clients.A, 'A', next), fractional('A', next)));
+    await assertFails(getDoc(target));
+  } finally {
+    await setAdmission('A', true);
+    await setAdmission('unverified', true);
+  }
 });

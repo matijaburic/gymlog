@@ -104,22 +104,30 @@ status.
   upgrade have both passed. Phase 5 starts only with owner authorization
   after those gates and the independent owner-held signing-key backup pass.
 
-## Exercise progress analytics — independent trial (pending approval)
+## Exercise progress analytics — merged
 
-[Issue #13](https://github.com/matijaburic/gymlog/issues/13) is authorized as a
-separate implementation after the Phase 4B pilot builds, independent of manual
-live recovery. The review candidate adds the Napredak screen with searchable
-catalog selection, actual max weight and corresponding repetitions by
-completed session, separate charts, current/previous results, personal records
-and valid kg/percentage changes. Resistance variants are separated by mode,
-exact assistance level and band label; ambiguous resistance has no record or
-connected trend. Charts use actual elapsed dates and keep missing values as
-gaps. Fractional repetitions are not implemented: see the compatibility audit
-in PROJECT_CONTEXT.md. A separate coordinated reader/writer upgrade is needed
-before importing fractional historical records. No e1RM,
-schema, synchronization, rules, signing, hosting or deployment changes.
-Implementation is not merged until the owner approves. Real-data import
-remains gated by Phase 4B recovery and signing backup.
+[Issue #13](https://github.com/matijaburic/gymlog/issues/13) and
+[PR #14](https://github.com/matijaburic/gymlog/pull/14) were completed and
+merged with owner approval on 2026-12-26. Napredak includes searchable catalog
+selection, actual session maxima and corresponding repetitions, separate
+charts, current/previous results, personal records and valid kg/percentage
+changes. Resistance variants and exact assistance levels/band labels remain
+separate. Charts use actual elapsed dates and keep missing measurements as
+gaps. No e1RM. 65 Flutter tests, 17 Chrome tests, analysis and Web release
+build passed on the approved correction head. The owner deferred APK +6;
+analytics are merged but not yet part of an approved configured pilot APK.
+
+## Fractional repetitions — review candidate
+
+[Issue #15](https://github.com/matijaburic/gymlog/issues/15) is the owner-approved
+next task. The candidate adds decimal reps in both editors, history, prefill
+and analytics; numeric precision validation; a non-destructive local reader
+barrier; and a versioned, admin-gated Firebase wire rollout. No production
+configuration, rules deployment, APK +6 or import is authorized. Review the
+separate PR first. After approval: verify and separately authorize proposed
+rules rollout with capability disabled, signed Android/Web upgrade and
+synthetic cross-device recovery, then opt in the synthetic account.
+Real-data import remains gated by Phase 4B recovery and signing backup.
 
 ## Phase 5 — historical workout import (planned)
 

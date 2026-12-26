@@ -342,8 +342,7 @@ class WorkoutController extends Notifier<WorkoutView> {
       final set = WorkoutSet(
         id: id,
         weightKg: parsedWeight?.toDouble(),
-        repetitions:
-            parseMeasurement(SetField.repetitions, repetitions).value as int?,
+        repetitions: parseMeasurement(SetField.repetitions, repetitions).value,
       );
       sets.add(set);
       inputs[id] = {

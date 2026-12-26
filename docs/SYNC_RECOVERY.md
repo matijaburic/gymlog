@@ -13,7 +13,12 @@ copies the original session payloads, IDs, timestamps, and single draft slot
 and revision into `local-only` in the upgrade transaction. Raw editor
 strings, ordered sets and compact slot metadata remain in their original
 payloads. Migration errors roll back rather than resetting storage. The
-browser closes connections on a version change. Close other GymLog tabs if
+browser closes connections on a version change. The fractional repetition
+review candidate introduces schema version 3 as a reader barrier: upgrading
+version 2 changes only metadata, without touching payloads, revisions, IDs,
+scopes or admission data. Direct version 1 upgrades perform the same scoped
+copy transaction. SQLite downgrade and old IndexedDB open requests fail
+closed. Close other GymLog tabs if
 an upgrade is blocked and reload a tab that runs the older application.
 
 Each authenticated scope uses a tuple of backend mode, Firebase project ID
@@ -102,6 +107,68 @@ lengths, and a 512 KiB serialized budget. An admitted malicious client may
 still store malformed nested data in its own account. The application rejects
 it safely. The rules test and Dart validation test exercise this boundary.
 [Firestore field validation](https://firebase.google.com/docs/firestore/security/rules-fields).
+
+## Fractional repetition rollout
+
+This is proposed code in the fractional repetition review candidate, **not a
+live Firebase change**. Wire v1 remains integer-only and completely compatible
+with existing rows. Wire v2 uses the same fields, owner path and stable
+immutable session ID, with at least one actual fractional repetition. The
+new decoder accepts canonical v1/v2 records and rejects malformed/unknown
+versions; nested set validation remains in the client. Never round a
+fraction or write it inside a v1 envelope.
+
+The upload transaction first checks for an existing document. If equivalent,
+it acknowledges it irrespective of the fractional feature flag. If a new
+v2 document is needed, it also reads the server admission document inside
+the transaction. A missing/false `fractionalRepetitions` capability defers the
+write, preserving the original local payload with pending status and an
+explicit history/profile notice. New integer uploads and recovery still
+proceed. Revoked ordinary admission remains an access failure. The proposed
+rules also require the administrator-only capability for v2 creation. Clients
+cannot self-enable it, modify or delete existing workouts, or access another
+account. Reads require normal verified-owner admission, even after the
+fractional capability is paused.
+
+Older clients only recognise v1. A v2 record on a different device is marked
+invalid by their decoder and their existing recovery path exposes incomplete
+history (not an integer-rounded copy); they cannot overwrite it because
+writes are immutable creates. They can still log integer workouts, but cannot
+fully restore or prefill fractional history. Treat old readers as unsupported
+once v2 is enabled, do not mistake their partial history for a complete backup.
+An upgraded reader repairs the old rejected-without-payload marker by
+recovering the same original document. The v3 local schema blocks old same-device
+or same-origin clients before they can read fractional local JSON.
+
+**Staged acceptance; separate owner approvals required:**
+
+1. Review/merge the fractional PR only when approved. Deploy the reviewed
+   rules with the capability absent/false only after separate authorization;
+   test existing authenticated v1 creates and recovery. Do not set the flag
+   before the new rules are confirmed. No new paid resource.
+2. Build the matching-signer Android upgrade (APK +6 or a subsequently
+   approved higher version) and upgraded Web separately, only when authorized.
+   Test integer history, draft revision, raw input, admission and themes across
+   upgrade. Verify old Web tab receives version-change/VersionError and cannot
+   save to schema 3. Do not uninstall or downgrade to try to recover.
+3. Before any v2 write, check the account's active Android and Web readers
+   are upgraded. With the capability disabled, enter a synthetic partial
+   repetition (4.5) and an integer workout. Confirm fractional pending data
+   survive restart, are clearly labelled, and integer sync is unaffected.
+4. Only with explicit approval set `fractionalRepetitions: true` on the
+   synthetic account's existing admin-managed admission document. Deliberate
+   refresh uploads the original ID once. On a fresh upgraded second device
+   recover both v1 and v2 workouts and verify each repetition, all-set prefill
+   and actual progress. Test retries, offline restart, isolation, duplicate
+   prevention and stale reader incomplete recovery with synthetic data.
+5. Rollback/pause: set capability false (do not revoke normal admission
+   unless required for security). Existing v2 history remains readable to
+   upgraded readers, pending fractional workouts remain local, and new v1
+   writes continue. Do not deploy the old reader, rewrite v2 to v1, delete
+   the local database or downgrade its version. Fix forward.
+
+The existing gate against real-data import is unchanged. The proposed code and
+emulator tests use synthetic records only.
 
 ## Emulator setup
 
@@ -278,7 +345,7 @@ signing key if enrolling a sideloaded app into Google Play App Signing.
    candidate, in a disposable profile. Create the same completed session and
    draft and record the contents of the version 1 `draft` and `completed`
    IndexedDB stores. Replace the build at that origin and reload. Verify
-   version 2 `scoped-draft` retains the exact draft payload and revision
+   the upgraded `scoped-draft` retains the exact draft payload and revision
    under `local-only` and `scoped-completed` retains the exact completed
    payload and ID. Verify a signed-in scope has independent data.
 4. In a separate synthetic profile, keep a version 1 IndexedDB connection
