@@ -52,7 +52,7 @@ class _ExercisePickerState extends State<_ExercisePicker> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final exercises = findExercises(
-      widget.catalog,
+      selectableWorkoutExercises(widget.catalog),
       query: _search.text,
       muscleGroup: _muscleGroup,
       type: _type,
