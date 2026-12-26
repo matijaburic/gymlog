@@ -1,3 +1,23 @@
+// A safe shared integer bound for native Dart, JavaScript and Firestore.
+const maxExactRepetitions = 9007199254740991;
+
+bool validRepetitions(num value) =>
+    value.isFinite && value >= 0 && value <= maxExactRepetitions;
+
+/// Whole numeric values retain their legacy integer representation. Never
+/// truncate a fraction or modify an invalid historical measurement.
+num? canonicalRepetitions(num? value) {
+  if (value is double &&
+      validRepetitions(value) &&
+      value == value.truncateToDouble()) {
+    return value.toInt();
+  }
+  return value;
+}
+
+bool fractionalRepetitions(num? value) =>
+    value != null && validRepetitions(value) && value != value.truncate();
+
 enum ResistanceMode { externalWeight, bodyweight, assisted, band }
 
 class WorkoutSet {
@@ -20,7 +40,7 @@ class WorkoutSet {
   final double? weightKg;
   final double? assistanceKg;
   final String? resistanceBand;
-  final int? repetitions;
+  final num? repetitions;
   final int? durationSeconds;
   final double? distanceMeters;
   final double? speedKmh;
@@ -35,7 +55,7 @@ class WorkoutSet {
       weightKg: (map['weightKg'] as num?)?.toDouble(),
       assistanceKg: (map['assistanceKg'] as num?)?.toDouble(),
       resistanceBand: map['resistanceBand'] as String?,
-      repetitions: map['repetitions'] as int?,
+      repetitions: canonicalRepetitions(map['repetitions'] as num?),
       durationSeconds: map['durationSeconds'] as int?,
       distanceMeters: (map['distanceMeters'] as num?)?.toDouble(),
       speedKmh: (map['speedKmh'] as num?)?.toDouble(),
@@ -50,7 +70,7 @@ class WorkoutSet {
     'weightKg': weightKg,
     'assistanceKg': assistanceKg,
     'resistanceBand': resistanceBand,
-    'repetitions': repetitions,
+    'repetitions': canonicalRepetitions(repetitions),
     'durationSeconds': durationSeconds,
     'distanceMeters': distanceMeters,
     'speedKmh': speedKmh,

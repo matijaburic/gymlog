@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gymlog/core/backend.dart';
 import 'package:gymlog/features/sync/account_controller.dart';
@@ -22,7 +23,7 @@ String _id(int value) => value.toRadixString(16).padLeft(32, '0');
 WorkoutSession _completed(
   int value, {
   DateTime? completed,
-  int repetitions = 12,
+  num repetitions = 12,
 }) => WorkoutSession(
   id: _id(value),
   startedAt: _time.subtract(const Duration(hours: 1)),
@@ -31,7 +32,7 @@ WorkoutSession _completed(
   exercises: [_benchEntry(repetitions)],
 );
 
-WorkoutExercise _benchEntry(int repetitions) => WorkoutExercise(
+WorkoutExercise _benchEntry(num repetitions) => WorkoutExercise(
   exerciseId: _bench,
   exerciseName: 'Old catalog display name',
   notes: 'Synthetic exercise',
@@ -80,7 +81,10 @@ void main() {
       );
       for (final broken in [
         {...wire, 'schemaVersion': 2},
-        {...wire, 'schemaVersion': 1.0},
+        // JavaScript's single Number type cannot distinguish 1.0 from 1.
+        // Firestore rules enforce server-side integer schemaVersion.
+        if (!kIsWeb) {...wire, 'schemaVersion': 1.0},
+        {...wire, 'schemaVersion': 1.5},
         {...wire, 'ownerUid': 'B'},
         {...wire, 'completedAtMs': -1},
         {...wire, 'notes': 'x' * 4097},
@@ -121,6 +125,160 @@ void main() {
       );
     },
   );
+
+  test('mixed schema wire round-trips exact fractions and canonical integer records', () {
+    final old = _completed(1, repetitions: 4);
+    final fractional = _completed(2, repetitions: 4.5);
+    final integer = encodeWorkout(old, 'A');
+    final decimal = encodeWorkout(fractional, 'A');
+    expect(integer['schemaVersion'], integerWorkoutSchema);
+    expect(decimal['schemaVersion'], fractionalWorkoutSchema);
+    expect(
+      encodeWorkout(_completed(3, repetitions: 4.0), 'A')['schemaVersion'],
+      integerWorkoutSchema,
+    );
+    for (final (source, expected) in [(integer, old), (decimal, fractional)]) {
+      final decoded = decodeWorkout(
+        jsonDecode(jsonEncode(source)) as Map<String, Object?>,
+        uid: 'A',
+        id: expected.id,
+      );
+      expect(equivalentWorkouts(decoded, expected), isTrue);
+    }
+    expect(
+      () => decodeWorkout(
+        {...decimal, 'schemaVersion': 1},
+        uid: 'A',
+        id: fractional.id,
+      ),
+      throwsFormatException,
+    );
+    expect(
+      () =>
+          decodeWorkout({...integer, 'schemaVersion': 2}, uid: 'A', id: old.id),
+      throwsFormatException,
+    );
+    expect(
+      () => decodeWorkout(
+        {...decimal, 'schemaVersion': 3},
+        uid: 'A',
+        id: fractional.id,
+      ),
+      throwsFormatException,
+    );
+    for (final invalid in [
+      -.5,
+      double.nan,
+      double.infinity,
+      9007199254740992,
+    ]) {
+      expect(
+        () => encodeWorkout(_completed(4, repetitions: invalid), 'A'),
+        throwsFormatException,
+      );
+    }
+    expect(
+      equivalentWorkouts(
+        _completed(1, repetitions: 4),
+        _completed(1, repetitions: 4.0),
+      ),
+      isTrue,
+    );
+    expect(
+      equivalentWorkouts(
+        _completed(1, repetitions: 4),
+        _completed(1, repetitions: 4.5),
+      ),
+      isFalse,
+    );
+  });
+
+  test('disabled fractional rollout retains pending bytes, syncs integers, then recovers once', () async {
+    final integer = _completed(1, repetitions: 4);
+    final partial = _completed(2, repetitions: 7.5);
+    final store = _pendingStore()
+      ..seed(integer)
+      ..seed(partial);
+    final original = (await store.readRecords())[partial.id]!.payload;
+    final auth = FakeAccounts()..uid = 'A';
+    final remote = FakeRemote();
+    final access = WorkoutAccess(store, uid: 'A');
+    final first = _sync(access, auth, remote);
+    await first.request(reconcile: true);
+    expect(first.view.deferredFractional, {partial.id});
+    expect(first.view.records[integer.id], WorkoutSyncState.confirmed);
+    expect(first.view.records[partial.id], WorkoutSyncState.pending);
+    expect((await store.readRecords())[partial.id]!.payload, original);
+    expect(remote.created, 1);
+    first.dispose();
+
+    remote.fractionalEnabled = true;
+    final restarted = _sync(access, auth, remote);
+    addTearDown(restarted.dispose);
+    await restarted.request(reconcile: true);
+    expect(restarted.view.deferredFractional, isEmpty);
+    expect(restarted.view.records[partial.id], WorkoutSyncState.confirmed);
+    expect((await store.readRecords())[partial.id]!.payload, original);
+    expect(remote.created, 2);
+    await restarted.request(deliberate: true, reconcile: true);
+    expect(remote.created, 2);
+
+    // A separate upgraded device restores both schema versions with exact
+    // values. No upload or duplication is needed to reconstruct history.
+    final fresh = _pendingStore();
+    final recovery = _sync(WorkoutAccess(fresh, uid: 'A'), auth, remote);
+    addTearDown(recovery.dispose);
+    await recovery.request(reconcile: true);
+    expect(recovery.view.recovery, RecoveryStatus.restored);
+    expect(remote.created, 2);
+    final repository = LocalWorkoutRepository(store: fresh);
+    expect(
+      (await repository.loadHistory()).map(
+        (s) => s.exercises.first.sets.first.repetitions,
+      ),
+      [7.5, 4],
+    );
+    final prefill = (await repository.prefill([
+      predefinedExercises.firstWhere((e) => e.id == _bench),
+    ])).single;
+    expect(prefill.sets.map((s) => s.repetitions), [7.5, 0]);
+  });
+
+  test('older reader sees unsupported fractional row as incomplete and upgraded reader restores it', () async {
+    final integer = _completed(1, repetitions: 4);
+    final fraction = _completed(2, repetitions: 4.5);
+    final auth = FakeAccounts()..uid = 'A';
+    final remote = FakeRemote()
+      ..legacyReader = true
+      ..data['A'] = {integer.id: integer, fraction.id: fraction};
+    final store = _pendingStore();
+    final access = WorkoutAccess(store, uid: 'A');
+    final legacy = _sync(access, auth, remote);
+    await legacy.request(reconcile: true);
+    expect(legacy.view.recovery, RecoveryStatus.incomplete);
+    expect(legacy.view.records[fraction.id], WorkoutSyncState.rejected);
+    expect((await store.readRecords())[fraction.id]!.payload, isNull);
+    expect(
+      remote.data['A']![fraction.id]!.exercises.first.sets.first.repetitions,
+      4.5,
+    );
+    expect(remote.created, 0);
+    legacy.dispose();
+
+    remote.legacyReader = false;
+    final upgraded = _sync(access, auth, remote);
+    addTearDown(upgraded.dispose);
+    await upgraded.request(reconcile: true);
+    expect(upgraded.view.recovery, RecoveryStatus.restored);
+    expect(upgraded.view.records[fraction.id], WorkoutSyncState.confirmed);
+    expect(
+      (await LocalWorkoutRepository(
+        store: store,
+      ).loadHistory()).first.exercises.first.sets.first.repetitions,
+      4.5,
+    );
+    expect(remote.created, 0);
+  });
 
   test(
     'local completion persists exact pending payload without a network call',
@@ -400,6 +558,8 @@ class FakeRemote implements RemoteWorkouts {
   var pages = 0;
   bool denied = false;
   bool failAfterCommit = false;
+  bool fractionalEnabled = false;
+  bool legacyReader = false;
 
   Future<void> _wait(void Function() check) async {
     check();
@@ -429,7 +589,19 @@ class FakeRemote implements RemoteWorkouts {
         : rows.indexWhere((row) => row.key == cursor) + 1;
     final batch = rows.skip(position).take(50).toList();
     return (
-      workouts: [for (final row in batch) (id: row.key, session: row.value)],
+      workouts: [
+        for (final row in batch)
+          (
+            id: row.key,
+            session:
+                legacyReader &&
+                    row.value != null &&
+                    encodeWorkout(row.value!, uid)['schemaVersion'] ==
+                        fractionalWorkoutSchema
+                ? null
+                : row.value,
+          ),
+      ],
       next: batch.length == 50 ? batch.last.key : null,
     );
   }
@@ -449,6 +621,10 @@ class FakeRemote implements RemoteWorkouts {
       return equivalentWorkouts(existing, session)
           ? UploadResult.confirmed
           : UploadResult.conflict;
+    }
+    if (content['schemaVersion'] == fractionalWorkoutSchema &&
+        !fractionalEnabled) {
+      return UploadResult.deferredSchema;
     }
     rows[session.id] = decodeWorkout(
       jsonDecode(jsonEncode(content)) as Map<String, Object?>,

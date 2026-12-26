@@ -21,15 +21,35 @@ final _wholePattern = RegExp(r'^[0-9]+$');
     SetField.repetitions when _wholePattern.hasMatch(input) => int.tryParse(
       input,
     ),
+    SetField.repetitions when _decimalPattern.hasMatch(input) =>
+      double.tryParse(input.replaceAll(',', '.')),
     _ => null,
   };
   if (value == null ||
       !value.isFinite ||
       value < 0 ||
-      (field == SetField.repetitions && value > 9007199254740991)) {
+      (field == SetField.repetitions &&
+          (!validRepetitions(value) ||
+              _canonicalDecimal(input) !=
+                  _canonicalDecimal(formatMeasurement(value))))) {
     return (value: null, valid: false);
   }
-  return (value: value, valid: true);
+  return (
+    value: field == SetField.repetitions ? canonicalRepetitions(value) : value,
+    valid: true,
+  );
+}
+
+/// Reject any entered decimal that the shared numeric representation would
+/// change (including underflow or excess precision), not just malformed text.
+/// Leading/trailing zeroes and the locale separator are not measurements.
+String _canonicalDecimal(String input) {
+  final parts = input.replaceAll(',', '.').split('.');
+  final whole = parts.first.replaceFirst(RegExp(r'^0+'), '');
+  final fraction = parts.length == 2
+      ? parts.last.replaceFirst(RegExp(r'0+$'), '')
+      : '';
+  return '${whole.isEmpty ? '0' : whole}${fraction.isEmpty ? '' : '.$fraction'}';
 }
 
 String formatMeasurement(num value) {

@@ -64,9 +64,9 @@ class ExerciseProgressPoint {
   final String sessionId;
   final DateTime completedAt;
   final double? weightKg;
-  final int? repetitions;
+  final num? repetitions;
   final bool hasVariant;
-  final List<int?> uncomparedRepetitions;
+  final List<num?> uncomparedRepetitions;
 
   bool get repetitionsOnly => weightKg == null && repetitions != null;
 }
@@ -79,7 +79,7 @@ class ExerciseRepRecord {
   });
 
   final DateTime completedAt;
-  final int repetitions;
+  final num repetitions;
   final double? weightKg;
 }
 
@@ -147,12 +147,12 @@ double? _recordedWeight(WorkoutSet set) {
   return weight;
 }
 
-int? _recordedReps(WorkoutSet set) {
+num? _recordedReps(WorkoutSet set) {
   final reps = set.repetitions;
-  return reps != null && reps >= 0 ? reps : null;
+  return reps != null && validRepetitions(reps) ? reps : null;
 }
 
-bool _higherReps(int? candidate, int? previous) =>
+bool _higherReps(num? candidate, num? previous) =>
     candidate != null && (previous == null || candidate > previous);
 
 /// Pure projection of the already scoped history. No database or auth access,
@@ -207,8 +207,8 @@ ExerciseProgress calculateExerciseProgress(
         .where((set) => _variantFor(set) == variant)
         .toList();
     double? maxWeight;
-    int? correspondingReps;
-    int? maxReps;
+    num? correspondingReps;
+    num? maxReps;
     var recordedRepSets = 0;
     for (final set in sets) {
       final weight = variant == externalProgressVariant

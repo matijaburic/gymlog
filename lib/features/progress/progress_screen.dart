@@ -380,7 +380,7 @@ String _resultLabel(ExerciseProgressPoint? point, ProgressVariant variant) {
   if (!variant.comparable &&
       point.uncomparedRepetitions.length > 1 &&
       point.uncomparedRepetitions.any((value) => value != null)) {
-    return '${point.uncomparedRepetitions.map((value) => value?.toString() ?? '—').join(' / ')} pon. po serijama';
+    return '${point.uncomparedRepetitions.map((value) => value == null ? '—' : formatMeasurement(value)).join(' / ')} pon. po serijama';
   }
   final weight = point.weightKg;
   final repetitions = point.repetitions;
@@ -389,10 +389,10 @@ String _resultLabel(ExerciseProgressPoint? point, ProgressVariant variant) {
   }
   if (weight == null) {
     return variant == externalProgressVariant
-        ? '$repetitions pon. · težina nije zapisana'
-        : '$repetitions pon.';
+        ? '${formatMeasurement(repetitions!)} pon. · težina nije zapisana'
+        : '${formatMeasurement(repetitions!)} pon.';
   }
-  return '${formatMeasurement(weight)} kg · ${repetitions ?? '—'} pon.';
+  return '${formatMeasurement(weight)} kg · ${repetitions == null ? '—' : formatMeasurement(repetitions)} pon.';
 }
 
 String _signedMeasurement(double? value, String unit) {
@@ -467,7 +467,9 @@ class _ProgressResults extends StatelessWidget {
                 ),
               (
                 'Najviše ponavljanja',
-                repRecord == null ? '—' : '${repRecord.repetitions} pon.',
+                repRecord == null
+                    ? '—'
+                    : '${formatMeasurement(repRecord.repetitions)} pon.',
                 repRecord == null
                     ? null
                     : '${date(repRecord.completedAt)} · ${repRecord.weightKg == null ? _variantLabel(variant) : '${formatMeasurement(repRecord.weightKg!)} kg'}',

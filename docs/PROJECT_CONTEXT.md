@@ -244,7 +244,10 @@ verification status.
 [Issue #13](https://github.com/matijaburic/gymlog/issues/13) defines the first
 exercise-specific Napredak screen. The owner authorized this separate trial
 after the configured builds, without waiting for manual recovery or hosting.
-The implementation is proposed for review, not merged or deployed.
+The owner approved and merged [PR #14](https://github.com/matijaburic/gymlog/pull/14)
+on 2026-12-26 (main commit `bef4458`). The signed pilot APK +6 was explicitly
+postponed until a separately reviewed fractional repetition feature. No new
+APK, deployment or release was performed.
 
 - Read completed workouts only from the existing account-scoped history
   provider. Reuse its access gate and recovery state; hide data during
@@ -285,38 +288,56 @@ The implementation is proposed for review, not merged or deployed.
   a positive earlier load. Personal records and statistics use actual stored
   measurements. Preserve Croatian UI, themes and responsive layout.
 
-### Fractional repetitions — compatibility audit (not implemented)
+## Fractional repetitions — owner-approved requirement (review candidate)
 
-The existing `WorkoutSet.repetitions` is `int?`; `fromMap` casts the
-field to `int?`. The compact controller also casts to `int?`; both the
-compact and detailed editors use whole-number parsing, integer keyboards and
-whole-number validation messages. Draft/prefill and history reuse the model
-and formatter. The progress projection and repetition record are integer typed.
-The sync wire schema v1 validates repetitions in its nonnegative safe-integer
-field set; older clients reject fractional payloads or fail to decode them.
-Firestore rules currently validate the top-level immutable workout envelope,
-not individual set numeric types. Do not rely on that permissiveness to
-introduce fractional values.
+[Issue #15](https://github.com/matijaburic/gymlog/issues/15) supersedes the
+previous compatibility audit. The owner confirmed that 4.5 denotes four full
+repetitions and one partial repetition. The proposed separate PR implements
+the feature without changing signing or publishing any app or rules.
 
-A separate owner-approved compatibility change is required before importing or
-writing fractional repetitions. Plan:
-- Widen the domain and analytics types to finite nonnegative numbers (preserve
-  integer values, explicit zero and null; accept actual decimal fractions).
-  Never round, truncate or silently coerce historical values. Audit the safe
-  numeric range and format/parse decimal comma and dot consistently.
-- Update both editors, input keyboards/error text, compact controller, draft
-  restore, prefill, history and records/charts; keep four optional set slots.
-- Android SQLite and Web IndexedDB persist session JSON strings, not typed
-  repetition columns. Existing integer JSON is readable by a widened decoder;
-  no destructive physical database migration or bulk rewrite is needed.
-  Keep stable IDs, timestamps, order and immutable completed workout documents.
-- Design an explicit wire compatibility/version rollout (including remote
-  decoder validation, rules if version changes, and recovery/old-client
-  behavior). Upgrade Android and Web readers before enabling fractional
-  writes; old versions cannot safely read them. Preserve integer schema v1
-  records, document rollback limitations, test cross-version compatibility,
-  offline drafts, restore and live cross-device recovery with synthetic data.
-  Do not modify Firebase or signing in this PR.
-- Validate the private historical import source for fractional repetitions;
-  preserve originals until support is verified. No personal data is committed,
-  imported or rewritten by this audit.
+- `WorkoutSet.repetitions` uses a nullable numeric value; existing integers,
+  explicit zero and null retain their meaning. Exactly integral values are
+  serialized as integers; actual fractions are not rounded or truncated.
+  The compact and detailed editors accept decimal comma or point (including
+  leading decimal separator), reject negative, nonfinite, malformed and
+  out-of-safe-range values, and reject input whose decimal representation
+  would change on a numeric round trip. This avoids silently turning a
+  fraction into a whole number or zero. Unfinished raw editor text remains
+  faithful to the entry; saved results and prefills use Croatian formatting
+  without unnecessary decimal places.
+- History, prefill, actual session maxima/ties, per-variant repetition
+  records, unknown-variant set lists and charts consume the numeric
+  repetitions. The resistance separation and date spacing from PR #14
+  remain unchanged. The chart plots the actual value; textual results
+  preserve all accepted digits. No estimated one-repetition maximum.
+- Android SQLite and Web IndexedDB use schema version 3 as a compatibility
+  barrier. Version 2 has the same stores and JSON layout; only the schema
+  metadata changes, no rows or workout payloads are rewritten. Version 1
+  still uses the existing transactional scoped migration. Old readers fail
+  rather than read or write a database containing fractions.
+- Cloud wire schema 1 remains the integer-only format; the candidate writes
+  schema 2 only if a session contains a true fractional repetition. The new
+  decoder accepts strict canonical v1/v2 envelopes and rejects invalid or
+  unknown versions. Both share the immutable original document ID and owner
+  path, so older clients cannot overwrite or delete v2. Old v1-only clients
+  explicitly report incomplete recovery for a v2 document, not a fabricated
+  rounded workout. Upgrading restores the previously rejected row.
+- Schema 2 create is gated by administrator-only
+  `syncAccess/{uid}.fractionalRepetitions == true` in the proposed Firestore
+  rules and the upload transaction. Absent/false capability defers only new
+  fractional uploads, retaining exact pending local bytes; integer uploads
+  and reconciliation continue. Already-created documents can be read and
+  acknowledged even after the capability is paused, provided ordinary
+  account admission remains valid. Existing verified-owner isolation,
+  append-only rules and nested client validation remain in force.
+- Later, separately authorize rules deployment with capability absent,
+  upgrade and validate both Android and Web readers before enabling v2 for a
+  synthetic account, and test cross-device fractional recovery plus stale
+  clients. Disable the capability to pause new v2 creates; do not roll back
+  readers or downgrade local storage. Production rules/admission and actual
+  data are not changed by this PR. See [the runbook](SYNC_RECOVERY.md) for
+  the rollout and rollback procedure.
+
+Real training notes remain private and unmodified. Import only with owner
+approval after the live recovery, signing backup and signed-upgrade gates
+pass. Validate fractional source values without inventing or rounding them.

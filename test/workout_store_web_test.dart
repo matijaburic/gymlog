@@ -1,0 +1,206 @@
+@TestOn('browser')
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:js_interop';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gymlog/features/workout/storage/workout_store.dart';
+import 'package:gymlog/features/workout/storage/workout_store_codec.dart';
+import 'package:gymlog/features/workout/storage/workout_store_web.dart';
+import 'package:gymlog/features/workout/workout_draft.dart';
+import 'package:gymlog/features/workout/workout_repository.dart';
+import 'package:gymlog/features/workout/workout_session.dart';
+import 'package:web/web.dart';
+
+const _dbName = 'gymlog-workouts';
+const _scope = 'synthetic-A';
+final _date = DateTime.utc(2025, 1, 1);
+
+WorkoutSession _session(String id, num repetitions, {bool completed = true}) =>
+    WorkoutSession(
+      id: id,
+      startedAt: _date,
+      completedAt: completed ? _date : null,
+      exercises: [
+        WorkoutExercise(
+          exerciseId: 'bench-press',
+          exerciseName: 'Synthetic bench',
+          sets: [WorkoutSet(id: 's1', repetitions: repetitions, weightKg: 20)],
+        ),
+      ],
+    );
+
+Future<void> _deleteDatabase() {
+  final done = Completer<void>();
+  final request = window.indexedDB.deleteDatabase(_dbName);
+  request.onsuccess = ((Event _) => done.complete()).toJS;
+  request.onerror = ((Event _) => done.completeError(
+    StateError('delete failed'),
+  )).toJS;
+  request.onblocked = ((Event _) => done.completeError(
+    StateError('delete blocked'),
+  )).toJS;
+  return done.future;
+}
+
+Future<IDBDatabase> _seed(int version, void Function(IDBDatabase) upgrade) {
+  final done = Completer<IDBDatabase>();
+  final request = window.indexedDB.open(_dbName, version);
+  request.onupgradeneeded = ((IDBVersionChangeEvent _) {
+    try {
+      upgrade(request.result as IDBDatabase);
+    } catch (error) {
+      request.transaction!.abort();
+    }
+  }).toJS;
+  request.onsuccess = ((Event _) => done.complete(
+    request.result as IDBDatabase,
+  )).toJS;
+  request.onerror = ((Event _) => done.completeError(
+    StateError('seed failed'),
+  )).toJS;
+  return done.future;
+}
+
+Future<String?> _oldReaderError(int version) {
+  final result = Completer<String?>();
+  final request = window.indexedDB.open(_dbName, version);
+  request.onsuccess = ((Event _) {
+    (request.result as IDBDatabase).close();
+    result.complete(null);
+  }).toJS;
+  request.onerror = ((Event _) => result.complete(request.error?.name)).toJS;
+  return result.future;
+}
+
+void main() {
+  setUp(_deleteDatabase);
+  tearDown(_deleteDatabase);
+
+  test(
+    'real IndexedDB version 2 to 3 preserves draft, bytes, scope and admission',
+    () async {
+      final integer = _session('old-completed', 4);
+      final oldPayload = jsonEncode(integer.toMap());
+      final oldRecord = encodeStoredWorkout((
+        payload: oldPayload,
+        state: WorkoutSyncState.confirmed,
+        issue: null,
+      ));
+      final draft = WorkoutDraft(_session('old-draft', 7, completed: false));
+      final draftPayload = jsonEncode(draft.toMap());
+      final db = await _seed(2, (database) {
+        final drafts = database.createObjectStore('scoped-draft');
+        final rows = database.createObjectStore('scoped-completed');
+        final admissions = database.createObjectStore('admission');
+        drafts.put(
+          jsonEncode({
+            'revision': 8,
+            'id': 'old-draft',
+            'payload': draftPayload,
+          }).toJS,
+          _scope.toJS,
+        );
+        rows.put(
+          jsonEncode([integer.id, oldRecord]).toJS,
+          [_scope.toJS, integer.id.toJS].toJS,
+        );
+        rows.put(
+          jsonEncode([integer.id, oldRecord]).toJS,
+          ['synthetic-B'.toJS, integer.id.toJS].toJS,
+        );
+        admissions.put(true.toJS, _scope.toJS);
+      });
+      db.close();
+
+      final store = createWorkoutStore(_scope);
+      expect(await store.readDraft(), (
+        revision: 8,
+        id: 'old-draft',
+        payload: draftPayload,
+      ));
+      expect((await store.readRecords())[integer.id]!.payload, oldPayload);
+      expect(await store.readAdmission(), isTrue);
+      expect(await _oldReaderError(2), 'VersionError');
+
+      final repository = LocalWorkoutRepository(
+        store: store,
+        clock: () => _date,
+      );
+      final active = await repository.loadDraft();
+      final changed = await repository.save(
+        active,
+        WorkoutDraft(_session('old-draft', 7.5, completed: false)),
+      );
+      final reopened = LocalWorkoutRepository(
+        store: createWorkoutStore(_scope),
+        clock: () => _date,
+      );
+      expect(
+        (await reopened.loadDraft())
+            .draft!
+            .session
+            .exercises
+            .single
+            .sets
+            .single
+            .repetitions,
+        7.5,
+      );
+      await reopened.finish(changed);
+      final restored = await LocalWorkoutRepository(
+        store: createWorkoutStore(_scope),
+      ).loadHistory();
+      expect(
+        restored.map((s) => s.exercises.single.sets.single.repetitions).toSet(),
+        {4, 7.5},
+      );
+      expect((await store.readRecords())[integer.id]!.payload, oldPayload);
+      expect(
+        (await store.readRecords())['old-draft']!.state,
+        WorkoutSyncState.pending,
+      );
+      expect((await createWorkoutStore('synthetic-B').readRecords()).keys, [
+        integer.id,
+      ]);
+      expect(await _oldReaderError(2), 'VersionError');
+    },
+  );
+
+  test('real IndexedDB version 1 upgrades directly with legacy integer data intact', () async {
+    final integer = _session('legacy-completed', 3);
+    final legacyPayload = jsonEncode(integer.toMap());
+    final draft = WorkoutDraft(_session('legacy-draft', 4, completed: false));
+    final draftPayload = jsonEncode(draft.toMap());
+    final db = await _seed(1, (database) {
+      database
+          .createObjectStore('draft')
+          .put(
+            jsonEncode({
+              'revision': 2,
+              'id': 'legacy-draft',
+              'payload': draftPayload,
+            }).toJS,
+            'active'.toJS,
+          );
+      database
+          .createObjectStore('completed')
+          .put(legacyPayload.toJS, integer.id.toJS);
+    });
+    db.close();
+
+    final store = createWorkoutStore();
+    expect(await store.readDraft(), (
+      revision: 2,
+      id: 'legacy-draft',
+      payload: draftPayload,
+    ));
+    final row = (await store.readRecords())[integer.id]!;
+    expect(row.payload, legacyPayload);
+    expect(row.state, WorkoutSyncState.local);
+    expect(await _oldReaderError(1), 'VersionError');
+    expect(await _oldReaderError(2), 'VersionError');
+  });
+}

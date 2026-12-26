@@ -28,6 +28,10 @@ String workoutSyncLabel(WorkoutSyncState state) => switch (state) {
   WorkoutSyncState.conflict => 'Sukob zapisa treninga',
 };
 
+const fractionalSyncWaitingLabel =
+    'Treninzi s decimalnim ponavljanjima spremljeni su na ovom uređaju. '
+    'Čekaju omogućavanje sinkronizacije za novije verzije.';
+
 String? recoveryLabel(RecoveryStatus status) => switch (status) {
   RecoveryStatus.waiting => 'Čeka obnovu povijesti treninga',
   RecoveryStatus.restoring => 'Obnavljanje povijesti treninga',

@@ -19,6 +19,7 @@ class SyncView {
     this.running = false,
     this.failure,
     this.records = const {},
+    this.deferredFractional = const {},
     this.historyVersion = 0,
     this.access,
   });
@@ -27,6 +28,7 @@ class SyncView {
   final bool running;
   final BackendFailureKind? failure;
   final Map<String, WorkoutSyncState> records;
+  final Set<String> deferredFractional;
   final int historyVersion;
   final WorkoutAccess? access;
 
@@ -99,6 +101,12 @@ class WorkoutSync {
     records: Map.unmodifiable(
       _records.map((id, row) => MapEntry(id, row.state)),
     ),
+    deferredFractional: Set.unmodifiable({
+      for (final entry in _records.entries)
+        if (entry.value.state == WorkoutSyncState.pending &&
+            entry.value.issue == 'fractional-rollout')
+          entry.key,
+    }),
   );
 
   Stream<SyncView> watch() => Stream.multi((listener) {
@@ -240,6 +248,10 @@ class WorkoutSync {
       _check();
       final (status, issue) = switch (outcome) {
         UploadResult.confirmed => (WorkoutSyncState.confirmed, null),
+        UploadResult.deferredSchema => (
+          WorkoutSyncState.pending,
+          'fractional-rollout',
+        ),
         UploadResult.conflict => (
           WorkoutSyncState.conflict,
           'different-content',

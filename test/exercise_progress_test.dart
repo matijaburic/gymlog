@@ -352,6 +352,26 @@ void main() {
     },
   );
 
+  test('fractional reps affect actual ties, records and chart points without rounding', () {
+    final result = calculateExerciseProgress([
+      session('a', 1, [
+        const WorkoutSet(id: 'a1', weightKg: 20, repetitions: 4),
+      ]),
+      session('b', 2, [
+        const WorkoutSet(id: 'b1', weightKg: 20, repetitions: 4),
+        const WorkoutSet(id: 'b2', weightKg: 20, repetitions: 4.5),
+        const WorkoutSet(id: 'b3', weightKg: 15, repetitions: 7.25),
+      ]),
+      session('c', 3, [
+        const WorkoutSet(id: 'c1', weightKg: 21, repetitions: 3.5),
+      ]),
+    ], 'cucanj');
+    expect(result.points.map((p) => p.repetitions), [4, 4.5, 3.5]);
+    expect(result.repRecord!.repetitions, 7.25);
+    expect(result.repRecord!.weightKg, 15);
+    expect(result.weightRecord!.repetitions, 3.5);
+  });
+
   test('zero baseline returns kg difference but not percentage', () {
     final result = calculateExerciseProgress([
       session('a', 1, [const WorkoutSet(id: '1', weightKg: 0)]),

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gymlog/features/workout/workout_session.dart';
 
@@ -77,6 +79,22 @@ void main() {
     expect(recordedSets.elementAt(1).assistanceKg, 12.5);
     expect(recordedSets.elementAt(3).weightKg, 2.5);
   });
+
+  test(
+    'JSON round-trip preserves partial repetitions and canonical whole values',
+    () {
+      for (final value in <num?>[null, 0, 4, 4.0, 4.5, 7.25, .125]) {
+        final set = WorkoutSet(id: 'synthetic', repetitions: value);
+        final restored = WorkoutSet.fromMap(
+          jsonDecode(jsonEncode(set.toMap())) as Map<String, Object?>,
+        );
+        expect(restored.repetitions, value);
+        if (value != null && value == value.truncate()) {
+          expect(restored.toMap()['repetitions'], isA<int>());
+        }
+      }
+    },
+  );
 
   test(
     'drafts and missing measurements retain null while real zeros survive',
