@@ -44,6 +44,16 @@ class HealthSync {
   Future<HealthSyncStatus> synchronize() =>
       _running ??= _run().whenComplete(() => _running = null);
 
+  HealthRecord? _decodeLocal(String? payload, String id) {
+    if (payload == null) return null;
+    try {
+      final record = HealthRecord.fromPayload(payload);
+      return record.id == id ? record : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
   Future<HealthSyncStatus> _run() async {
     try {
       check();
@@ -53,12 +63,29 @@ class HealthSync {
       check();
       var rows = await local.store.readRecords();
       check();
+      var invalid = false;
       for (final entry in rows.entries) {
         final row = entry.value;
         if (row.state != WorkoutSyncState.pending) continue;
-        final record = HealthRecord.fromPayload(row.payload!);
-        if (record.id != entry.key) {
-          throw const FormatException('Wrong local ID');
+        final record = _decodeLocal(row.payload, entry.key);
+        if (record == null) {
+          invalid = true;
+          // Preserve malformed bytes; one invalid row must not starve
+          // unrelated valid uploads or remote recovery.
+          if (!await local.store.applyRecords({
+            entry.key: (
+              expected: row,
+              next: (
+                payload: row.payload,
+                state: WorkoutSyncState.rejected,
+                issue: 'health-local-invalid',
+              ),
+            ),
+          })) {
+            return HealthSyncStatus.incomplete;
+          }
+          check();
+          continue;
         }
         final outcome = await remote.uploadHealth(uid, record, check);
         check();
@@ -80,7 +107,6 @@ class HealthSync {
         check();
       }
       Object? cursor;
-      var invalid = false;
       do {
         final page = await remote.healthPage(uid, cursor, check);
         check();
@@ -105,15 +131,21 @@ class HealthSync {
             continue;
           }
           final payload = current?.payload;
+          final localRecord = _decodeLocal(payload, remoteRow.id);
+          final invalidLocal = payload != null && localRecord == null;
+          if (invalidLocal) invalid = true;
           final matches =
-              payload == null ||
-              HealthRecord.fromPayload(payload).equivalent(record);
+              payload == null || localRecord?.equivalent(record) == true;
           final next = (
             payload: matches ? record.payload : payload,
             state: matches
                 ? WorkoutSyncState.confirmed
                 : WorkoutSyncState.conflict,
-            issue: matches ? null : 'health-conflict',
+            issue: matches
+                ? null
+                : invalidLocal
+                ? 'health-local-invalid'
+                : 'health-conflict',
           );
           if (next != current) {
             changes[remoteRow.id] = (expected: current, next: next);
