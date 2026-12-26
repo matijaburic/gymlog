@@ -94,6 +94,28 @@ void main() {
     );
   });
 
+  testWidgets('Workout picker hides archived diagnostics and finds new alias', (
+    tester,
+  ) async {
+    await openApp(tester, const Size(390, 844));
+    await tapVisible(tester, find.text('Otvori trening'));
+    await tapVisible(tester, find.text('Započni trening'));
+    await tapVisible(tester, find.text('Dodaj vježbe'));
+    await tester.enterText(input('Pretraži vježbe'), 'Dijagnostika');
+    await tester.pumpAndSettle();
+    expect(find.byType(CheckboxListTile), findsNothing);
+    expect(find.text('Nema vježbi za ovaj odabir.'), findsOneWidget);
+    await tester.enterText(input('Pretraži vježbe'), 'incline chest press');
+    await tester.pumpAndSettle();
+    await tapVisible(
+      tester,
+      find.byKey(const ValueKey('kosi-potisak-na-spravi')),
+    );
+    await tapVisible(tester, find.text('Potvrdi odabir (1)'));
+    expect(find.text('Kosi potisak na spravi'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final size in [const Size(320, 568), const Size(1440, 900)]) {
     testWidgets('Home action opens workout at $size', (tester) async {
       await openApp(tester, size);
