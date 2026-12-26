@@ -20,6 +20,10 @@ bool fractionalRepetitions(num? value) =>
 
 enum ResistanceMode { externalWeight, bodyweight, assisted, band }
 
+enum CarryLaterality { unilateral, bilateral }
+
+enum CarryPosition { sides, overhead }
+
 class WorkoutSet {
   const WorkoutSet({
     required this.id,
@@ -33,10 +37,20 @@ class WorkoutSet {
     this.speedKmh,
     this.averageHeartRateBpm,
     this.energyKcal,
+    this.restSeconds,
+    this.cadenceRpm,
+    this.jumpHeightCm,
+    this.boxHeightCm,
+    this.carryKettlebellCount,
+    this.carryLaterality,
+    this.carryPosition,
+    this.notes,
   });
 
   final String id;
   final ResistanceMode? resistanceMode;
+
+  /// Carry weights are the recorded total, not weight per kettlebell.
   final double? weightKg;
   final double? assistanceKg;
   final String? resistanceBand;
@@ -46,6 +60,26 @@ class WorkoutSet {
   final double? speedKmh;
   final int? averageHeartRateBpm;
   final double? energyKcal;
+
+  // New optional fields are added only when explicitly recorded.
+  final int? restSeconds;
+  final double? cadenceRpm;
+  final double? jumpHeightCm;
+  final double? boxHeightCm;
+  final int? carryKettlebellCount;
+  final CarryLaterality? carryLaterality;
+  final CarryPosition? carryPosition;
+  final String? notes;
+
+  bool get hasAdvancedMeasurements =>
+      restSeconds != null ||
+      cadenceRpm != null ||
+      jumpHeightCm != null ||
+      boxHeightCm != null ||
+      carryKettlebellCount != null ||
+      carryLaterality != null ||
+      carryPosition != null ||
+      notes != null;
 
   factory WorkoutSet.fromMap(Map<String, Object?> map) {
     final mode = map['resistanceMode'] as String?;
@@ -61,6 +95,18 @@ class WorkoutSet {
       speedKmh: (map['speedKmh'] as num?)?.toDouble(),
       averageHeartRateBpm: map['averageHeartRateBpm'] as int?,
       energyKcal: (map['energyKcal'] as num?)?.toDouble(),
+      restSeconds: map['restSeconds'] as int?,
+      cadenceRpm: (map['cadenceRpm'] as num?)?.toDouble(),
+      jumpHeightCm: (map['jumpHeightCm'] as num?)?.toDouble(),
+      boxHeightCm: (map['boxHeightCm'] as num?)?.toDouble(),
+      carryKettlebellCount: map['carryKettlebellCount'] as int?,
+      carryLaterality: map['carryLaterality'] == null
+          ? null
+          : CarryLaterality.values.byName(map['carryLaterality'] as String),
+      carryPosition: map['carryPosition'] == null
+          ? null
+          : CarryPosition.values.byName(map['carryPosition'] as String),
+      notes: map['notes'] as String?,
     );
   }
 
@@ -76,6 +122,15 @@ class WorkoutSet {
     'speedKmh': speedKmh,
     'averageHeartRateBpm': averageHeartRateBpm,
     'energyKcal': energyKcal,
+    if (restSeconds != null) 'restSeconds': restSeconds,
+    if (cadenceRpm != null) 'cadenceRpm': cadenceRpm,
+    if (jumpHeightCm != null) 'jumpHeightCm': jumpHeightCm,
+    if (boxHeightCm != null) 'boxHeightCm': boxHeightCm,
+    if (carryKettlebellCount != null)
+      'carryKettlebellCount': carryKettlebellCount,
+    if (carryLaterality != null) 'carryLaterality': carryLaterality!.name,
+    if (carryPosition != null) 'carryPosition': carryPosition!.name,
+    if (notes != null) 'notes': notes,
   };
 }
 

@@ -18,19 +18,32 @@ const _dbName = 'gymlog-workouts';
 const _scope = 'synthetic-A';
 final _date = DateTime.utc(2025, 1, 1);
 
-WorkoutSession _session(String id, num repetitions, {bool completed = true}) =>
-    WorkoutSession(
-      id: id,
-      startedAt: _date,
-      completedAt: completed ? _date : null,
-      exercises: [
-        WorkoutExercise(
-          exerciseId: 'bench-press',
-          exerciseName: 'Synthetic bench',
-          sets: [WorkoutSet(id: 's1', repetitions: repetitions, weightKg: 20)],
+WorkoutSession _session(
+  String id,
+  num repetitions, {
+  bool completed = true,
+  bool advanced = false,
+}) => WorkoutSession(
+  id: id,
+  startedAt: _date,
+  completedAt: completed ? _date : null,
+  exercises: [
+    WorkoutExercise(
+      exerciseId: 'bench-press',
+      exerciseName: 'Synthetic bench',
+      sets: [
+        WorkoutSet(
+          id: 's1',
+          repetitions: repetitions,
+          weightKg: 20,
+          durationSeconds: advanced ? 30 : null,
+          restSeconds: advanced ? 0 : null,
+          cadenceRpm: advanced ? 95.5 : null,
         ),
       ],
-    );
+    ),
+  ],
+);
 
 Future<void> _deleteDatabase() {
   final done = Completer<void>();
@@ -79,95 +92,112 @@ void main() {
   setUp(_deleteDatabase);
   tearDown(_deleteDatabase);
 
-  test(
-    'real IndexedDB version 2 to 3 preserves draft, bytes, scope and admission',
-    () async {
-      final integer = _session('old-completed', 4);
-      final oldPayload = jsonEncode(integer.toMap());
-      final oldRecord = encodeStoredWorkout((
-        payload: oldPayload,
-        state: WorkoutSyncState.confirmed,
-        issue: null,
-      ));
-      final draft = WorkoutDraft(_session('old-draft', 7, completed: false));
-      final draftPayload = jsonEncode(draft.toMap());
-      final db = await _seed(2, (database) {
-        final drafts = database.createObjectStore('scoped-draft');
-        final rows = database.createObjectStore('scoped-completed');
-        final admissions = database.createObjectStore('admission');
-        drafts.put(
-          jsonEncode({
-            'revision': 8,
-            'id': 'old-draft',
-            'payload': draftPayload,
-          }).toJS,
-          _scope.toJS,
-        );
-        rows.put(
-          jsonEncode([integer.id, oldRecord]).toJS,
-          [_scope.toJS, integer.id.toJS].toJS,
-        );
-        rows.put(
-          jsonEncode([integer.id, oldRecord]).toJS,
-          ['synthetic-B'.toJS, integer.id.toJS].toJS,
-        );
-        admissions.put(true.toJS, _scope.toJS);
-      });
-      db.close();
+  for (final oldVersion in [2, 3]) {
+    test(
+      'real IndexedDB version $oldVersion to 4 preserves draft, bytes, scope and admission',
+      () async {
+        final integer = _session('old-completed', oldVersion == 2 ? 4 : 4.5);
+        final oldPayload = jsonEncode(integer.toMap());
+        final oldRecord = encodeStoredWorkout((
+          payload: oldPayload,
+          state: WorkoutSyncState.confirmed,
+          issue: null,
+        ));
+        final draft = WorkoutDraft(_session('old-draft', 7, completed: false));
+        final draftPayload = jsonEncode(draft.toMap());
+        final db = await _seed(oldVersion, (database) {
+          final drafts = database.createObjectStore('scoped-draft');
+          final rows = database.createObjectStore('scoped-completed');
+          final admissions = database.createObjectStore('admission');
+          drafts.put(
+            jsonEncode({
+              'revision': 8,
+              'id': 'old-draft',
+              'payload': draftPayload,
+            }).toJS,
+            _scope.toJS,
+          );
+          rows.put(
+            jsonEncode([integer.id, oldRecord]).toJS,
+            [_scope.toJS, integer.id.toJS].toJS,
+          );
+          rows.put(
+            jsonEncode([integer.id, oldRecord]).toJS,
+            ['synthetic-B'.toJS, integer.id.toJS].toJS,
+          );
+          admissions.put(true.toJS, _scope.toJS);
+        });
+        db.close();
 
-      final store = createWorkoutStore(_scope);
-      expect(await store.readDraft(), (
-        revision: 8,
-        id: 'old-draft',
-        payload: draftPayload,
-      ));
-      expect((await store.readRecords())[integer.id]!.payload, oldPayload);
-      expect(await store.readAdmission(), isTrue);
-      expect(await _oldReaderError(2), 'VersionError');
+        final store = createWorkoutStore(_scope);
+        expect(await store.readDraft(), (
+          revision: 8,
+          id: 'old-draft',
+          payload: draftPayload,
+        ));
+        expect((await store.readRecords())[integer.id]!.payload, oldPayload);
+        expect(await store.readAdmission(), isTrue);
+        expect(await _oldReaderError(2), 'VersionError');
 
-      final repository = LocalWorkoutRepository(
-        store: store,
-        clock: () => _date,
-      );
-      final active = await repository.loadDraft();
-      final changed = await repository.save(
-        active,
-        WorkoutDraft(_session('old-draft', 7.5, completed: false)),
-      );
-      final reopened = LocalWorkoutRepository(
-        store: createWorkoutStore(_scope),
-        clock: () => _date,
-      );
-      expect(
-        (await reopened.loadDraft())
+        final repository = LocalWorkoutRepository(
+          store: store,
+          clock: () => _date,
+        );
+        final active = await repository.loadDraft();
+        final changed = await repository.save(
+          active,
+          WorkoutDraft(
+            _session('old-draft', 7.5, completed: false, advanced: true),
+          ),
+        );
+        final reopened = LocalWorkoutRepository(
+          store: createWorkoutStore(_scope),
+          clock: () => _date,
+        );
+        expect(
+          (await reopened.loadDraft())
+              .draft!
+              .session
+              .exercises
+              .single
+              .sets
+              .single
+              .repetitions,
+          7.5,
+        );
+        final restoredSet = (await reopened.loadDraft())
             .draft!
             .session
             .exercises
             .single
             .sets
-            .single
-            .repetitions,
-        7.5,
-      );
-      await reopened.finish(changed);
-      final restored = await LocalWorkoutRepository(
-        store: createWorkoutStore(_scope),
-      ).loadHistory();
-      expect(
-        restored.map((s) => s.exercises.single.sets.single.repetitions).toSet(),
-        {4, 7.5},
-      );
-      expect((await store.readRecords())[integer.id]!.payload, oldPayload);
-      expect(
-        (await store.readRecords())['old-draft']!.state,
-        WorkoutSyncState.pending,
-      );
-      expect((await createWorkoutStore('synthetic-B').readRecords()).keys, [
-        integer.id,
-      ]);
-      expect(await _oldReaderError(2), 'VersionError');
-    },
-  );
+            .single;
+        expect(restoredSet.durationSeconds, 30);
+        expect(restoredSet.restSeconds, 0);
+        expect(restoredSet.cadenceRpm, 95.5);
+        await reopened.finish(changed);
+        final restored = await LocalWorkoutRepository(
+          store: createWorkoutStore(_scope),
+        ).loadHistory();
+        expect(
+          restored
+              .map((s) => s.exercises.single.sets.single.repetitions)
+              .toSet(),
+          {oldVersion == 2 ? 4 : 4.5, 7.5},
+        );
+        expect((await store.readRecords())[integer.id]!.payload, oldPayload);
+        expect(
+          (await store.readRecords())['old-draft']!.state,
+          WorkoutSyncState.pending,
+        );
+        expect((await createWorkoutStore('synthetic-B').readRecords()).keys, [
+          integer.id,
+        ]);
+        expect(await _oldReaderError(2), 'VersionError');
+        expect(await _oldReaderError(3), 'VersionError');
+      },
+    );
+  }
 
   test('real IndexedDB version 1 upgrades directly with legacy integer data intact', () async {
     final integer = _session('legacy-completed', 3);
@@ -202,5 +232,6 @@ void main() {
     expect(row.state, WorkoutSyncState.local);
     expect(await _oldReaderError(1), 'VersionError');
     expect(await _oldReaderError(2), 'VersionError');
+    expect(await _oldReaderError(3), 'VersionError');
   });
 }

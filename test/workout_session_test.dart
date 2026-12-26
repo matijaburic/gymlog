@@ -4,6 +4,48 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gymlog/features/workout/workout_session.dart';
 
 void main() {
+  test(
+    'new set metadata round-trips exactly while legacy maps stay unchanged',
+    () {
+      const legacy = WorkoutSet(id: 'legacy', weightKg: 20, repetitions: 4.5);
+      expect(legacy.hasAdvancedMeasurements, isFalse);
+      expect(legacy.toMap().keys, isNot(contains('restSeconds')));
+      expect(legacy.toMap().keys, isNot(contains('carryKettlebellCount')));
+      const sets = [
+        WorkoutSet(
+          id: 'interval',
+          durationSeconds: 30,
+          restSeconds: 0,
+          cadenceRpm: 87.5,
+        ),
+        WorkoutSet(
+          id: 'jump',
+          repetitions: 5,
+          jumpHeightCm: 45.5,
+          boxHeightCm: 60,
+        ),
+        WorkoutSet(
+          id: 'carry',
+          weightKg: 48,
+          carryKettlebellCount: 2,
+          carryLaterality: CarryLaterality.bilateral,
+          carryPosition: CarryPosition.overhead,
+          distanceMeters: 15,
+        ),
+        WorkoutSet(id: 'carry-unknown', weightKg: 24),
+      ];
+      for (final set in sets) {
+        final restored = WorkoutSet.fromMap(
+          jsonDecode(jsonEncode(set.toMap())) as Map<String, Object?>,
+        );
+        expect(restored.toMap(), set.toMap());
+        expect(restored.weightKg, set.weightKg); // never multiply a carry load
+      }
+      expect(sets[0].restSeconds, 0);
+      expect(sets[3].carryKettlebellCount, isNull);
+    },
+  );
+
   test('round trips the session query fields and every ordered set', () {
     final startedAt = DateTime.utc(2025, 1, 1, 10);
     final completedAt = DateTime.utc(2025, 1, 1, 11);

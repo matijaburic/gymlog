@@ -72,11 +72,11 @@ function entries(db, uid = 'A') {
   return collection(db, 'users', uid, 'workouts');
 }
 
-async function setAdmission(uid, enabled, fractionalRepetitions) {
+async function setAdmission(uid, enabled, fractionalRepetitions, advancedMeasurements) {
   await env.withSecurityRulesDisabled(async (admin) => {
     const access = doc(admin.firestore(), 'syncAccess', uid);
     if (enabled === null) await deleteDoc(access);
-    else await setDoc(access, { enabled, ...(fractionalRepetitions === undefined ? {} : { fractionalRepetitions }) });
+    else await setDoc(access, { enabled, ...(fractionalRepetitions === undefined ? {} : { fractionalRepetitions }), ...(advancedMeasurements === undefined ? {} : { advancedMeasurements }) });
   });
 }
 
@@ -244,5 +244,46 @@ test('fractional schema is opt-in, immutable, account-scoped and remains readabl
   } finally {
     await setAdmission('A', true);
     await setAdmission('unverified', true);
+  }
+});
+
+test('advanced schema requires both staged capabilities, is immutable and owner-scoped', async () => {
+  const id = '1'.repeat(32);
+  const next = '2'.repeat(32);
+  const target = completed(clients.A, 'A', id);
+  const access = doc(clients.A, 'syncAccess', 'A');
+  function advanced(uid, sessionId) {
+    const data = workout(uid, sessionId, { schemaVersion: 3 });
+    data.exercises[0].sets[0].repetitions = 4.5;
+    data.exercises[0].sets[0].restSeconds = 0;
+    data.exercises[0].sets[0].cadenceRpm = 90.5;
+    return data;
+  }
+  try {
+    await assertFails(setDoc(target, advanced('A', id)));
+    await assertFails(updateDoc(access, { advancedMeasurements: true }));
+    await setAdmission('A', true, true, false);
+    await assertFails(setDoc(target, advanced('A', id)));
+    await setAdmission('A', true, false, true);
+    await assertFails(setDoc(target, advanced('A', id)));
+    await setAdmission('A', true, true, 'true');
+    await assertFails(setDoc(target, advanced('A', id)));
+    await setAdmission('A', true, true, true);
+    await assertSucceeds(setDoc(target, advanced('A', id)));
+    const stored = await assertSucceeds(getDoc(target));
+    assert.equal(stored.data().schemaVersion, 3);
+    assert.equal(stored.data().exercises[0].sets[0].restSeconds, 0);
+    await assertFails(setDoc(target, workout('A', id)));
+    await assertFails(updateDoc(target, { schemaVersion: 2 }));
+    await assertFails(deleteDoc(target));
+    await assertFails(getDoc(completed(clients.B, 'A', id)));
+    await assertFails(setDoc(completed(clients.B, 'A', next), advanced('A', next)));
+    await assertFails(setDoc(completed(clients.B, 'B', next), advanced('B', next)));
+    await setAdmission('A', true, false, false);
+    await assertFails(setDoc(completed(clients.A, 'A', next), advanced('A', next)));
+    assert.equal((await assertSucceeds(getDoc(target))).data().schemaVersion, 3);
+    await assertSucceeds(setDoc(completed(clients.A, 'A', next), workout('A', next)));
+  } finally {
+    await setAdmission('A', true);
   }
 });

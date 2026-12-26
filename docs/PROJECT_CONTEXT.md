@@ -391,6 +391,21 @@ with readable spacing enclosing the data. Fractional data points, exact
 totals and per-set details are never rounded. No storage, Firebase, sync,
 signing, or rules changes. Focused change merged in [PR #22](https://github.com/matijaburic/gymlog/pull/22) with owner approval; 80 Flutter tests, analysis and Web build passed. Configured APK +9 was separately authorized; runtime acceptance remains pending.
 
+## Phase 5B — advanced workout measurements and compatibility (issue #24)
+
+Proposed focused implementation: the existing per-set model gains nullable
+rest seconds, cadence RPM, jump/box height in cm, count of kettlebells,
+carry laterality and carry position and optional per-set notes (including notes-only mobility). Missing values remain null; carried
+weight is always the total entered, never multiplied based on count.
+Legacy payloads stay identical. Reader storage version 4 is a metadata-only
+barrier for version 2/3 and preserves the transactional version-1 copy.
+Wire schema 3 is required only when advanced measurements exist and accepts
+exact v3 records; v1 and v2 remain identical. V3 writes require both
+administrator-managed advanced and fractional flags, otherwise the precise
+local payload stays pending and clearly labelled. No live cloud changes.
+See [compatibility runbook](SYNC_RECOVERY.md#phase-5-advanced-measurement-compatibility-proposed-issue-24).
+Pending focused PR review and owner-approved merge.
+
 ## Fractional repetitions — merged; configured startup correction merged
 
 [Issue #15](https://github.com/matijaburic/gymlog/issues/15) supersedes the

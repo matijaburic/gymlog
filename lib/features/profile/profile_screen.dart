@@ -283,6 +283,8 @@ class _SyncDetails extends StatelessWidget {
           if (recoveryLabel(sync.recovery) case final label?) Text(label),
           if (sync.deferredFractional.isNotEmpty)
             const Text(fractionalSyncWaitingLabel),
+          if (sync.deferredAdvanced.isNotEmpty)
+            const Text(advancedSyncWaitingLabel),
           for (final status in WorkoutSyncState.values)
             if (sync.count(status) > 0)
               Text('${workoutSyncLabel(status)} · ${sync.count(status)}'),
