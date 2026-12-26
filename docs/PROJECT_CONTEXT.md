@@ -300,9 +300,16 @@ uses synthetic data. No trainer/client roles yet.
   owner-supplied records. Reconcile dates, all sets, measurement units,
   exact IDs and ambiguous inputs. Do not commit any private data.
 
-Pending implementation/review and owner-approved merges; this section
-records approved requirements rather than claiming that future code is
-already merged.
+PRs [#29](https://github.com/matijaburic/gymlog/pull/29) through
+[#33](https://github.com/matijaburic/gymlog/pull/33) were merged on
+2026-12-26 after independent review and targeted regression fixes. Exact
+reviewed application tree: `f70b4d03`; merged main: `8f1b8c4`.
+[CI](https://github.com/matijaburic/gymlog/actions/runs/51963348313) passed
+109 Flutter tests, 4 actual Chrome IndexedDB tests, formatting, analysis,
+and the Web release build. All 9 Firestore emulator rule tests passed on
+the unchanged proposed rules. Signed APK +10 is the next device test.
+Live rules, capability activation, recovery and private historical import
+remain separate acceptance gates. No real data or production deployment.
 
 ## Exercise progress analytics — owner-approved independent implementation trial
 
@@ -393,7 +400,7 @@ signing, or rules changes. Focused change merged in [PR #22](https://github.com/
 
 ## Phase 5B — advanced workout measurements and compatibility (issue #24)
 
-Proposed focused implementation: the existing per-set model gains nullable
+Merged implementation (PR #30): the existing per-set model gains nullable
 rest seconds, cadence RPM, jump/box height in cm, count of kettlebells,
 carry laterality and carry position and optional per-set notes (including notes-only mobility). Missing values remain null; carried
 weight is always the total entered, never multiplied based on count.
@@ -404,7 +411,7 @@ exact v3 records; v1 and v2 remain identical. V3 writes require both
 administrator-managed advanced and fractional flags, otherwise the precise
 local payload stays pending and clearly labelled. No live cloud changes.
 See [compatibility runbook](SYNC_RECOVERY.md#phase-5-advanced-measurement-compatibility-proposed-issue-24).
-Pending focused PR review and owner-approved merge.
+Independent review and owner-approved merge completed.
 
 ## Fractional repetitions — merged; configured startup correction merged
 
@@ -472,7 +479,7 @@ Real training notes remain private and unmodified. Import only with owner
 approval after the live recovery, signing backup and signed-upgrade gates
 pass. Validate fractional source values without inventing or rounding them.
 
-## Phase 5C — adaptive workout entry (issue #25, proposed)
+## Phase 5C — adaptive workout entry (issue #25, merged)
 
 The compact row keeps four optional set slots, using repetitions or duration
 according to the selected exercise's measurement profile. Cardio never
@@ -488,9 +495,10 @@ values remain visible as saved legacy measurements in detailed view and are
 not reinterpreted. A conflicting or advanced set cannot enter a destructive
 compact edit. Raw draft text and slot order survive offline restoration.
 This change depends on the separately reviewed catalog and model PRs.
-No live Firebase rule/flag changes, APK, publication or real import.
+No live Firebase rule/flag changes, public release or real import. Signed APK
++10 is a separate private device-test build.
 
-## Phase 5D — modality-specific progress (issue #26, proposed)
+## Phase 5D — modality-specific progress (issue #26, merged)
 
 Strength retains the existing best actual weight, selected-resistance
 personal records, and exact total repetitions across sets. Any total with
@@ -507,7 +515,7 @@ points preserve the actual session dates and expose every ordered set,
 including legacy off-profile measurements. Missing values are gaps and no
 e1RM or other estimates are introduced. No persistence or cloud changes.
 
-## Phase 5E — body measurements and fitness assessments (issue #27, proposed)
+## Phase 5E — body measurements and fitness assessments (issue #27, merged)
 
 Napredak has three sections: Vježbe (existing default), Mjerenja (body
 measurements), and Testovi (fitness assessments including KF1). Both

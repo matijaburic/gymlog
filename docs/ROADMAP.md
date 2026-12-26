@@ -173,8 +173,7 @@ data import without owner approval.
 
 1. [#23 Catalog and measurement profiles](https://github.com/matijaburic/gymlog/issues/23) — preserve 50 legacy IDs/names; add the eleven approved
    variations and aliases; hide Dijagnostika only from new workout
-   selection. Define profile metadata for subsequent work. Pending
-   focused implementation review.
+   selection. Define profile metadata for subsequent work. Merged in PR #29.
 2. [#24 Measurement compatibility](https://github.com/matijaburic/gymlog/issues/24)
    — extend the set model as needed while preserving existing snapshots,
    local-only operation, account isolation, exact fractional repetitions,
@@ -197,6 +196,12 @@ data import without owner approval.
    exact dates, IDs, ordered measurements and missing values, dry-run an
    idempotent import and obtain explicit owner approval before any
    actual write. Never commit personal data.
+
+Phase 5 issues #23–27 are implemented, independently reviewed and merged
+in PRs #29–33. Final review and synthetic CI passed (109 Flutter tests,
+4 Chrome storage tests, 9 Firebase emulator rules tests). Next: private
+signed APK +10 device test, then separately approved cloud rule/flag
+rollout and restore proof before issue #28.
 
 See [Phase 5 requirements](PROJECT_CONTEXT.md#phase-5--exercise-specific-logging-analytics-and-assessments).
 No actual import or new cloud deployment has occurred.
@@ -222,14 +227,14 @@ Evaluate data ownership, access control, user relationships and scalability
 against the [long-term product vision](PROJECT_CONTEXT.md#long-term-product-vision-owner-approved-2026-12-25)
 before extending the architecture. Do not implement future features early.
 
-## Phase 5B compatibility checkpoint (issue #24, proposed)
+## Phase 5B compatibility checkpoint (issue #24, merged)
 
 Advanced workout-set metadata (rest seconds, cadence, jump/box height,
 carry count/side/position) is defined independently from the logging UI.
 Schema 4 blocks older local readers without rewriting rows; wire v3
 requires both administrator-controlled capability flags and preserves v1/v2.
-Pending focused review and owner-approved merge, then adaptive editor and
-analytics. No live rules or flags enabled. See the [runbook](SYNC_RECOVERY.md#phase-5-advanced-measurement-compatibility-proposed-issue-24).
+Focused review and owner-approved merge completed. No live rules or flags
+enabled. See the [runbook](SYNC_RECOVERY.md#phase-5-advanced-measurement-compatibility-proposed-issue-24).
 
 ## Other planned or deferred work
 
@@ -237,24 +242,24 @@ analytics. No live rules or flags enabled. See the [runbook](SYNC_RECOVERY.md#ph
 - Completed workout editing and further progress analytics.
 - Offline PWA startup.
 
-## Phase 5C editor checkpoint (issue #25, proposed)
+## Phase 5C editor checkpoint (issue #25, merged)
 
 Profile-based compact four-slot entry and detailed per-set/interval editing
-are implemented for review against the catalog and compatibility foundations.
-Storage and cloud rollout gates remain unchanged; modality analytics and
-dedicated assessment records are separate work.
+are merged after independent review. Storage and cloud rollout gates
+remain unchanged; modality analytics and dedicated assessment records are
+merged separately.
 
-## Phase 5D progress checkpoint (issue #26, proposed)
+## Phase 5D progress checkpoint (issue #26, merged)
 
 Modality-specific progress charts, partial-total indicators and carry
-configuration selection are implemented for focused review. Preserve dates,
+configuration selection are merged after focused review. Preserve dates,
 set details, actual values, existing strength semantics and account gates.
 
-## Phase 5E measurements and assessments checkpoint (issue #27, proposed)
+## Phase 5E measurements and assessments checkpoint (issue #27, merged)
 
 Dedicated date-only body/fitness entry, history, charts and changes;
 separate local health namespace and staged account-scoped cloud recovery.
 Archive KF1 from new workout selection without rewriting existing records.
-Review the local scope isolation, exact unit validation and proposed
-healthRecords rule capability before merge/rollout. Import remains gated
+Local scope isolation, exact unit validation and proposed healthRecords
+rule capability passed independent review and synthetic tests. Import remains gated
 behind all Phase 5 approvals and the verified signing and recovery process.
