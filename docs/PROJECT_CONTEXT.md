@@ -498,6 +498,17 @@ This change depends on the separately reviewed catalog and model PRs.
 No live Firebase rule/flag changes, public release or real import. Signed APK
 +10 is a separate private device-test build.
 
+### Pending compact input correction (issue #35)
+
+Android acceptance found ambiguous duration labels, long exercise names
+splitting inside words, and four-set legacy duration rows hiding their
+inputs. The proposed correction labels slots 1–4 with a single duration
+unit, moves long names above the row when needed, and edits duration in
+retained set maps without reinterpreting or discarding other measurements.
+Owner also requested hiding Disanje from the selectable workout catalog;
+its stable ID and existing history/drafts remain intact. Detailed editing,
+previous history, local persistence and cloud gates remain unchanged. Device acceptance and owner-approved release are pending.
+
 ## Phase 5D — modality-specific progress (issue #26, merged)
 
 Strength retains the existing best actual weight, selected-resistance

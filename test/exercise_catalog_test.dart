@@ -200,11 +200,16 @@ void main() {
     final selectable = selectableWorkoutExercises(predefinedExercises);
     expect(findExercises(selectable, query: 'Dijagnostika'), isEmpty);
     expect(findExercises(selectable, query: 'KF1 test'), isEmpty);
+    expect(findExercises(selectable, query: 'Disanje'), isEmpty);
+    expect(
+      findExercises(predefinedExercises, query: 'Disanje').single.id,
+      'disanje',
+    );
     expect(
       findExercises(predefinedExercises, query: 'KF1 test').single.id,
       'kf1-test',
     );
-    expect(selectable, hasLength(59));
+    expect(selectable, hasLength(58));
   });
 
   test('catalog sorts names in Croatian alphabetical order', () {
