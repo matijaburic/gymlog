@@ -537,3 +537,8 @@ ordering is not inferred. Charts and changes use recorded values and
 separate incompatible units/scales and VO₂max sources. Unknown scales
 are descriptive, not compared. No real data, deploy, flag enablement, APK
 or release by this PR. See SYNC_RECOVERY.md for the staged rollout gates.
+
+Review regression coverage: confirming a workout picker change preserves
+existing archived Dijagnostika/KF1 draft entries, ordered sets and raw inputs;
+malformed health rows are retained and isolated without blocking unrelated
+valid uploads and recovery. No new cloud resources or rule changes.

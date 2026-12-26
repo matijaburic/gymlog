@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gymlog/app/gym_log.dart';
 import 'package:gymlog/features/workout/workout_controller.dart';
+import 'package:gymlog/features/workout/workout_draft.dart';
 import 'package:gymlog/features/workout/workout_repository.dart';
 import 'package:gymlog/features/workout/workout_session.dart';
 import 'package:material_ui/material_ui.dart';
@@ -113,6 +114,76 @@ void main() {
     );
     await tapVisible(tester, find.text('Potvrdi odabir (1)'));
     expect(find.text('Kosi potisak na spravi'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Adding an exercise retains archived draft exercises and inputs', (
+    tester,
+  ) async {
+    final store = MemoryWorkoutStore();
+    final repository = LocalWorkoutRepository(store: store);
+    final started = await repository.start(await repository.loadDraft());
+    final original = WorkoutDraft(
+      WorkoutSession(
+        id: started.draft!.session.id,
+        startedAt: started.draft!.session.startedAt,
+        exercises: [
+          WorkoutExercise(
+            exerciseId: 'dijagnostika',
+            exerciseName: 'Dijagnostika',
+            sets: const [WorkoutSet(id: 'legacy-body', weightKg: 80.5)],
+          ),
+          WorkoutExercise(
+            exerciseId: 'kf1-test',
+            exerciseName: 'KF1 test',
+            sets: const [WorkoutSet(id: 'legacy-fitness', speedKmh: 12.5)],
+          ),
+        ],
+      ),
+      inputs: const {
+        'legacy-body': {'weightKg': '80,5'},
+        'legacy-fitness': {'speedKmh': '12,5'},
+      },
+    );
+    await repository.save(started, original);
+    await openApp(tester, const Size(390, 844), store: store);
+    await tapVisible(
+      tester,
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Trening'),
+      ),
+    );
+    await tapVisible(tester, find.text('Uredi odabir vježbi'));
+    await tester.enterText(input('Pretraži vježbe'), 'Dijagnostika');
+    await tester.pumpAndSettle();
+    expect(find.byType(CheckboxListTile), findsNothing);
+    await tester.enterText(input('Pretraži vježbe'), 'KF1 test');
+    await tester.pumpAndSettle();
+    expect(find.byType(CheckboxListTile), findsNothing);
+    await tester.enterText(input('Pretraži vježbe'), 'Bench press');
+    await tester.pumpAndSettle();
+    await tapVisible(tester, find.byKey(const ValueKey('bench-press')));
+    await tapVisible(tester, find.text('Potvrdi odabir (3)'));
+    final saved = (await repository.loadDraft()).draft!;
+    expect(
+      saved.session.exercises.take(2).map((e) => e.toMap()).toList(),
+      original.session.exercises.map((e) => e.toMap()).toList(),
+    );
+    expect(saved.session.exercises.last.exerciseId, 'bench-press');
+    expect(saved.inputs, original.inputs);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await openApp(tester, const Size(390, 844), store: store);
+    await tapVisible(
+      tester,
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Trening'),
+      ),
+    );
+    expect(find.text('Dijagnostika'), findsWidgets);
+    expect(find.text('KF1 test'), findsWidgets);
+    expect(find.text('Bench press'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 

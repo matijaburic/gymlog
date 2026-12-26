@@ -574,6 +574,12 @@ set it**. The client checks the capability before any new collection
 access, so a pre-deployment server safely keeps local account health rows
 pending without blocking workout sync. A paused capability also pauses
 health recovery until re-enabled, keeping existing local rows intact.
+A malformed pending local payload (including a mismatched record ID) is
+retained byte-for-byte, marked rejected, and skipped during upload so valid
+pending data and remote recovery continue. A malformed local payload with a
+valid remote record at the same ID is retained as a conflict, not replaced.
+No malformed record is repeatedly uploaded or allowed to block unrelated rows.
+
 Server-created records are immutable; retried uploads check equivalent
 content in a transaction; conflicts preserve local bytes and are excluded
 from charts. Invalid remote records are flagged, not fabricated or
