@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/destination.dart';
 import '../../shared/empty_panel.dart';
 import '../profile/account_status.dart';
+import '../health/health_panel.dart';
+import '../health/health_record.dart';
 import '../sync/account_controller.dart';
 import '../sync/workout_sync.dart';
 import '../workout/exercise.dart';
@@ -56,6 +58,7 @@ class _ScopedProgressState extends ConsumerState<_ScopedProgress> {
   String? _selectedId;
   ProgressVariant? _selectedVariant;
   CarryVariant? _selectedCarry;
+  HealthKind? _healthKind;
 
   @override
   void initState() {
@@ -120,203 +123,233 @@ class _ScopedProgressState extends ConsumerState<_ScopedProgress> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        OutlinedButton(
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size(0, 52),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          ),
-          onPressed: () => _pick(catalog),
-          child: Row(
-            children: [
-              const Icon(Icons.search),
-              const SizedBox(width: 12),
-              Expanded(child: Text(selected?.name ?? 'Odaberi vježbu')),
-              const Icon(Icons.expand_more),
-            ],
-          ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            ChoiceChip(
+              label: const Text('Vježbe'),
+              selected: _healthKind == null,
+              onSelected: (_) => setState(() => _healthKind = null),
+            ),
+            ChoiceChip(
+              label: const Text('Mjerenja'),
+              selected: _healthKind == HealthKind.body,
+              onSelected: (_) => setState(() => _healthKind = HealthKind.body),
+            ),
+            ChoiceChip(
+              label: const Text('Testovi'),
+              selected: _healthKind == HealthKind.fitness,
+              onSelected: (_) =>
+                  setState(() => _healthKind = HealthKind.fitness),
+            ),
+          ],
         ),
         const SizedBox(height: 12),
-        if (sync != null && sync.recovery != RecoveryStatus.restored) ...[
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              '${recoveryLabel(sync.recovery)!}. '
-              'Napredak možda nije potpun.',
+        if (_healthKind case final kind?)
+          HealthPanel(key: ValueKey(kind), access: access, kind: kind)
+        else ...[
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 52),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            ),
+            onPressed: () => _pick(catalog),
+            child: Row(
+              children: [
+                const Icon(Icons.search),
+                const SizedBox(width: 12),
+                Expanded(child: Text(selected?.name ?? 'Odaberi vježbu')),
+                const Icon(Icons.expand_more),
+              ],
             ),
           ),
-          if (sync.recovery == RecoveryStatus.incomplete)
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton(
-                onPressed: () => ref
-                    .read(workoutSyncProvider)
-                    ?.request(reconcile: true, deliberate: true),
-                child: const Text('Pokušaj ponovno'),
+          const SizedBox(height: 12),
+          if (sync != null && sync.recovery != RecoveryStatus.restored) ...[
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                '${recoveryLabel(sync.recovery)!}. '
+                'Napredak možda nije potpun.',
               ),
             ),
-          const SizedBox(height: 12),
-        ],
-        if (conflicts.isNotEmpty) ...[
-          const Text('Treninzi sa sukobom zapisa nisu uključeni u napredak.'),
-          const SizedBox(height: 12),
-        ],
-        ref
-            .watch(workoutHistoryProvider)
-            .when(
-              skipLoadingOnRefresh: false,
-              skipLoadingOnReload: false,
-              loading: () => const Center(
-                child: CircularProgressIndicator(
-                  semanticsLabel: 'Učitavanje napretka',
+            if (sync.recovery == RecoveryStatus.incomplete)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  onPressed: () => ref
+                      .read(workoutSyncProvider)
+                      ?.request(reconcile: true, deliberate: true),
+                  child: const Text('Pokušaj ponovno'),
                 ),
               ),
-              error: (error, _) => Column(
-                children: [
-                  EmptyPanel(
-                    icon: Icons.error_outline,
-                    title: 'Napredak nije dostupan',
-                    message: error is BlockedWorkoutUpgrade
-                        ? 'Zatvori druge kartice GymLoga i pokušaj ponovno.'
-                        : error is OutdatedWorkoutStorage
-                        ? 'Ponovno učitaj stranicu za pristup novijoj pohrani treninga.'
-                        : 'Provjeri pohranu i pokušaj ponovno.',
+            const SizedBox(height: 12),
+          ],
+          if (conflicts.isNotEmpty) ...[
+            const Text('Treninzi sa sukobom zapisa nisu uključeni u napredak.'),
+            const SizedBox(height: 12),
+          ],
+          ref
+              .watch(workoutHistoryProvider)
+              .when(
+                skipLoadingOnRefresh: false,
+                skipLoadingOnReload: false,
+                loading: () => const Center(
+                  child: CircularProgressIndicator(
+                    semanticsLabel: 'Učitavanje napretka',
                   ),
-                  TextButton(
-                    onPressed: () => ref.invalidate(workoutHistoryProvider),
-                    child: const Text('Pokušaj ponovno'),
-                  ),
-                ],
-              ),
-              data: (sessions) {
-                if (selected == null) {
-                  return EmptyPanel(
-                    icon: Destination.progress.icon,
-                    title: sessions.isEmpty
-                        ? 'Još nema podataka'
-                        : 'Odaberi vježbu za napredak',
-                    message: 'Odaberi vježbu za pregled zapisanih rezultata.',
-                  );
-                }
-                // Until synchronization reads a row's status, we cannot
-                // distinguish that row from a stored unresolved conflict.
-                final eligibleSessions = sync == null
-                    ? sessions
-                    : sessions
-                          .where(
-                            (session) => sync.records.containsKey(session.id),
+                ),
+                error: (error, _) => Column(
+                  children: [
+                    EmptyPanel(
+                      icon: Icons.error_outline,
+                      title: 'Napredak nije dostupan',
+                      message: error is BlockedWorkoutUpgrade
+                          ? 'Zatvori druge kartice GymLoga i pokušaj ponovno.'
+                          : error is OutdatedWorkoutStorage
+                          ? 'Ponovno učitaj stranicu za pristup novijoj pohrani treninga.'
+                          : 'Provjeri pohranu i pokušaj ponovno.',
+                    ),
+                    TextButton(
+                      onPressed: () => ref.invalidate(workoutHistoryProvider),
+                      child: const Text('Pokušaj ponovno'),
+                    ),
+                  ],
+                ),
+                data: (sessions) {
+                  if (selected == null) {
+                    return EmptyPanel(
+                      icon: Destination.progress.icon,
+                      title: sessions.isEmpty
+                          ? 'Još nema podataka'
+                          : 'Odaberi vježbu za napredak',
+                      message: 'Odaberi vježbu za pregled zapisanih rezultata.',
+                    );
+                  }
+                  // Until synchronization reads a row's status, we cannot
+                  // distinguish that row from a stored unresolved conflict.
+                  final eligibleSessions = sync == null
+                      ? sessions
+                      : sessions
+                            .where(
+                              (session) => sync.records.containsKey(session.id),
+                            )
+                            .toList();
+                  final waitingForStatus =
+                      eligibleSessions.length < sessions.length;
+                  if (metricsFor(selected.measurementProfile).isNotEmpty) {
+                    final modality = calculateModalityProgress(
+                      eligibleSessions,
+                      selected.id,
+                      selected.measurementProfile,
+                      excludedSessionIds: conflicts,
+                      selectedCarry: _selectedCarry,
+                    );
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (waitingForStatus)
+                          const Text(
+                            'Čeka provjeru stanja nekih treninga. Napredak možda nije potpun.',
+                          ),
+                        if (modality.points.isEmpty)
+                          const EmptyPanel(
+                            icon: Icons.insights,
+                            title: 'Još nema podataka',
+                            message: 'Nema završenih treninga s tom vježbom.',
                           )
-                          .toList();
-                final waitingForStatus =
-                    eligibleSessions.length < sessions.length;
-                if (metricsFor(selected.measurementProfile).isNotEmpty) {
-                  final modality = calculateModalityProgress(
+                        else ...[
+                          if (modality.carries.length > 1)
+                            DropdownButton<CarryVariant>(
+                              isExpanded: true,
+                              itemHeight: null,
+                              value: modality.selectedCarry,
+                              items: [
+                                for (final variant in modality.carries)
+                                  DropdownMenuItem(
+                                    value: variant,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 8,
+                                      ),
+                                      child: Text(carryVariantLabel(variant)),
+                                    ),
+                                  ),
+                              ],
+                              onChanged: (value) =>
+                                  setState(() => _selectedCarry = value),
+                            )
+                          else if (modality.selectedCarry case final carry?)
+                            Text(carryVariantLabel(carry)),
+                          _ModalityResults(
+                            key: ValueKey((
+                              selected.id,
+                              modality.selectedCarry,
+                            )),
+                            progress: modality,
+                          ),
+                        ],
+                      ],
+                    );
+                  }
+                  final progress = calculateExerciseProgress(
                     eligibleSessions,
                     selected.id,
-                    selected.measurementProfile,
                     excludedSessionIds: conflicts,
-                    selectedCarry: _selectedCarry,
+                    selectedVariant: _selectedVariant,
                   );
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (waitingForStatus)
+                      if (waitingForStatus) ...[
                         const Text(
-                          'Čeka provjeru stanja nekih treninga. Napredak možda nije potpun.',
+                          'Čeka provjeru stanja nekih treninga. '
+                          'Napredak možda nije potpun.',
                         ),
-                      if (modality.points.isEmpty)
-                        const EmptyPanel(
-                          icon: Icons.insights,
+                        const SizedBox(height: 12),
+                      ],
+                      if (progress.points.isEmpty)
+                        EmptyPanel(
+                          icon: Destination.progress.icon,
                           title: 'Još nema podataka',
-                          message: 'Nema završenih treninga s tom vježbom.',
+                          message: waitingForStatus
+                              ? 'Rezultati će se prikazati nakon provjere stanja zapisa.'
+                              : 'Nema završenih treninga s tom vježbom.',
                         )
                       else ...[
-                        if (modality.carries.length > 1)
-                          DropdownButton<CarryVariant>(
+                        if (progress.variants.length > 1)
+                          DropdownButton<ProgressVariant>(
                             isExpanded: true,
                             itemHeight: null,
-                            value: modality.selectedCarry,
+                            value: progress.variant,
                             items: [
-                              for (final variant in modality.carries)
+                              for (final variant in progress.variants)
                                 DropdownMenuItem(
                                   value: variant,
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
                                       vertical: 8,
                                     ),
-                                    child: Text(carryVariantLabel(variant)),
+                                    child: Text(_variantLabel(variant)),
                                   ),
                                 ),
                             ],
                             onChanged: (value) =>
-                                setState(() => _selectedCarry = value),
+                                setState(() => _selectedVariant = value),
                           )
-                        else if (modality.selectedCarry case final carry?)
-                          Text(carryVariantLabel(carry)),
-                        _ModalityResults(
-                          key: ValueKey((selected.id, modality.selectedCarry)),
-                          progress: modality,
+                        else
+                          Text(_variantLabel(progress.variant)),
+                        const SizedBox(height: 12),
+                        _ProgressResults(
+                          key: ValueKey((selected.id, progress.variant)),
+                          progress: progress,
                         ),
                       ],
                     ],
                   );
-                }
-                final progress = calculateExerciseProgress(
-                  eligibleSessions,
-                  selected.id,
-                  excludedSessionIds: conflicts,
-                  selectedVariant: _selectedVariant,
-                );
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (waitingForStatus) ...[
-                      const Text(
-                        'Čeka provjeru stanja nekih treninga. '
-                        'Napredak možda nije potpun.',
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    if (progress.points.isEmpty)
-                      EmptyPanel(
-                        icon: Destination.progress.icon,
-                        title: 'Još nema podataka',
-                        message: waitingForStatus
-                            ? 'Rezultati će se prikazati nakon provjere stanja zapisa.'
-                            : 'Nema završenih treninga s tom vježbom.',
-                      )
-                    else ...[
-                      if (progress.variants.length > 1)
-                        DropdownButton<ProgressVariant>(
-                          isExpanded: true,
-                          itemHeight: null,
-                          value: progress.variant,
-                          items: [
-                            for (final variant in progress.variants)
-                              DropdownMenuItem(
-                                value: variant,
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 8,
-                                  ),
-                                  child: Text(_variantLabel(variant)),
-                                ),
-                              ),
-                          ],
-                          onChanged: (value) =>
-                              setState(() => _selectedVariant = value),
-                        )
-                      else
-                        Text(_variantLabel(progress.variant)),
-                      const SizedBox(height: 12),
-                      _ProgressResults(
-                        key: ValueKey((selected.id, progress.variant)),
-                        progress: progress,
-                      ),
-                    ],
-                  ],
-                );
-              },
-            ),
+                },
+              ),
+        ],
       ],
     );
   }

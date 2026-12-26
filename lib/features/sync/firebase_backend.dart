@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/backend.dart';
 import '../workout/workout_session.dart';
+import '../health/health_record.dart';
+import '../health/health_sync.dart';
 import 'sync_backend.dart';
 import 'workout_wire.dart';
 
@@ -177,7 +179,7 @@ class _FirebaseAccounts implements AccountSource {
   });
 }
 
-class _FirestoreWorkouts implements RemoteWorkouts {
+class _FirestoreWorkouts implements RemoteWorkouts, RemoteHealthRecords {
   _FirestoreWorkouts(this._firestore);
 
   final FirebaseFirestore _firestore;
@@ -259,6 +261,105 @@ class _FirestoreWorkouts implements RemoteWorkouts {
           : UploadResult.conflict;
     }, timeout: _deadline);
   });
+
+  CollectionReference<Map<String, dynamic>> _health(String uid) =>
+      _firestore.collection('users').doc(uid).collection('healthRecords');
+
+  @override
+  Future<bool> healthCapability(String uid, void Function() check) =>
+      _call(() async {
+        check();
+        final admission = await _firestore
+            .collection('syncAccess')
+            .doc(uid)
+            .get(_server);
+        check();
+        if (admission.metadata.isFromCache ||
+            admission.metadata.hasPendingWrites) {
+          throw const BackendFailure(BackendFailureKind.network);
+        }
+        if (admission.data()?['enabled'] != true) {
+          throw const BackendFailure(BackendFailureKind.access);
+        }
+        return admission.data()?['healthRecords'] == true;
+      });
+
+  @override
+  Future<HealthPage> healthPage(
+    String uid,
+    Object? cursor,
+    void Function() check,
+  ) => _call(() async {
+    check();
+    Query<Map<String, dynamic>> query = _health(uid)
+        .orderBy('date', descending: true)
+        .limit(_pageSize);
+    if (cursor != null) {
+      query = query.startAfterDocument(cursor as DocumentSnapshot);
+    }
+    final result = await query.get(_server);
+    check();
+    if (result.metadata.isFromCache || result.metadata.hasPendingWrites) {
+      throw const BackendFailure(BackendFailureKind.network);
+    }
+    return (
+      records: [
+        for (final doc in result.docs)
+          (id: doc.id, record: _decodeHealth(doc, uid)),
+      ],
+      next: result.docs.length == _pageSize ? result.docs.last : null,
+    );
+  });
+
+  @override
+  Future<UploadResult> uploadHealth(
+    String uid,
+    HealthRecord record,
+    void Function() check,
+  ) => _call(() async {
+    check();
+    final doc = _health(uid).doc(record.id);
+    return _firestore.runTransaction((transaction) async {
+      check();
+      final admission = await transaction.get(
+        _firestore.collection('syncAccess').doc(uid),
+      );
+      check();
+      if (admission.data()?['enabled'] != true) {
+        throw const BackendFailure(BackendFailureKind.access);
+      }
+      if (admission.data()?['healthRecords'] != true) {
+        return UploadResult.deferredSchema;
+      }
+      final existing = await transaction.get(doc);
+      check();
+      if (!existing.exists) {
+        transaction.set(doc, {
+          ...record.toWire(uid),
+          'serverCreatedAt': FieldValue.serverTimestamp(),
+        });
+        return UploadResult.confirmed;
+      }
+      final remote = _decodeHealth(existing, uid);
+      if (remote == null) return UploadResult.invalidRemote;
+      return remote.equivalent(record)
+          ? UploadResult.confirmed
+          : UploadResult.conflict;
+    }, timeout: _deadline);
+  });
+
+  HealthRecord? _decodeHealth(
+    DocumentSnapshot<Map<String, dynamic>> doc,
+    String uid,
+  ) {
+    try {
+      final fields = <String, Object?>{...?doc.data()};
+      if (fields.remove('serverCreatedAt') is! Timestamp) return null;
+      return HealthRecord.fromWire(fields, uid, doc.id);
+    } on FormatException {
+      return null;
+    }
+  }
 
   WorkoutSession? _decode(
     DocumentSnapshot<Map<String, dynamic>> doc,

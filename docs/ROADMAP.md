@@ -249,3 +249,12 @@ dedicated assessment records are separate work.
 Modality-specific progress charts, partial-total indicators and carry
 configuration selection are implemented for focused review. Preserve dates,
 set details, actual values, existing strength semantics and account gates.
+
+## Phase 5E measurements and assessments checkpoint (issue #27, proposed)
+
+Dedicated date-only body/fitness entry, history, charts and changes;
+separate local health namespace and staged account-scoped cloud recovery.
+Archive KF1 from new workout selection without rewriting existing records.
+Review the local scope isolation, exact unit validation and proposed
+healthRecords rule capability before merge/rollout. Import remains gated
+behind all Phase 5 approvals and the verified signing and recovery process.

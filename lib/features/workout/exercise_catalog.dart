@@ -123,6 +123,7 @@ const predefinedExercises = [
     name: 'KF1 test',
     muscleGroup: MuscleGroup.fullBody,
     type: ExerciseType.assessment,
+    selectable: false,
   ),
   Exercise(
     id: 'kosi-bench',

@@ -287,3 +287,60 @@ test('advanced schema requires both staged capabilities, is immutable and owner-
     await setAdmission('A', true);
   }
 });
+
+test('health records require separate admission capability and enforce body/fitness units and owner isolation', async () => {
+  const health = (db,uid,id) => doc(db,'users',uid,'healthRecords',id);
+  const scope = (db,uid) => collection(db,'users',uid,'healthRecords');
+  const bodyId = 'c'.repeat(32);
+  const fitnessId = 'd'.repeat(32);
+  const body = (uid,id,changes={}) => ({
+    schemaVersion:1,ownerUid:uid,id,kind:'body',date:'2025-01-03',notes:null,
+    weightKg:82.5,bodyFatPercent:16.5,muscleMass:35.5,muscleUnit:'kg',
+    visceralFat:7,visceralUnit:'synthetic scale',waistCm:null,
+    serverCreatedAt:serverTimestamp(),...changes
+  });
+  const fitness = (uid,id,changes={}) => ({
+    schemaVersion:1,ownerUid:uid,id,kind:'fitness',date:'2025-01-03',notes:null,
+    testName:'KF1',maxSpeedKmh:12.5,vo2Max:42,vo2Unit:'ml/kg/min',vo2Source:'measured',durationSeconds:75,
+    serverCreatedAt:serverTimestamp(),...changes
+  });
+  await setAdmission('A',true,true,true);
+  await assertFails(setDoc(health(clients.A,'A',bodyId),body('A',bodyId)));
+  await assertFails(getDocs(query(scope(clients.A,'A'),limit(50))));
+  await env.withSecurityRulesDisabled(async (admin)=>{
+    await setDoc(doc(admin.firestore(),'syncAccess','A'),{enabled:true,healthRecords:true});
+    await setDoc(doc(admin.firestore(),'syncAccess','B'),{enabled:true,healthRecords:true});
+  });
+  await assertSucceeds(setDoc(health(clients.A,'A',bodyId),body('A',bodyId)));
+  await assertSucceeds(setDoc(health(clients.A,'A',fitnessId),fitness('A',fitnessId)));
+  await assertSucceeds(getDoc(health(clients.A,'A',bodyId)));
+  const queried=await assertSucceeds(getDocs(query(scope(clients.A,'A'),orderBy('date','desc'),limit(50))));
+  assert.equal(queried.size,2);
+  await assertFails(getDocs(query(scope(clients.A,'A'),limit(51))));
+  await assertFails(getDoc(health(clients.B,'A',bodyId)));
+  await assertFails(getDocs(query(scope(clients.B,'A'),limit(50))));
+  await assertFails(getDoc(health(clients.unverified,'A',bodyId)));
+  await assertFails(setDoc(health(clients.B,'A',first),body('A',first)));
+  await assertFails(setDoc(health(clients.A,'A',first),body('B',first)));
+  await assertFails(updateDoc(health(clients.A,'A',bodyId),{weightKg:90}));
+  await assertFails(deleteDoc(health(clients.A,'A',bodyId)));
+  const invalid = [
+    body('A',first,{bodyFatPercent:101}),
+    body('A',first,{muscleUnit:null}),
+    body('A',first,{muscleUnit:'percent',muscleMass:101}),
+    body('A',first,{weightKg:-1}),
+    body('A',first,{visceralFat:null}),
+    body('A',first,{extra:'unexpected'}),
+    fitness('A',first,{vo2Unit:'wrong'}),
+    fitness('A',first,{durationSeconds:1.5}),
+    fitness('A',first,{vo2Source:'guessed'}),
+    fitness('A',first,{vo2Max:null}),
+  ];
+  for (const candidate of invalid) await assertFails(setDoc(health(clients.A,'A',first),candidate));
+  await assertSucceeds(setDoc(health(clients.A,'A',first),body('A',first,{
+    weightKg:null,bodyFatPercent:null,muscleMass:null,muscleUnit:null,visceralFat:null,visceralUnit:null,waistCm:null
+  })));
+  await assertFails(setDoc(completed(clients.A,'A',bodyId),body('A',bodyId)));
+  await setAdmission('A',true,true,true);
+  await assertFails(getDoc(health(clients.A,'A',bodyId)));
+});
