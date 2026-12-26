@@ -70,7 +70,10 @@ revisions. Compact-entry coverage includes clearing a box, retaining gaps in a
 restored draft, shared decimal weight and preserving sets that need details.
 Progress tests cover actual session maxima and corresponding repetitions,
 missing measurements, recorded zero, personal records, valid changes, chart
-gaps, exercise search, narrow and wide layouts, and account isolation.
+gaps, actual elapsed date spacing, resistance-variant isolation (including
+unknown assistance and band levels), exercise search, narrow and wide layouts,
+and account isolation. Fractional repetition support requires a separately
+approved model/editor/wire compatibility change; see the project context audit.
 
 ## Build and preview
 

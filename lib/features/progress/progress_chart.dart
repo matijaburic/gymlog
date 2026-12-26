@@ -5,11 +5,25 @@ import 'package:material_ui/material_ui.dart';
 import '../workout/workout_draft.dart';
 import 'exercise_progress.dart';
 
-/// Each non-null measurement is drawn at its original session index. A
+/// Actual elapsed time, not session index, determines horizontal placement.
+/// All points (including missing measurements) define the axis. Equal time
+/// stamps share the same position; a single timestamp is centered.
+List<double> progressDateFractions(List<DateTime> dates) {
+  if (dates.isEmpty) return const [];
+  final first = dates.first.millisecondsSinceEpoch;
+  final span = dates.last.millisecondsSinceEpoch - first;
+  return [
+    for (final date in dates)
+      span == 0 ? .5 : (date.millisecondsSinceEpoch - first) / span,
+  ];
+}
+
+/// Each non-null measurement is drawn at its original session date. A
 /// missing measurement splits the line and never generates a zero point.
 List<List<int>> progressChartSegments(
   List<double?> values, {
   List<bool>? repetitionsOnly,
+  bool connect = true,
 }) {
   assert(repetitionsOnly == null || repetitionsOnly.length == values.length);
   final segments = <List<int>>[];
@@ -23,7 +37,7 @@ List<List<int>> progressChartSegments(
           repetitionsOnly[index] != repetitionsOnly[current.last]) {
         current = null;
       }
-      if (current == null) {
+      if (current == null || !connect) {
         current = [];
         segments.add(current);
       }
@@ -38,10 +52,14 @@ class ProgressChart extends StatelessWidget {
     super.key,
     required this.points,
     required this.repetitions,
+    this.comparable = true,
+    this.externalWeight = true,
   });
 
   final List<ExerciseProgressPoint> points;
   final bool repetitions;
+  final bool comparable;
+  final bool externalWeight;
 
   @override
   Widget build(BuildContext context) {
@@ -78,14 +96,16 @@ class ProgressChart extends StatelessWidget {
             else ...[
               Semantics(
                 label:
-                    '$title, po redoslijedu treninga. '
+                    '$title, prema datumima treninga. '
                     'Točne vrijednosti nalaze se u rezultatima ispod.',
                 child: SizedBox(
                   height: 164,
                   child: CustomPaint(
                     painter: _ProgressChartPainter(
                       values: values,
-                      repetitionsOnly: repetitions
+                      dates: points.map((point) => point.completedAt).toList(),
+                      connect: comparable,
+                      repetitionsOnly: repetitions && externalWeight
                           ? [for (final point in points) point.repetitionsOnly]
                           : null,
                       accent: repetitions ? colors.tertiary : colors.primary,
@@ -101,37 +121,44 @@ class ProgressChart extends StatelessWidget {
                   ),
                 ),
               ),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      locale.formatCompactDate(
-                        points.first.completedAt.toLocal(),
-                      ),
-                      style: theme.textTheme.bodySmall,
-                      textAlign: points.length == 1
-                          ? TextAlign.center
-                          : TextAlign.start,
-                    ),
-                  ),
-                  if (points.length > 1)
+              Padding(
+                padding: const EdgeInsets.only(left: 52, right: 8),
+                child: Row(
+                  children: [
                     Expanded(
                       child: Text(
                         locale.formatCompactDate(
-                          points.last.completedAt.toLocal(),
+                          points.first.completedAt.toLocal(),
                         ),
                         style: theme.textTheme.bodySmall,
-                        textAlign: TextAlign.end,
+                        textAlign: _singleDate(points)
+                            ? TextAlign.center
+                            : TextAlign.start,
                       ),
                     ),
-                ],
+                    if (!_singleDate(points))
+                      Expanded(
+                        child: Text(
+                          locale.formatCompactDate(
+                            points.last.completedAt.toLocal(),
+                          ),
+                          style: theme.textTheme.bodySmall,
+                          textAlign: TextAlign.end,
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ],
             const SizedBox(height: 8),
             Text(
               repetitions
-                  ? 'Ponavljanja u seriji s najvećom težinom; bez zapisane '
-                        'usporedive težine najveći zapisani broj prikazan je praznim kružićem.'
+                  ? !comparable
+                        ? 'Samo pojedinačni zapisi; otpor nije dovoljno određen za usporedbu.'
+                        : !externalWeight
+                        ? 'Najviše ponavljanja za odabranu varijantu po treningu. Praznine znače da nema mjerenja.'
+                        : 'Ponavljanja u seriji s najvećom težinom; bez zapisane '
+                              'usporedive težine najveći zapisani broj prikazan je praznim kružićem.'
                   : 'Stvarna težina po treningu. Praznine znače da mjerenje nije zapisano.',
               style: theme.textTheme.bodySmall,
             ),
@@ -142,9 +169,17 @@ class ProgressChart extends StatelessWidget {
   }
 }
 
+bool _singleDate(List<ExerciseProgressPoint> points) {
+  final a = points.first.completedAt.toLocal();
+  final b = points.last.completedAt.toLocal();
+  return a.year == b.year && a.month == b.month && a.day == b.day;
+}
+
 class _ProgressChartPainter extends CustomPainter {
   const _ProgressChartPainter({
     required this.values,
+    required this.dates,
+    required this.connect,
     this.repetitionsOnly,
     required this.accent,
     required this.grid,
@@ -152,6 +187,8 @@ class _ProgressChartPainter extends CustomPainter {
   });
 
   final List<double?> values;
+  final List<DateTime> dates;
+  final bool connect;
   final List<bool>? repetitionsOnly;
   final Color accent;
   final Color grid;
@@ -199,8 +236,9 @@ class _ProgressChartPainter extends CustomPainter {
       text.dispose();
     }
 
+    final fractions = progressDateFractions(dates);
     Offset position(int index) {
-      final fraction = values.length == 1 ? .5 : index / (values.length - 1);
+      final fraction = fractions[index];
       return Offset(
         chart.left + chart.width * fraction,
         chart.bottom - chart.height * ((values[index]! - minValue) / range),
@@ -221,6 +259,7 @@ class _ProgressChartPainter extends CustomPainter {
     for (final segment in progressChartSegments(
       values,
       repetitionsOnly: repetitionsOnly,
+      connect: connect,
     )) {
       final path = Path();
       for (final (offset, index) in segment.indexed) {
@@ -245,6 +284,8 @@ class _ProgressChartPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _ProgressChartPainter oldDelegate) =>
       oldDelegate.values != values ||
+      oldDelegate.dates != dates ||
+      oldDelegate.connect != connect ||
       oldDelegate.repetitionsOnly != repetitionsOnly ||
       oldDelegate.accent != accent ||
       oldDelegate.grid != grid ||

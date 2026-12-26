@@ -111,7 +111,12 @@ separate implementation after the Phase 4B pilot builds, independent of manual
 live recovery. The review candidate adds the Napredak screen with searchable
 catalog selection, actual max weight and corresponding repetitions by
 completed session, separate charts, current/previous results, personal records
-and valid kg/percentage changes. Missing measurements remain null. No e1RM,
+and valid kg/percentage changes. Resistance variants are separated by mode,
+exact assistance level and band label; ambiguous resistance has no record or
+connected trend. Charts use actual elapsed dates and keep missing values as
+gaps. Fractional repetitions are not implemented: see the compatibility audit
+in PROJECT_CONTEXT.md. A separate coordinated reader/writer upgrade is needed
+before importing fractional historical records. No e1RM,
 schema, synchronization, rules, signing, hosting or deployment changes.
 Implementation is not merged until the owner approves. Real-data import
 remains gated by Phase 4B recovery and signing backup.

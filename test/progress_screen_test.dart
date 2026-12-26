@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gymlog/app/gym_log.dart';
 import 'package:gymlog/core/backend.dart';
 import 'package:gymlog/features/progress/progress_chart.dart';
+import 'package:gymlog/features/progress/exercise_progress.dart';
 import 'package:gymlog/features/sync/account_controller.dart';
 import 'package:gymlog/features/workout/storage/workout_store.dart';
 import 'package:gymlog/features/workout/workout_session.dart';
@@ -96,7 +97,15 @@ void main() {
           const WorkoutSet(id: '2', weightKg: 10, repetitions: 8),
         ]),
       )
-      ..seed(session('b', 2, [const WorkoutSet(id: '3', repetitions: 10)]));
+      ..seed(
+        session('b', 2, [
+          const WorkoutSet(
+            id: '3',
+            resistanceMode: ResistanceMode.externalWeight,
+            repetitions: 10,
+          ),
+        ]),
+      );
     await openApp(tester, const Size(320, 568), store: store);
     await openProgress(tester);
     await chooseSquat(tester);
@@ -114,6 +123,77 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'Resistance selector separates records and suppresses unknown-level comparisons',
+    (tester) async {
+      final store = MemoryWorkoutStore()
+        ..seed(
+          session('a', 1, [
+            const WorkoutSet(
+              id: '1',
+              resistanceMode: ResistanceMode.bodyweight,
+              repetitions: 8,
+            ),
+            const WorkoutSet(
+              id: '2',
+              resistanceMode: ResistanceMode.assisted,
+              assistanceKg: 20,
+              repetitions: 15,
+            ),
+          ]),
+        )
+        ..seed(
+          session('b', 2, [
+            const WorkoutSet(
+              id: '3',
+              resistanceMode: ResistanceMode.assisted,
+              assistanceKg: 40,
+              repetitions: 40,
+            ),
+            const WorkoutSet(
+              id: '4',
+              resistanceMode: ResistanceMode.assisted,
+              repetitions: 99,
+            ),
+            const WorkoutSet(
+              id: '5',
+              resistanceMode: ResistanceMode.assisted,
+              repetitions: 77,
+            ),
+          ]),
+        );
+      await openApp(tester, const Size(320, 568), store: store);
+      await openProgress(tester);
+      await chooseSquat(tester);
+      final selector = find.byType(DropdownButton<ProgressVariant>);
+      expect(selector, findsOneWidget);
+      await tapVisible(tester, selector);
+      await tapVisible(tester, find.text('Vlastita težina').last);
+      expect(find.text('8 pon.'), findsWidgets);
+      expect(find.text('40 pon.'), findsNothing);
+      expect(find.text('99 pon.'), findsNothing);
+      final chart = tester.widget<ProgressChart>(find.byType(ProgressChart));
+      expect(chart.points.map((p) => p.repetitions), [8, null]);
+      await tapVisible(tester, selector);
+      await tapVisible(tester, find.text('Asistirano · pomoć 20 kg').last);
+      expect(find.text('15 pon.'), findsWidgets);
+      expect(find.text('40 pon.'), findsNothing);
+      await tapVisible(tester, selector);
+      await tapVisible(
+        tester,
+        find.text('Asistirano · pomoć nije zapisana · bez usporedbe').last,
+      );
+      expect(find.text('Osobni rekordi'), findsNothing);
+      expect(find.text('Zapisi treninga'), findsOneWidget);
+      expect(find.text('99 / 77 pon. po serijama'), findsWidgets);
+      expect(
+        tester.widget<ProgressChart>(find.byType(ProgressChart)).comparable,
+        isFalse,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('History failure is explicit and retry restores empty state', (
     tester,
@@ -140,6 +220,12 @@ void main() {
       ..seed(
         session('a', 1, [
           const WorkoutSet(id: '1', weightKg: 42, repetitions: 7),
+          const WorkoutSet(
+            id: 'band-a',
+            resistanceMode: ResistanceMode.band,
+            resistanceBand: 'Synthetic account A band',
+            repetitions: 14,
+          ),
         ]),
       )
       ..completionState = WorkoutSyncState.conflict
@@ -195,8 +281,17 @@ void main() {
       findsOneWidget,
     );
 
+    await tapVisible(tester, find.byType(DropdownButton<ProgressVariant>));
+    expect(
+      find.text('Elastična traka · Synthetic account A band'),
+      findsWidgets,
+    );
     auth.emit('B');
     await tester.pumpAndSettle();
+    expect(
+      find.text('Elastična traka · Synthetic account A band'),
+      findsNothing,
+    );
     expect(find.text('42 kg · 7 pon.'), findsNothing);
     expect(find.byType(ProgressChart), findsNothing);
     await chooseSquat(tester);

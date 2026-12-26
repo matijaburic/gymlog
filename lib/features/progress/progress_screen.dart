@@ -13,6 +13,7 @@ import '../workout/exercise_catalog.dart';
 import '../workout/storage/workout_store.dart';
 import '../workout/workout_controller.dart';
 import '../workout/workout_draft.dart';
+import '../workout/workout_session.dart';
 import 'exercise_progress.dart';
 import 'progress_chart.dart';
 
@@ -51,6 +52,7 @@ class _ScopedProgress extends ConsumerStatefulWidget {
 
 class _ScopedProgressState extends ConsumerState<_ScopedProgress> {
   String? _selectedId;
+  ProgressVariant? _selectedVariant;
 
   @override
   void initState() {
@@ -84,7 +86,10 @@ class _ScopedProgressState extends ConsumerState<_ScopedProgress> {
     );
     if (!mounted || result == null || (widget.access?.closed ?? false)) return;
     if (!identical(ref.read(workoutAccessProvider), widget.access)) return;
-    setState(() => _selectedId = result.id);
+    setState(() {
+      if (_selectedId != result.id) _selectedVariant = null;
+      _selectedId = result.id;
+    });
   }
 
   @override
@@ -201,6 +206,7 @@ class _ScopedProgressState extends ConsumerState<_ScopedProgress> {
                   eligibleSessions,
                   selected.id,
                   excludedSessionIds: conflicts,
+                  selectedVariant: _selectedVariant,
                 );
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -220,8 +226,32 @@ class _ScopedProgressState extends ConsumerState<_ScopedProgress> {
                             ? 'Rezultati će se prikazati nakon provjere stanja zapisa.'
                             : 'Nema završenih treninga s tom vježbom.',
                       )
-                    else
+                    else ...[
+                      if (progress.variants.length > 1)
+                        DropdownButton<ProgressVariant>(
+                          isExpanded: true,
+                          itemHeight: null,
+                          value: progress.variant,
+                          items: [
+                            for (final variant in progress.variants)
+                              DropdownMenuItem(
+                                value: variant,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 8,
+                                  ),
+                                  child: Text(_variantLabel(variant)),
+                                ),
+                              ),
+                          ],
+                          onChanged: (value) =>
+                              setState(() => _selectedVariant = value),
+                        )
+                      else
+                        Text(_variantLabel(progress.variant)),
+                      const SizedBox(height: 12),
                       _ProgressResults(progress: progress),
+                    ],
                   ],
                 );
               },
@@ -320,13 +350,47 @@ class _ProgressExercisePickerState extends State<_ProgressExercisePicker> {
   }
 }
 
-String _resultLabel(ExerciseProgressPoint? point) {
+String _variantLabel(ProgressVariant variant) {
+  final mode = switch (variant.mode) {
+    ResistanceMode.externalWeight => 'Vanjska težina',
+    ResistanceMode.bodyweight => 'Vlastita težina',
+    ResistanceMode.assisted => 'Asistirano',
+    ResistanceMode.band => 'Elastična traka',
+    null => 'Nepoznat otpor',
+  };
+  return [
+    mode,
+    if (variant.assistanceKg != null)
+      'pomoć ${formatMeasurement(variant.assistanceKg!)} kg'
+    else if (variant.mode == ResistanceMode.assisted)
+      'pomoć nije zapisana',
+    if (variant.band != null)
+      variant.band!
+    else if (variant.mode == ResistanceMode.band)
+      'vrsta nije zapisana',
+    if (variant.recordedWeight != null)
+      'zapisano ${formatMeasurement(variant.recordedWeight!)} kg',
+    if (!variant.comparable) 'bez usporedbe',
+  ].join(' · ');
+}
+
+String _resultLabel(ExerciseProgressPoint? point, ProgressVariant variant) {
   if (point == null) return '—';
+  if (!point.hasVariant) return 'Varijanta nije zabilježena';
+  if (!variant.comparable &&
+      point.uncomparedRepetitions.length > 1 &&
+      point.uncomparedRepetitions.any((value) => value != null)) {
+    return '${point.uncomparedRepetitions.map((value) => value?.toString() ?? '—').join(' / ')} pon. po serijama';
+  }
   final weight = point.weightKg;
   final repetitions = point.repetitions;
-  if (weight == null && repetitions == null) return 'Nema mjerenja';
+  if (weight == null && repetitions == null) {
+    return variant.comparable ? 'Nema mjerenja' : 'Nema jednoznačnog rezultata';
+  }
   if (weight == null) {
-    return '$repetitions pon. · težina nije zapisana';
+    return variant == externalProgressVariant
+        ? '$repetitions pon. · težina nije zapisana'
+        : '$repetitions pon.';
   }
   return '${formatMeasurement(weight)} kg · ${repetitions ?? '—'} pon.';
 }
@@ -350,6 +414,8 @@ class _ProgressResults extends StatelessWidget {
     final locale = MaterialLocalizations.of(context);
     final theme = Theme.of(context);
     String date(DateTime value) => locale.formatCompactDate(value.toLocal());
+    final variant = progress.variant;
+    final external = variant == externalProgressVariant;
     final record = progress.weightRecord;
     final repRecord = progress.repRecord;
     final current = progress.current;
@@ -358,52 +424,57 @@ class _ProgressResults extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _StatsCard(
-          title: 'Usporedba treninga',
+          title: variant.comparable ? 'Usporedba treninga' : 'Zapisi treninga',
           entries: [
             (
               'Prethodni rezultat',
-              _resultLabel(previous),
+              _resultLabel(previous, variant),
               previous == null ? null : date(previous.completedAt),
             ),
             (
               'Trenutačni rezultat',
-              _resultLabel(current),
+              _resultLabel(current, variant),
               current == null ? null : date(current.completedAt),
             ),
-            (
-              'Promjena težine',
-              _signedMeasurement(progress.weightChangeKg, ' kg'),
-              null,
-            ),
-            (
-              'Promjena (%)',
-              _signedMeasurement(progress.weightChangePercent, '%'),
-              null,
-            ),
+            if (external)
+              (
+                'Promjena težine',
+                _signedMeasurement(progress.weightChangeKg, ' kg'),
+                null,
+              ),
+            if (external)
+              (
+                'Promjena (%)',
+                _signedMeasurement(progress.weightChangePercent, '%'),
+                null,
+              ),
           ],
-          footer:
-              'Usporedba zadnja dva završena treninga s ovom vježbom. '
-              'Postotak se računa samo uz pozitivnu prethodnu težinu.',
+          footer: !variant.comparable
+              ? 'Otpor nije dovoljno određen. Zapisi se ne uspoređuju.'
+              : 'Zadnja dva završena treninga s ovom vježbom, za odabranu varijantu. '
+                    'Praznine se ne preskaču.${external ? ' Postotak se računa samo uz pozitivnu prethodnu težinu.' : ''}',
         ),
         const SizedBox(height: 12),
-        _StatsCard(
-          title: 'Osobni rekordi',
-          entries: [
-            (
-              'Najveća težina',
-              _resultLabel(record),
-              record == null ? null : date(record.completedAt),
-            ),
-            (
-              'Najviše ponavljanja',
-              repRecord == null ? '—' : '${repRecord.repetitions} pon.',
-              repRecord == null
-                  ? null
-                  : '${date(repRecord.completedAt)} · ${repRecord.weightKg == null ? 'bez usporedive težine' : '${formatMeasurement(repRecord.weightKg!)} kg'}',
-            ),
-          ],
-          footer: 'Stvarno zapisane serije, bez procijenjenih maksimuma.',
-        ),
+        if (variant.comparable)
+          _StatsCard(
+            title: 'Osobni rekordi',
+            entries: [
+              if (external)
+                (
+                  'Najveća težina',
+                  _resultLabel(record, variant),
+                  record == null ? null : date(record.completedAt),
+                ),
+              (
+                'Najviše ponavljanja',
+                repRecord == null ? '—' : '${repRecord.repetitions} pon.',
+                repRecord == null
+                    ? null
+                    : '${date(repRecord.completedAt)} · ${repRecord.weightKg == null ? _variantLabel(variant) : '${formatMeasurement(repRecord.weightKg!)} kg'}',
+              ),
+            ],
+            footer: 'Stvarno zapisane serije samo za odabranu varijantu, bez procijenjenih maksimuma.',
+          ),
         const SizedBox(height: 12),
         LayoutBuilder(
           builder: (context, constraints) {
@@ -414,7 +485,10 @@ class _ProgressResults extends StatelessWidget {
             final reps = ProgressChart(
               points: progress.points,
               repetitions: true,
+              comparable: variant.comparable,
+              externalWeight: external,
             );
+            if (!external) return reps;
             return constraints.maxWidth >= 700
                 ? Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -445,11 +519,11 @@ class _ProgressResults extends StatelessWidget {
             margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(
               key: ValueKey(point.sessionId),
-              title: Text(_resultLabel(point)),
+              title: Text(_resultLabel(point, variant)),
               subtitle: Text(
                 locale.formatFullDate(point.completedAt.toLocal()),
               ),
-              trailing: point.repetitionsOnly
+              trailing: external && point.repetitionsOnly
                   ? const Tooltip(
                       message: 'Najviše ponavljanja bez usporedive težine',
                       child: Icon(Icons.info_outline),
