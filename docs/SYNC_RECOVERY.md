@@ -13,8 +13,8 @@ copies the original session payloads, IDs, timestamps, and single draft slot
 and revision into `local-only` in the upgrade transaction. Raw editor
 strings, ordered sets and compact slot metadata remain in their original
 payloads. Migration errors roll back rather than resetting storage. The
-browser closes connections on a version change. The fractional repetition
-review candidate introduces schema version 3 as a reader barrier: upgrading
+browser closes connections on a version change. The merged fractional repetition
+feature introduces schema version 3 as a reader barrier: upgrading
 version 2 changes only metadata, without touching payloads, revisions, IDs,
 scopes or admission data. Direct version 1 upgrades perform the same scoped
 copy transaction. SQLite downgrade and old IndexedDB open requests fail
@@ -52,6 +52,21 @@ authorized Firestore operations. An operation that already committed stays
 committed, and an administrator cannot use this mechanism to erase an offline
 device's local files.
 [Firebase session behavior](https://firebase.google.com/docs/auth/admin/manage-sessions).
+
+### Configured APK startup recovery
+
+Configured APK +6 passed build/signature checks but the owner observed
+`Sinkronizacija nije konfigurirana` before local history could be opened.
+The pinned native Firestore platform uses `Firebase.app()` to construct its
+initial delegate, even for an explicitly named app. Without native config
+there is no default app. The pending fix initializes the default with the
+same validated options before accessing Firestore, retaining the existing
+named Firebase app and account scopes. Never clear storage or uninstall on
+this screen. After an approved matching-signer upgrade, open Profil →
+Nastavi lokalno while signed out and verify existing history and draft
+retention. A bootstrap failure continues to fail closed; do not bypass the
+account gate or expose another account's records. No cloud flag, rule or
+storage changes are required for this fix.
 
 ## Sync and recovery semantics
 
@@ -110,8 +125,8 @@ it safely. The rules test and Dart validation test exercise this boundary.
 
 ## Fractional repetition rollout
 
-This is proposed code in the fractional repetition review candidate, **not a
-live Firebase change**. Wire v1 remains integer-only and completely compatible
+The fractional repetition code is merged in PR #16, **not a live Firebase
+rule change**. Wire v1 remains integer-only and completely compatible
 with existing rows. Wire v2 uses the same fields, owner path and stable
 immutable session ID, with at least one actual fractional repetition. The
 new decoder accepts canonical v1/v2 records and rejects malformed/unknown

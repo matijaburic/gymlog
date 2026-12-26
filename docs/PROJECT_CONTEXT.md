@@ -245,9 +245,9 @@ verification status.
 exercise-specific Napredak screen. The owner authorized this separate trial
 after the configured builds, without waiting for manual recovery or hosting.
 The owner approved and merged [PR #14](https://github.com/matijaburic/gymlog/pull/14)
-on 2026-12-26 (main commit `bef4458`). The signed pilot APK +6 was explicitly
-postponed until a separately reviewed fractional repetition feature. No new
-APK, deployment or release was performed.
+on 2026-12-26 (main commit `bef4458`). The signed pilot APK +6 was later
+approved together with the merged fractional repetition feature. No public
+release or deployment occurred.
 
 - Read completed workouts only from the existing account-scoped history
   provider. Reuse its access gate and recovery state; hide data during
@@ -288,12 +288,18 @@ APK, deployment or release was performed.
   a positive earlier load. Personal records and statistics use actual stored
   measurements. Preserve Croatian UI, themes and responsive layout.
 
-## Fractional repetitions — owner-approved requirement (review candidate)
+## Fractional repetitions — merged; configured startup correction pending
 
 [Issue #15](https://github.com/matijaburic/gymlog/issues/15) supersedes the
 previous compatibility audit. The owner confirmed that 4.5 denotes four full
-repetitions and one partial repetition. The proposed separate PR implements
-the feature without changing signing or publishing any app or rules.
+repetitions and one partial repetition. [PR #16](https://github.com/matijaburic/gymlog/pull/16) merged with owner
+approval on 2026-12-26. Signed Firebase APK +6 was then built and delivered
+privately; its configured startup failed on the owner device. The native
+FlutterFire Firestore delegate requires a default Firebase app even when
+using a named app. The pending correction ([issue #17](https://github.com/matijaburic/gymlog/issues/17))
+initializes the same project as default before plugin use while preserving the original named app for Auth
+and Firestore. No workout storage, scope, signer, rule or rollout changes.
+Manual in-place upgrade and local-history retention remain unverified.
 
 - `WorkoutSet.repetitions` uses a nullable numeric value; existing integers,
   explicit zero and null retain their meaning. Exactly integral values are
@@ -315,7 +321,7 @@ the feature without changing signing or publishing any app or rules.
   metadata changes, no rows or workout payloads are rewritten. Version 1
   still uses the existing transactional scoped migration. Old readers fail
   rather than read or write a database containing fractions.
-- Cloud wire schema 1 remains the integer-only format; the candidate writes
+- Cloud wire schema 1 remains the integer-only format; the implementation writes
   schema 2 only if a session contains a true fractional repetition. The new
   decoder accepts strict canonical v1/v2 envelopes and rejects invalid or
   unknown versions. Both share the immutable original document ID and owner
@@ -335,7 +341,7 @@ the feature without changing signing or publishing any app or rules.
   synthetic account, and test cross-device fractional recovery plus stale
   clients. Disable the capability to pause new v2 creates; do not roll back
   readers or downgrade local storage. Production rules/admission and actual
-  data are not changed by this PR. See [the runbook](SYNC_RECOVERY.md) for
+  data remain unchanged. See [the runbook](SYNC_RECOVERY.md) for
   the rollout and rollback procedure.
 
 Real training notes remain private and unmodified. Import only with owner
