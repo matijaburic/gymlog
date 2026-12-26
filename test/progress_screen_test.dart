@@ -66,6 +66,9 @@ void main() {
       await openProgress(tester);
       await chooseSquat(tester);
 
+      expect(find.text('52,5 kg · 20,75 pon. ukupno'), findsOneWidget);
+      expect(find.text('50 kg · 10 pon. ukupno'), findsOneWidget);
+      // The maximum-weight personal record keeps the actual best-set reps.
       expect(find.text('52,5 kg · 8,5 pon.'), findsWidgets);
       expect(find.text('50 kg · 10 pon.'), findsWidgets);
       expect(find.text('+2,5 kg'), findsOneWidget);
@@ -147,6 +150,8 @@ void main() {
     await openApp(tester, const Size(320, 568), store: store);
     await openProgress(tester);
     await chooseSquat(tester);
+    expect(find.text('12,5 kg · 8 pon. ukupno'), findsOneWidget);
+    expect(find.text('10 pon. ukupno · težina nije zapisana'), findsOneWidget);
     expect(find.text('12,5 kg · — pon.'), findsWidgets);
     expect(find.text('10 pon. · težina nije zapisana'), findsWidgets);
     expect(find.text('0 kg · 10 pon.'), findsNothing);
@@ -209,6 +214,11 @@ void main() {
       expect(selector, findsOneWidget);
       await tapVisible(tester, selector);
       await tapVisible(tester, find.text('Vlastita težina').last);
+      expect(find.text('23 pon. ukupno'), findsOneWidget);
+      expect(
+        find.text('216 pon. ukupno · Varijanta nije zabilježena'),
+        findsOneWidget,
+      );
       expect(find.text('8 pon.'), findsWidgets);
       expect(find.text('40 pon.'), findsNothing);
       expect(find.text('99 pon.'), findsNothing);
@@ -216,6 +226,11 @@ void main() {
       expect(chart.points.map((p) => p.repetitions), [8, null]);
       await tapVisible(tester, selector);
       await tapVisible(tester, find.text('Asistirano · pomoć 20 kg').last);
+      expect(find.text('23 pon. ukupno'), findsOneWidget);
+      expect(
+        find.text('216 pon. ukupno · Varijanta nije zabilježena'),
+        findsOneWidget,
+      );
       expect(find.text('15 pon.'), findsWidgets);
       expect(find.text('40 pon.'), findsNothing);
       await tapVisible(tester, selector);
@@ -225,6 +240,7 @@ void main() {
       );
       expect(find.text('Osobni rekordi'), findsNothing);
       expect(find.text('Zapisi treninga'), findsOneWidget);
+      expect(find.text('216 pon. ukupno'), findsOneWidget);
       expect(find.text('99 / 77 pon. po serijama'), findsWidgets);
       expect(
         tester.widget<ProgressChart>(find.byType(ProgressChart)).comparable,
@@ -233,6 +249,25 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('Comparison distinguishes explicit zero and missing totals', (
+    tester,
+  ) async {
+    final store = MemoryWorkoutStore()
+      ..seed(session('a', 1, [const WorkoutSet(id: '1', weightKg: 12)]))
+      ..seed(
+        session('b', 2, [
+          const WorkoutSet(id: '2', weightKg: 12.5, repetitions: 0),
+        ]),
+      );
+    await openApp(tester, const Size(390, 844), store: store);
+    await openProgress(tester);
+    await chooseSquat(tester);
+    expect(find.text('12 kg · — pon. ukupno'), findsOneWidget);
+    expect(find.text('12,5 kg · 0 pon. ukupno'), findsOneWidget);
+    expect(find.text('12,5 kg · 0 pon.'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('History failure is explicit and retry restores empty state', (
     tester,
@@ -313,6 +348,7 @@ void main() {
     auth.emit('A');
     await tester.pumpAndSettle();
     await chooseSquat(tester);
+    expect(find.text('42 kg · 21 pon. ukupno'), findsOneWidget);
     expect(find.text('42 kg · 7 pon.'), findsWidgets);
     expect(find.text('999 kg · 7 pon.'), findsNothing);
     expect(
@@ -337,6 +373,7 @@ void main() {
       find.text('Elastična traka · Synthetic account A band'),
       findsNothing,
     );
+    expect(find.text('42 kg · 21 pon. ukupno'), findsNothing);
     expect(find.text('42 kg · 7 pon.'), findsNothing);
     expect(find.text('Ukupno ponavljanja: 21'), findsNothing);
     expect(
@@ -346,6 +383,7 @@ void main() {
     expect(find.byType(ProgressChart), findsNothing);
     await chooseSquat(tester);
     expect(find.text('25 kg · 6 pon.'), findsWidgets);
+    expect(find.text('42 kg · 21 pon. ukupno'), findsNothing);
     expect(find.text('42 kg · 7 pon.'), findsNothing);
     auth.emit(null);
     await tester.pumpAndSettle();

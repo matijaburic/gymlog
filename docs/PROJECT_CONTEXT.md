@@ -307,7 +307,25 @@ measurements and resistance metadata. Expandable per-workout results also
 provide access to the same details, including missing-value workouts.
 Detail selection stays inline in the active account scope; no data
 model, serialization, synchronization, signing or Firebase change.
-Pending merge of the focused implementation for issue #19.
+[PR #20](https://github.com/matijaburic/gymlog/pull/20) merged with owner
+approval after independent review on 2026-12-26. Configured signed APK +8
+passed 77 Flutter tests and persistent certificate verification. The owner
+confirmed the new chart and set drill-down display on the device; the
+comparison and axis labels require the follow-up below.
+
+### Owner clarification — comparison totals and integer axis ticks (issue #21)
+
+[Issue #21](https://github.com/matijaburic/gymlog/issues/21) clarifies that
+the previous/current workout comparison must display the same total
+repetitions as the repetitions chart, summing all recorded sets across
+resistance variants (including fractions and explicit zero, not inventing
+missing repetitions). The maximum actual external weight, kg/percentage
+changes and personal records retain their existing semantics. Both progress
+charts use whole-number Y-axis tick values at their actual coordinates,
+with readable spacing enclosing the data. Fractional data points, exact
+totals and per-set details are never rounded. No storage, Firebase, sync,
+signing, or rules changes. Pending focused PR review and owner-approved
+merge.
 
 ## Fractional repetitions — merged; configured startup correction merged
 
