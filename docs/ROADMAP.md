@@ -88,16 +88,38 @@ status.
   passed formatting, analysis, all 48 tests, and exact signer verification.
   The owner confirmed the in-place update retained completed workouts.
   Legacy schema migration and draft/theme retention remain separately unverified.
-  Next: owner-approved protected configured Android and Web pilot builds;
-  encrypted artifact delivery, verified test account and admission, live
-  Android-to-fresh-Web recovery and reverse direction, offline/restart,
-  Web same-origin migration and stale-tab behavior, independent recoverable
-  signing backup. No actual configured build, admission or recovery yet.
+  The owner-approved configured-build [PR #12](https://github.com/matijaburic/gymlog/pull/12)
+  is merged. The separate [Web pilot](https://github.com/matijaburic/gymlog/actions/runs/51862632441)
+  and [signed Android +5 pilot](https://github.com/matijaburic/gymlog/actions/runs/51863258380)
+  passed formatting, analysis and all 48 Flutter tests. Encrypted artifacts
+  were independently decrypted; the actual Android app ID, versionCode and
+  approved signer were verified and the APK was delivered privately.
+  Next: verified test account and admission, live Android-to-fresh-Web
+  recovery and reverse direction, offline/restart, Web same-origin migration
+  and stale-tab behavior, independent recoverable signing backup. No live
+  admission or recovery yet.
   Keep actual Firebase client config outside Git and plaintext public artifacts.
   No release or deployment until explicit owner approval.
 - Use synthetic data until verified account recovery and an in-place signed
   upgrade have both passed. Phase 5 starts only with owner authorization
   after those gates and the independent owner-held signing-key backup pass.
+
+## Exercise progress analytics — independent trial (pending approval)
+
+[Issue #13](https://github.com/matijaburic/gymlog/issues/13) is authorized as a
+separate implementation after the Phase 4B pilot builds, independent of manual
+live recovery. The review candidate adds the Napredak screen with searchable
+catalog selection, actual max weight and corresponding repetitions by
+completed session, separate charts, current/previous results, personal records
+and valid kg/percentage changes. Resistance variants are separated by mode,
+exact assistance level and band label; ambiguous resistance has no record or
+connected trend. Charts use actual elapsed dates and keep missing values as
+gaps. Fractional repetitions are not implemented: see the compatibility audit
+in PROJECT_CONTEXT.md. A separate coordinated reader/writer upgrade is needed
+before importing fractional historical records. No e1RM,
+schema, synchronization, rules, signing, hosting or deployment changes.
+Implementation is not merged until the owner approves. Real-data import
+remains gated by Phase 4B recovery and signing backup.
 
 ## Phase 5 — historical workout import (planned)
 
@@ -130,5 +152,5 @@ before extending the architecture. Do not implement future features early.
 ## Other planned or deferred work
 
 - Custom exercise creation and persistence.
-- Completed workout editing and progress analytics.
+- Completed workout editing and further progress analytics.
 - Offline PWA startup.

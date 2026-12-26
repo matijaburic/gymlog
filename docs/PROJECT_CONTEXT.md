@@ -224,11 +224,99 @@ verification status.
   client identifiers, and uploads only encrypted configured artifacts for an
   explicitly supplied public recipient certificate. The private recipient key
   stays outside GitHub. The ordinary debug Android and Web workflows and
-  default local-only signed APK remain independent. Actual environment setup,
-  protected runs and private delivery remain pending validation.
-  No Firebase client configuration, private credentials, real data or signing
-  key backup is committed or included in a plaintext public artifact.
+  default local-only signed APK remain independent. [PR #12](https://github.com/matijaburic/gymlog/pull/12)
+  is merged. Both configured [Web](https://github.com/matijaburic/gymlog/actions/runs/51862632441)
+  and [signed Android +5](https://github.com/matijaburic/gymlog/actions/runs/51863258380)
+  pilots passed formatting, analysis, all 48 Flutter tests and encrypted
+  artifact delivery. Independent decryption and APK verification confirmed the
+  approved signer, app ID and versionCode 5. The APK was delivered privately.
+  Live recovery, verified pilot account/admission and independent signing
+  backup are still pending. No Firebase client configuration, private
+  credentials, real data or signing key backup is committed or included in a
+  plaintext public artifact.
 - When the repository becomes private, recheck GitHub plan support for
   environments, secrets, approvals and build minutes before changing visibility.
   Plan Play App Signing and a recoverable signing key before any publication.
   A different certificate cannot upgrade an existing sideloaded install in place.
+
+## Exercise progress analytics — owner-approved independent implementation trial
+
+[Issue #13](https://github.com/matijaburic/gymlog/issues/13) defines the first
+exercise-specific Napredak screen. The owner authorized this separate trial
+after the configured builds, without waiting for manual recovery or hosting.
+The implementation is proposed for review, not merged or deployed.
+
+- Read completed workouts only from the existing account-scoped history
+  provider. Reuse its access gate and recovery state; hide data during
+  transitions, reset selection when the access activation changes, and
+  exclude conflicting or not-yet-classified account records. Local-only data
+  remains local-only. No schema, Firebase, sync, rules or signing changes.
+- Select an exercise by stable catalog ID using the existing diacritic-insensitive
+  search, then select an observed resistance variant when multiple variants
+  exist. A recorded external load (including legacy weight-only entries) is
+  comparable to other external loads, not to bodyweight, assistance or bands.
+  Bodyweight, exact assistance kilograms and exact recorded band labels form
+  distinct groups. A band label identifies only that recorded variant, not a
+  calibrated resistance. Missing levels, unspecified resistance with no
+  recorded external load, and mixed/ambiguous resistance metadata are
+  descriptive only: no personal record, trend line or aggregated maximum.
+  Do not infer body mass, assistance-to-load conversions or e1RM. The current
+  logging editors do not expose resistance mode/assistance/band entry; this
+  read-only projection uses existing stored metadata, not guesses about a
+  legacy exercise name or a blank weight.
+- Each completed workout containing the exercise contributes one date to the
+  selected variant's timeline; other variants and missing measurements leave
+  gaps. Use the maximum actual external weight; for ties, prefer recorded
+  repetitions and then original set order. Keep the repetition count of that
+  same set, including null. For a known non-external variant, plot the highest
+  recorded repetitions in that variant only. Keep the weight record and
+  repetition record within the selected comparable group. Unknown resistance
+  can show an isolated single measured repetition value, and lists the recorded
+  counts of multiple sets in order as text (including missing values), but
+  never a record or a maximum across potentially different sets.
+- Charts use elapsed time between workout completion timestamps instead of
+  equal session spacing. Equal timestamps share the same horizontal position,
+  and a single timestamp is centered. Null values split lines; the full
+  exercise timeline (including missing values) defines the date range. Exact
+  per-session values remain accessible as text.
+- Compare the last two completed workouts containing the selected exercise
+  without skipping missing measurements or substituting other variants.
+  Weight change requires two recorded external loads; percent change requires
+  a positive earlier load. Personal records and statistics use actual stored
+  measurements. Preserve Croatian UI, themes and responsive layout.
+
+### Fractional repetitions — compatibility audit (not implemented)
+
+The existing `WorkoutSet.repetitions` is `int?`; `fromMap` casts the
+field to `int?`. The compact controller also casts to `int?`; both the
+compact and detailed editors use whole-number parsing, integer keyboards and
+whole-number validation messages. Draft/prefill and history reuse the model
+and formatter. The progress projection and repetition record are integer typed.
+The sync wire schema v1 validates repetitions in its nonnegative safe-integer
+field set; older clients reject fractional payloads or fail to decode them.
+Firestore rules currently validate the top-level immutable workout envelope,
+not individual set numeric types. Do not rely on that permissiveness to
+introduce fractional values.
+
+A separate owner-approved compatibility change is required before importing or
+writing fractional repetitions. Plan:
+- Widen the domain and analytics types to finite nonnegative numbers (preserve
+  integer values, explicit zero and null; accept actual decimal fractions).
+  Never round, truncate or silently coerce historical values. Audit the safe
+  numeric range and format/parse decimal comma and dot consistently.
+- Update both editors, input keyboards/error text, compact controller, draft
+  restore, prefill, history and records/charts; keep four optional set slots.
+- Android SQLite and Web IndexedDB persist session JSON strings, not typed
+  repetition columns. Existing integer JSON is readable by a widened decoder;
+  no destructive physical database migration or bulk rewrite is needed.
+  Keep stable IDs, timestamps, order and immutable completed workout documents.
+- Design an explicit wire compatibility/version rollout (including remote
+  decoder validation, rules if version changes, and recovery/old-client
+  behavior). Upgrade Android and Web readers before enabling fractional
+  writes; old versions cannot safely read them. Preserve integer schema v1
+  records, document rollback limitations, test cross-version compatibility,
+  offline drafts, restore and live cross-device recovery with synthetic data.
+  Do not modify Firebase or signing in this PR.
+- Validate the private historical import source for fractional repetitions;
+  preserve originals until support is verified. No personal data is committed,
+  imported or rewritten by this audit.
