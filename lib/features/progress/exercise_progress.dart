@@ -50,6 +50,34 @@ ProgressVariant _variantFor(WorkoutSet set) {
   );
 }
 
+/// Actual metrics, with explicit units and partial-total metadata.
+enum ProgressMetric {
+  totalReps('Ukupno ponavljanja', 'pon.'),
+  activeDuration('Ukupno aktivno trajanje', 's'),
+  longestSet('Najdulja serija', 's'),
+  maxSpeed('Najveća zapisana brzina', 'km/h'),
+  totalDistance('Ukupna udaljenost', 'm'),
+  maxCadence('Najveća zapisana kadenca', 'RPM'),
+  maxLoad('Najveće opterećenje', 'kg'),
+  carryWeight('Najveća ukupna nošena težina', 'kg'),
+  jumpHeight('Najveća visina skoka', 'cm'),
+  boxHeight('Najveća visina kutije', 'cm');
+
+  const ProgressMetric(this.label, this.unit);
+  final String label;
+  final String unit;
+}
+
+class MetricReading {
+  const MetricReading(this.label, {this.partial = false});
+  final String label;
+  final bool partial;
+  double? get value => double.tryParse(label.replaceAll(',', '.'));
+  String get display => partial ? '$label (djelomično)' : label;
+  String withUnit(String unit) =>
+      '$label $unit${partial ? ' (djelomično)' : ''}';
+}
+
 /// One exercise result from one completed workout. A null value means that
 /// measurement was not recorded, rather than a recorded zero.
 class ExerciseProgressPoint {
@@ -62,6 +90,8 @@ class ExerciseProgressPoint {
     this.uncomparedRepetitions = const [],
     this.sets = const [],
     this.totalRepetitionsLabel,
+    this.totalRepetitionsPartial = false,
+    this.metrics = const {},
   });
 
   final String sessionId;
@@ -79,6 +109,11 @@ class ExerciseProgressPoint {
   /// Null means no repetitions were recorded. The chart uses a double only
   /// for coordinates, not for the displayed total.
   final String? totalRepetitionsLabel;
+  final bool totalRepetitionsPartial;
+  final Map<ProgressMetric, MetricReading> metrics;
+  String get totalRepetitionsDisplay => totalRepetitionsLabel == null
+      ? '—'
+      : '${totalRepetitionsLabel!}${totalRepetitionsPartial ? ' (djelomično)' : ''}';
 
   double? get totalRepetitions => totalRepetitionsLabel == null
       ? null
@@ -170,11 +205,10 @@ num? _recordedReps(WorkoutSet set) {
 
 /// Sum the accepted decimal representations rather than accumulating binary
 /// floating-point errors (for example 0.1 + 0.2 must display as 0.3).
-String? _sumRecordedRepetitions(Iterable<WorkoutSet> sets) {
+String? exactRecordedSum(Iterable<num?> values) {
   BigInt? sum;
   var scale = 0;
-  for (final set in sets) {
-    final reps = _recordedReps(set);
+  for (final reps in values) {
     if (reps == null) continue;
     final parts = formatMeasurement(reps).split(',');
     final decimals = parts.length == 2 ? parts.last.length : 0;
@@ -296,7 +330,10 @@ ExerciseProgress calculateExerciseProgress(
         repetitions: reps,
         hasVariant: sets.isNotEmpty,
         sets: List.unmodifiable(entry.sets),
-        totalRepetitionsLabel: _sumRecordedRepetitions(entry.sets),
+        totalRepetitionsLabel: exactRecordedSum(entry.sets.map(_recordedReps)),
+        totalRepetitionsPartial:
+            entry.sets.any((set) => _recordedReps(set) != null) &&
+            entry.sets.any((set) => _recordedReps(set) == null),
         uncomparedRepetitions: variant.comparable
             ? const []
             : List.unmodifiable(sets.map(_recordedReps)),

@@ -15,6 +15,7 @@ import '../workout/workout_controller.dart';
 import '../workout/workout_draft.dart';
 import '../workout/workout_session.dart';
 import 'exercise_progress.dart';
+import 'modality_progress.dart';
 import 'progress_chart.dart';
 import 'progress_set_details.dart';
 
@@ -54,6 +55,7 @@ class _ScopedProgress extends ConsumerStatefulWidget {
 class _ScopedProgressState extends ConsumerState<_ScopedProgress> {
   String? _selectedId;
   ProgressVariant? _selectedVariant;
+  CarryVariant? _selectedCarry;
 
   @override
   void initState() {
@@ -88,7 +90,10 @@ class _ScopedProgressState extends ConsumerState<_ScopedProgress> {
     if (!mounted || result == null || (widget.access?.closed ?? false)) return;
     if (!identical(ref.read(workoutAccessProvider), widget.access)) return;
     setState(() {
-      if (_selectedId != result.id) _selectedVariant = null;
+      if (_selectedId != result.id) {
+        _selectedVariant = null;
+        _selectedCarry = null;
+      }
       _selectedId = result.id;
     });
   }
@@ -203,6 +208,58 @@ class _ScopedProgressState extends ConsumerState<_ScopedProgress> {
                           .toList();
                 final waitingForStatus =
                     eligibleSessions.length < sessions.length;
+                if (metricsFor(selected.measurementProfile).isNotEmpty) {
+                  final modality = calculateModalityProgress(
+                    eligibleSessions,
+                    selected.id,
+                    selected.measurementProfile,
+                    excludedSessionIds: conflicts,
+                    selectedCarry: _selectedCarry,
+                  );
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (waitingForStatus)
+                        const Text(
+                          'Čeka provjeru stanja nekih treninga. Napredak možda nije potpun.',
+                        ),
+                      if (modality.points.isEmpty)
+                        const EmptyPanel(
+                          icon: Icons.insights,
+                          title: 'Još nema podataka',
+                          message: 'Nema završenih treninga s tom vježbom.',
+                        )
+                      else ...[
+                        if (modality.carries.length > 1)
+                          DropdownButton<CarryVariant>(
+                            isExpanded: true,
+                            itemHeight: null,
+                            value: modality.selectedCarry,
+                            items: [
+                              for (final variant in modality.carries)
+                                DropdownMenuItem(
+                                  value: variant,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 8,
+                                    ),
+                                    child: Text(carryVariantLabel(variant)),
+                                  ),
+                                ),
+                            ],
+                            onChanged: (value) =>
+                                setState(() => _selectedCarry = value),
+                          )
+                        else if (modality.selectedCarry case final carry?)
+                          Text(carryVariantLabel(carry)),
+                        _ModalityResults(
+                          key: ValueKey((selected.id, modality.selectedCarry)),
+                          progress: modality,
+                        ),
+                      ],
+                    ],
+                  );
+                }
                 final progress = calculateExerciseProgress(
                   eligibleSessions,
                   selected.id,
@@ -410,7 +467,7 @@ String _comparisonResultLabel(
   final weight = point.weightKg;
   return [
     if (weight != null) '${formatMeasurement(weight)} kg',
-    '$total pon. ukupno',
+    '$total pon. ukupno${point.totalRepetitionsPartial ? ' (djelomično)' : ''}',
     if (!point.hasVariant)
       'Varijanta nije zabilježena'
     else if (variant == externalProgressVariant && weight == null)
@@ -549,11 +606,128 @@ class _ProgressResults extends StatelessWidget {
               title: Text(_resultLabel(point, variant)),
               subtitle: Text(
                 '${locale.formatFullDate(point.completedAt.toLocal())} · '
-                'Ukupno: ${point.totalRepetitionsLabel ?? '—'} pon.',
+                'Ukupno: ${point.totalRepetitionsLabel ?? '—'} pon.${point.totalRepetitionsPartial ? ' (djelomično)' : ''}',
               ),
               childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
               children: [ProgressSetDetails(point: point)],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _ModalityResults extends StatelessWidget {
+  const _ModalityResults({super.key, required this.progress});
+  final ModalityProgress progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final points = progress.points;
+    final profile = progress.profile;
+    final metrics = metricsFor(profile);
+    final locale = MaterialLocalizations.of(context);
+    String date(DateTime value) => locale.formatCompactDate(value.toLocal());
+    String reading(ExerciseProgressPoint? point, ProgressMetric metric) =>
+        point?.metrics[metric]?.withUnit(metric.unit) ?? '—';
+    String summary(ExerciseProgressPoint? point) => point == null
+        ? '—'
+        : [
+            for (final metric in metrics)
+              if (point.metrics.containsKey(metric))
+                '${metric.label}: ${reading(point, metric)}',
+          ].join(' · ');
+    final current = points.lastOrNull;
+    final previous = points.length > 1 ? points[points.length - 2] : null;
+    final carryRecord = progress.carryRecord;
+    final longest = profile == MeasurementProfile.isometric
+        ? progress.record(ProgressMetric.longestSet)
+        : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 12),
+        _StatsCard(
+          title: 'Usporedba treninga',
+          entries: [
+            (
+              'Prethodni rezultat',
+              previous == null
+                  ? '—'
+                  : (summary(previous).isEmpty
+                        ? 'Nema mjerenja'
+                        : summary(previous)),
+              previous == null ? null : date(previous.completedAt),
+            ),
+            (
+              'Trenutačni rezultat',
+              current == null
+                  ? '—'
+                  : (summary(current).isEmpty
+                        ? 'Nema mjerenja'
+                        : summary(current)),
+              current == null ? null : date(current.completedAt),
+            ),
+          ],
+          footer: profile == MeasurementProfile.loadedCarry
+              ? 'Samo odabrana konfiguracija nošenja. Nepoznate konfiguracije nisu usporedivi rekordi.'
+              : 'Samo stvarno zapisana mjerenja. Odmor nije aktivno trajanje; djelomični zbrojevi nisu potpuni rezultati.',
+        ),
+        if (carryRecord != null || longest != null) ...[
+          const SizedBox(height: 12),
+          _StatsCard(
+            title: 'Osobni rekordi',
+            entries: [
+              if (carryRecord != null)
+                (
+                  'Najveća ukupna nošena težina',
+                  reading(carryRecord, ProgressMetric.carryWeight),
+                  date(carryRecord.completedAt),
+                ),
+              if (longest != null)
+                (
+                  'Najdulja serija',
+                  reading(longest, ProgressMetric.longestSet),
+                  date(longest.completedAt),
+                ),
+            ],
+            footer: 'Stvarna zapisana mjerenja; trajanje i težina ne procjenjuju se jedno iz drugog.',
+          ),
+        ],
+        for (final metric in metrics) ...[
+          const SizedBox(height: 12),
+          ProgressChart(
+            key: ValueKey(metric),
+            points: points,
+            repetitions: metric == ProgressMetric.totalReps,
+            metric: metric,
+            profile: profile,
+            comparable:
+                profile != MeasurementProfile.loadedCarry ||
+                (progress.selectedCarry != null &&
+                    comparableCarry(progress.selectedCarry!)),
+          ),
+        ],
+        const SizedBox(height: 20),
+        Text(
+          'Rezultati po treningu',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        for (final point in points.reversed)
+          Card(
+            color: Theme.of(context).colorScheme.surfaceContainer,
+            child: ExpansionTile(
+              key: ValueKey(point.sessionId),
+              title: Text(
+                summary(point).isEmpty ? 'Nema mjerenja' : summary(point),
+              ),
+              subtitle: Text(
+                locale.formatFullDate(point.completedAt.toLocal()),
+              ),
+              childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [ProgressSetDetails(point: point, profile: profile)],
             ),
           ),
       ],
