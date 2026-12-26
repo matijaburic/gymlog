@@ -1,0 +1,24 @@
+name: Phase 5 synthetic browser storage checks
+on:
+  push:
+    branches:
+      - test/phase5-browser-check
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser-storage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.4'
+          cache: false
+      - run: flutter pub get --enforce-lockfile
+      - name: Synthetic IndexedDB migration and health isolation
+        run: CHROME_EXECUTABLE="$(command -v google-chrome)" flutter test --no-pub --platform chrome test/workout_store_web_test.dart --reporter expanded
