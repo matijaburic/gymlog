@@ -18,12 +18,14 @@ const predefinedExercises = [
     name: 'Air bike',
     muscleGroup: MuscleGroup.fullBody,
     type: ExerciseType.cardio,
+    aliases: ['assault bike', 'airbike', 'sobni bicikl'],
   ),
   Exercise(
     id: 'bench-press',
     name: 'Bench press',
     muscleGroup: MuscleGroup.chest,
     type: ExerciseType.strength,
+    aliases: ['ravni bench', 'potisak s klupe'],
   ),
   Exercise(
     id: 'biceps-sajla-ez',
@@ -36,6 +38,8 @@ const predefinedExercises = [
     name: 'Bočni plank',
     muscleGroup: MuscleGroup.core,
     type: ExerciseType.strength,
+    profileOverride: MeasurementProfile.isometric,
+    aliases: ['side plank', 'bočni izdržaj'],
   ),
   Exercise(
     id: 'bugarski-cucanj',
@@ -48,18 +52,21 @@ const predefinedExercises = [
     name: 'Dijagnostika',
     muscleGroup: MuscleGroup.fullBody,
     type: ExerciseType.assessment,
+    selectable: false,
   ),
   Exercise(
     id: 'disanje',
     name: 'Disanje',
     muscleGroup: MuscleGroup.core,
     type: ExerciseType.mobility,
+    aliases: ['breathing'],
   ),
   Exercise(
     id: 'dizanje-nogu-lezeci',
     name: 'Dizanje nogu ležeći',
     muscleGroup: MuscleGroup.core,
     type: ExerciseType.strength,
+    profileOverride: MeasurementProfile.bodyweight,
   ),
   Exercise(
     id: 'ez-biceps-pregib',
@@ -84,6 +91,8 @@ const predefinedExercises = [
     name: "Farmer's carry",
     muscleGroup: MuscleGroup.fullBody,
     type: ExerciseType.strength,
+    profileOverride: MeasurementProfile.loadedCarry,
+    aliases: ['farmer carry', 'hodanje s utezima'],
   ),
   Exercise(
     id: 'hammer-biceps',
@@ -138,12 +147,14 @@ const predefinedExercises = [
     name: 'Leg curl na lopti',
     muscleGroup: MuscleGroup.legs,
     type: ExerciseType.strength,
+    profileOverride: MeasurementProfile.bodyweight,
   ),
   Exercise(
     id: 'leg-curl-na-lopti-jednonozni',
     name: 'Leg curl na lopti – jednonožni',
     muscleGroup: MuscleGroup.legs,
     type: ExerciseType.strength,
+    profileOverride: MeasurementProfile.bodyweight,
   ),
   Exercise(
     id: 'leg-press',
@@ -162,6 +173,7 @@ const predefinedExercises = [
     name: 'Marinci',
     muscleGroup: MuscleGroup.fullBody,
     type: ExerciseType.cardio,
+    aliases: ['burpee', 'burpees'],
   ),
   Exercise(
     id: 'military-press',
@@ -174,6 +186,7 @@ const predefinedExercises = [
     name: 'Nabačaj-potisak girjom',
     muscleGroup: MuscleGroup.fullBody,
     type: ExerciseType.strength,
+    profileOverride: MeasurementProfile.conditioning,
   ),
   Exercise(
     id: 'odrucenja',
@@ -186,12 +199,15 @@ const predefinedExercises = [
     name: 'Penjači',
     muscleGroup: MuscleGroup.core,
     type: ExerciseType.cardio,
+    aliases: ['mountain climbers', 'mountain climber'],
   ),
   Exercise(
     id: 'plank-na-lopti',
     name: 'Plank na lopti',
     muscleGroup: MuscleGroup.core,
     type: ExerciseType.strength,
+    profileOverride: MeasurementProfile.isometric,
+    aliases: ['plank na pilates lopti'],
   ),
   Exercise(
     id: 'pliometrija-doskok-bocno',
@@ -210,6 +226,8 @@ const predefinedExercises = [
     name: 'Propadanja',
     muscleGroup: MuscleGroup.arms,
     type: ExerciseType.strength,
+    profileOverride: MeasurementProfile.bodyweight,
+    aliases: ['dips'],
   ),
   Exercise(
     id: 'razvlacenje',
@@ -234,6 +252,8 @@ const predefinedExercises = [
     name: 'Russian twist',
     muscleGroup: MuscleGroup.core,
     type: ExerciseType.strength,
+    profileOverride: MeasurementProfile.conditioning,
+    aliases: ['ruski twist'],
   ),
   Exercise(
     id: 'sjedeca-fleksija',
@@ -252,18 +272,22 @@ const predefinedExercises = [
     name: 'Slam ball',
     muscleGroup: MuscleGroup.fullBody,
     type: ExerciseType.strength,
+    profileOverride: MeasurementProfile.conditioning,
   ),
   Exercise(
     id: 'slam-ball-u-stranu',
     name: 'Slam ball u stranu',
     muscleGroup: MuscleGroup.core,
     type: ExerciseType.strength,
+    profileOverride: MeasurementProfile.conditioning,
   ),
   Exercise(
     id: 'swing-girjom',
     name: 'Swing girjom',
     muscleGroup: MuscleGroup.fullBody,
     type: ExerciseType.strength,
+    profileOverride: MeasurementProfile.conditioning,
+    aliases: ['kettlebell swing', 'swing'],
   ),
   Exercise(
     id: 't-bar-veslanje',
@@ -288,24 +312,30 @@ const predefinedExercises = [
     name: 'Trčanje',
     muscleGroup: MuscleGroup.legs,
     type: ExerciseType.cardio,
+    aliases: ['running', 'traka za trčanje'],
   ),
   Exercise(
     id: 'wall-sit',
     name: 'Wall sit',
     muscleGroup: MuscleGroup.legs,
     type: ExerciseType.strength,
+    profileOverride: MeasurementProfile.isometric,
+    aliases: ['izdržaj uza zid', 'sjedenje uza zid'],
   ),
   Exercise(
     id: 'zamah-medicinke-u-iskoraku',
     name: 'Zamah medicinke u iskoraku',
     muscleGroup: MuscleGroup.fullBody,
     type: ExerciseType.strength,
+    profileOverride: MeasurementProfile.conditioning,
   ),
   Exercise(
     id: 'zgibovi',
     name: 'Zgibovi',
     muscleGroup: MuscleGroup.back,
     type: ExerciseType.strength,
+    profileOverride: MeasurementProfile.bodyweight,
+    aliases: ['pull ups', 'pull-up', 'pullups'],
   ),
   Exercise(
     id: 'cucanj',
@@ -313,7 +343,93 @@ const predefinedExercises = [
     muscleGroup: MuscleGroup.legs,
     type: ExerciseType.strength,
   ),
+  Exercise(
+    id: 'kosi-potisak-na-spravi',
+    name: 'Kosi potisak na spravi',
+    muscleGroup: MuscleGroup.chest,
+    type: ExerciseType.strength,
+    aliases: ['Incline chest press', 'incline press na spravi'],
+  ),
+  Exercise(
+    id: 'lat-pulover',
+    name: 'Lat pulover',
+    muscleGroup: MuscleGroup.back,
+    type: ExerciseType.strength,
+    aliases: ['lat pullover', 'pulover na sajli'],
+  ),
+  Exercise(
+    id: 'hammer-biceps-sajla-konop',
+    name: 'Hammer biceps na sajli s konopom',
+    muscleGroup: MuscleGroup.arms,
+    type: ExerciseType.strength,
+    aliases: ['hammer curl rope', 'biceps konop'],
+  ),
+  Exercise(
+    id: 'sjedeca-fleksija-jednonozna',
+    name: 'Sjedeća fleksija – jednonožna',
+    muscleGroup: MuscleGroup.legs,
+    type: ExerciseType.strength,
+    aliases: ['single leg seated leg curl'],
+  ),
+  Exercise(
+    id: 'farmers-carry-iznad-glave',
+    name: "Farmer's carry iznad glave",
+    muscleGroup: MuscleGroup.fullBody,
+    type: ExerciseType.strength,
+    profileOverride: MeasurementProfile.loadedCarry,
+    aliases: ['overhead carry', 'farmer carry overhead'],
+  ),
+  Exercise(
+    id: 'prijenos-girje-u-skleku',
+    name: 'Prijenos girje u skleku',
+    muscleGroup: MuscleGroup.core,
+    type: ExerciseType.strength,
+    profileOverride: MeasurementProfile.conditioning,
+    aliases: ['kettlebell drag', 'plank kettlebell drag'],
+  ),
+  Exercise(
+    id: 'bacanje-medicinke-u-zid',
+    name: 'Bacanje medicinke u zid',
+    muscleGroup: MuscleGroup.fullBody,
+    type: ExerciseType.strength,
+    profileOverride: MeasurementProfile.conditioning,
+    aliases: ['medicine ball wall throw', 'medicine ball throw to wall'],
+  ),
+  Exercise(
+    id: 'zgibovi-neutralni-hvat',
+    name: 'Zgibovi – neutralni hvat',
+    muscleGroup: MuscleGroup.back,
+    type: ExerciseType.strength,
+    profileOverride: MeasurementProfile.bodyweight,
+    aliases: ['neutral grip pull ups', 'zgibovi neutralno'],
+  ),
+  Exercise(
+    id: 'marinci-sa-sklekom',
+    name: 'Marinci sa sklekom',
+    muscleGroup: MuscleGroup.fullBody,
+    type: ExerciseType.cardio,
+    aliases: ['burpees with push up', 'burpee sa sklekom'],
+  ),
+  Exercise(
+    id: 'marinci-bez-skleka',
+    name: 'Marinci bez skleka',
+    muscleGroup: MuscleGroup.fullBody,
+    type: ExerciseType.cardio,
+    aliases: ['burpees without push up', 'burpee bez skleka'],
+  ),
+  Exercise(
+    id: 'marinci-bez-skoka',
+    name: 'Marinci bez skoka',
+    muscleGroup: MuscleGroup.fullBody,
+    type: ExerciseType.cardio,
+    aliases: ['burpees without jump', 'burpee bez skoka'],
+  ),
 ];
+
+/// Keep the archived assessment IDs in the full catalog for existing
+/// records and progress search, but not for new workout selection.
+Iterable<Exercise> selectableWorkoutExercises(Iterable<Exercise> catalog) =>
+    catalog.where((exercise) => exercise.selectable);
 
 List<Exercise> findExercises(
   Iterable<Exercise> catalog, {
@@ -323,10 +439,10 @@ List<Exercise> findExercises(
 }) {
   final terms = _searchKey(query).split(' ').where((term) => term.isNotEmpty);
   final matches = catalog.where((exercise) {
-    final name = _searchKey(exercise.name);
+    final names = [exercise.name, ...exercise.aliases].map(_searchKey);
     return (muscleGroup == null || exercise.muscleGroup == muscleGroup) &&
         (type == null || exercise.type == type) &&
-        terms.every(name.contains);
+        names.any((name) => terms.every(name.contains));
   }).toList();
 
   return matches..sort((first, second) {

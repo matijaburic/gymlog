@@ -164,12 +164,42 @@ Do not uninstall or clear storage. No rule deployment or fractional cloud capabi
 occurred. Continue separate Android/Web recovery and signer backup gates.
 Real-data import remains gated by Phase 4B recovery and signing backup.
 
-## Phase 5 — historical workout import (planned)
+## Phase 5 — exercise-specific logging, catalog, analytics and assessments
 
-After the recovery and signed-upgrade gates pass, prepare a private, validated
-import of historical workouts, preserving dates, exercise IDs, ordered sets
-and missing versus zero measurements. Never commit personal data. Verify
-imported history and latest-session prefill before real-data use.
+Owner approved the expanded requirements on 2026-12-26 after the
+progress corrections. PRs remain separately reviewable, with no merge,
+new APK, Firebase rule/flag deployment, publication or actual private
+data import without owner approval.
+
+1. [#23 Catalog and measurement profiles](https://github.com/matijaburic/gymlog/issues/23) — preserve 50 legacy IDs/names; add the eleven approved
+   variations and aliases; hide Dijagnostika only from new workout
+   selection. Define profile metadata for subsequent work. Pending
+   focused implementation review.
+2. [#24 Measurement compatibility](https://github.com/matijaburic/gymlog/issues/24)
+   — extend the set model as needed while preserving existing snapshots,
+   local-only operation, account isolation, exact fractional repetitions,
+   storage and wire compatibility, with staged rollout safeguards.
+3. [#25 Adaptive workout editor](https://github.com/matijaburic/gymlog/issues/25)
+   — use profile-specific input, seconds for cardio, four compact slots
+   and extra sets/intervals, individual resistance/carry fields and
+   prefill; no reinterpretation of saved data.
+4. [#26 Modality progress](https://github.com/matijaburic/gymlog/issues/26)
+   — actual duration/speed/distance/cadence, isometric duration/weight,
+   comparable loaded carry variants, complete details and partial-total
+   labels, preserving strength analytics and fractional values.
+5. [#27 Body measurements and fitness assessments](https://github.com/matijaburic/gymlog/issues/27)
+   — dedicated account-scoped storage, optional explicit measurements,
+   charts and history under Napredak, separate KF1 tests, with offline
+   safety, compatibility and recovery tests. No trainer roles.
+6. [#28 Private historical import](https://github.com/matijaburic/gymlog/issues/28)
+   — after feature approval and actual Firebase recovery/signer safety
+   verification, validate the owner-supplied data privately, preserve
+   exact dates, IDs, ordered measurements and missing values, dry-run an
+   idempotent import and obtain explicit owner approval before any
+   actual write. Never commit personal data.
+
+See [Phase 5 requirements](PROJECT_CONTEXT.md#phase-5--exercise-specific-logging-analytics-and-assessments).
+No actual import or new cloud deployment has occurred.
 
 ## Long-term direction (owner-approved vision, not implementation commitments)
 
