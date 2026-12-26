@@ -15,8 +15,13 @@ const _server = GetOptions(source: Source.server);
 const _deadline = Duration(seconds: 15);
 const _pageSize = 50;
 
-Future<BackendBootstrap> bootstrapBackend() async {
-  const mode = String.fromEnvironment('GYMLOG_BACKEND', defaultValue: 'local');
+Future<BackendBootstrap> bootstrapBackend({
+  String mode = const String.fromEnvironment(
+    'GYMLOG_BACKEND',
+    defaultValue: 'local',
+  ),
+  FirebaseOptions? testOptions,
+}) async {
   if (mode == 'local') return (configured: false, backend: null);
   try {
     final emulator = mode == 'emulator';
@@ -41,8 +46,21 @@ Future<BackendBootstrap> bootstrapBackend() async {
               .timeout(_deadline)
         : await Firebase.initializeApp(
             name: 'gymlog-firebase',
-            options: _configuredOptions(),
+            options: testOptions ?? _configuredOptions(),
           ).timeout(_deadline);
+    // FlutterFire's native Firestore platform delegate resolves Firebase.app()
+    // even when instanceFor() receives a named app. A Dart-only configured
+    // APK has no native default app. Initialize the same project as default
+    // before touching any plugin, but keep the existing named app for Auth
+    // and Firestore so a previously persisted named login stays unchanged.
+    final defaultApp = await Firebase.initializeApp(options: app.options)
+        .timeout(_deadline);
+    if (defaultApp.options.projectId != app.options.projectId ||
+        defaultApp.options.appId != app.options.appId ||
+        defaultApp.options.apiKey != app.options.apiKey ||
+        defaultApp.options.messagingSenderId != app.options.messagingSenderId) {
+      throw const FormatException('Unexpected default Firebase configuration');
+    }
     final auth = FirebaseAuth.instanceFor(app: app);
     final firestore = FirebaseFirestore.instanceFor(app: app);
     firestore.settings = const Settings(persistenceEnabled: false);

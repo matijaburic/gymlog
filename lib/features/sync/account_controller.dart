@@ -88,11 +88,16 @@ class AccountController extends Notifier<AccountView> {
     _storeForScope = ref.read(scopedStoreFactoryProvider);
     final source = this.source;
     if (source == null) {
-      return AccountView(
-        _bootstrap.configured
-            ? AccountStatus.configurationError
-            : AccountStatus.disabled,
-      );
+      if (!_bootstrap.configured) {
+        return const AccountView(AccountStatus.disabled);
+      }
+      // A failed bootstrap cannot authorize an account. The separate,
+      // device-local scope is safe to open without an authenticated UID;
+      // never reconstruct an account scope from cached admission or identity.
+      final local = WorkoutAccess(_storeForScope('local-only'));
+      _access = local;
+      ref.onDispose(() => local._closed = true);
+      return AccountView(AccountStatus.configurationError, access: local);
     }
     final subscription = source.watchIdentity().listen(
       _onIdentity,

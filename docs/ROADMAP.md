@@ -114,19 +114,29 @@ charts, current/previous results, personal records and valid kg/percentage
 changes. Resistance variants and exact assistance levels/band labels remain
 separate. Charts use actual elapsed dates and keep missing measurements as
 gaps. No e1RM. 65 Flutter tests, 17 Chrome tests, analysis and Web release
-build passed on the approved correction head. The owner deferred APK +6;
-analytics are merged but not yet part of an approved configured pilot APK.
+build passed on the approved correction head. The owner later approved
+[configured APK +6](https://github.com/matijaburic/gymlog/actions/runs/51928428941),
+which includes analytics and fractional entry.
 
-## Fractional repetitions — review candidate
+## Fractional repetitions — merged; configured startup correction pending
 
-[Issue #15](https://github.com/matijaburic/gymlog/issues/15) is the owner-approved
-next task. The candidate adds decimal reps in both editors, history, prefill
-and analytics; numeric precision validation; a non-destructive local reader
-barrier; and a versioned, admin-gated Firebase wire rollout. No production
-configuration, rules deployment, APK +6 or import is authorized. Review the
-separate PR first. After approval: verify and separately authorize proposed
-rules rollout with capability disabled, signed Android/Web upgrade and
-synthetic cross-device recovery, then opt in the synthetic account.
+[Issue #15](https://github.com/matijaburic/gymlog/issues/15) tracks the owner-approved
+fractional repetition requirement. [PR #16](https://github.com/matijaburic/gymlog/pull/16) merged with owner
+approval on 2026-12-26. Both editors, history, prefill and analytics support
+decimal reps, a non-destructive local reader barrier and an administrator-gated
+wire rollout. Signed configured APK +6 passed 73 Flutter tests, analysis,
+formatting and persistent certificate verification. The owner reported that
+history is inaccessible due to a configuration error ([issue #17](https://github.com/matijaburic/gymlog/issues/17)). The locked native
+Firestore delegate requires a default Firebase app even for a named app;
+this focused correction initializes the same project as default while keeping
+Auth and Firestore on the existing named app. If Firebase initialization
+fails, the owner requested automatic access to the existing `local-only`
+scope with an explicit local-only notice; account-scoped data and sync remain
+blocked. No database or scope changes.
+Pending separate approval and a compatible APK upgrade, verify signed-out
+local history, draft, decimal entry and restart. Do not uninstall or clear
+storage. No rule deployment or fractional cloud capability enablement has
+occurred. Continue separate Android/Web recovery and signer backup gates.
 Real-data import remains gated by Phase 4B recovery and signing backup.
 
 ## Phase 5 — historical workout import (planned)

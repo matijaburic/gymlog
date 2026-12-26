@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../features/sync/account_controller.dart';
 import 'destination.dart';
 import 'theme.dart';
 
@@ -48,6 +49,7 @@ class GymShell extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 20),
+                  const _LocalFallbackNotice(),
                   child,
                 ],
               ),
@@ -132,6 +134,30 @@ class _Header extends ConsumerWidget {
           onPressed: () => ref.read(themeProvider.notifier).setDark(!dark),
         ),
       ],
+    );
+  }
+}
+
+// Keep the fallback visible on all routes, including history and analytics.
+// A local-only list is not a recovered or complete account history.
+class _LocalFallbackNotice extends ConsumerWidget {
+  const _LocalFallbackNotice();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(accountProvider.select((value) => value.status));
+    if (status != AccountStatus.configurationError) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Semantics(
+        liveRegion: true,
+        child: const Text(
+          'Sinkronizacija nije dostupna. Prikazuju se samo lokalni treninzi. '
+          'Novi treninzi ostaju na ovom uređaju.',
+        ),
+      ),
     );
   }
 }
