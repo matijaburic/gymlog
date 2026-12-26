@@ -239,6 +239,71 @@ verification status.
   Plan Play App Signing and a recoverable signing key before any publication.
   A different certificate cannot upgrade an existing sideloaded install in place.
 
+## Phase 5 — exercise-specific logging, analytics and assessments
+
+Owner-approved scope (2026-12-26): complete the preceding progress
+corrections, then develop the following focused issues independently and
+submit separate reviewable PRs. Owner approval is required for every merge,
+new APK, Firebase rollout, publication and actual import. All validation
+uses synthetic data. No trainer/client roles yet.
+
+- [Issue #23](https://github.com/matijaburic/gymlog/issues/23):
+  preserve all 50 legacy names and IDs, add exactly the eleven approved
+  variations (including machine incline chest press as Croatian Kosi
+  potisak na spravi, with the original English alias), maintain alphabetical
+  filtering and searches across aliases without collapsing variations.
+  Introduce measurement profiles independent of existing exercise-type
+  filters (strength, bodyweight, cardio, isometric, conditioning, loaded
+  carry, plyometrics, mobility, assessment). Preserve the historical
+  diagnostic ID in the full catalog, but exclude it from new workout
+  selection; existing drafts and history are not changed. The dedicated
+  body measurement UI is a later PR. KF1 remains in the legacy picker
+  until its separate assessment flow is ready. This PR changes catalog
+  metadata only; no workout data or wire format changes.
+- [Issue #24](https://github.com/matijaburic/gymlog/issues/24): compatible
+  measurement model and local reader barrier for new fields (rest, cadence,
+  jump height and carry configuration). Exact existing duration, weight,
+  speed, distance, fractional/whole repetitions and resistance fields remain.
+  Use an explicit staged wire capability for additions; old readers must
+  never silently drop newly recorded values. No live rule or flag changes.
+- [Issue #25](https://github.com/matijaburic/gymlog/issues/25): dynamically
+  choose editor fields by measurement profile; preserve four compact
+  slots with additional sets or intervals, individual values, lightweight
+  input and prefill. Cardio seconds with optional speed, metres, RPM
+  and rest, no irrelevant weight; isometrics seconds and optional load;
+  bodyweight reps with optional assistance/band; conditioning seconds or
+  reps and optional load; loaded carries total kg, one/two kettlebells,
+  unilateral/bilateral and side/overhead position, distance or seconds;
+  plyometrics reps and optional height; mobility duration or notes.
+  Missing fields remain unknown. User-confirmed historical shorthand
+  1.15 min denotes 75 seconds; do not infer other ambiguous notation.
+  Carry weights are total kg, never doubled unless explicitly written
+  per kettlebell and both quantities are known.
+- [Issue #26](https://github.com/matijaburic/gymlog/issues/26): modality
+  analytics with actual dates, missing gaps, fractional reps, integer
+  repetition-axis ticks, individual interval/set details and partial
+  total labels; no estimates or invented zero. Strength max kg and total
+  reps; cardio active duration, speed/distance/cadence; isometrics total
+  duration, longest set and optional load; comparable carry records by
+  variation.
+- [Issue #27](https://github.com/matijaburic/gymlog/issues/27): separate
+  account-scoped body measurements within Napredak (weight, body fat,
+  muscle mass with explicit kg or percent, visceral scale/unit, waist,
+  date and notes), separate dated fitness assessments (KF1, actually
+  recorded max speed and VO₂max with unit and measured/estimated status,
+  duration, notes). All optional; preserve histories and local fallback;
+  body metrics never become exercise sets. Dedicated offline, sync and
+  recovery strategy with compatibility tests; no new roles.
+- [Issue #28](https://github.com/matijaburic/gymlog/issues/28): only after
+  the feature approvals and successful signed upgrade and cloud recovery
+  gates, prepare a private, validated, idempotent historical import for
+  owner-supplied records. Reconcile dates, all sets, measurement units,
+  exact IDs and ambiguous inputs. Do not commit any private data.
+
+Pending implementation/review and owner-approved merges; this section
+records approved requirements rather than claiming that future code is
+already merged.
+
 ## Exercise progress analytics — owner-approved independent implementation trial
 
 [Issue #13](https://github.com/matijaburic/gymlog/issues/13) defines the first
@@ -324,8 +389,7 @@ changes and personal records retain their existing semantics. Both progress
 charts use whole-number Y-axis tick values at their actual coordinates,
 with readable spacing enclosing the data. Fractional data points, exact
 totals and per-set details are never rounded. No storage, Firebase, sync,
-signing, or rules changes. Pending focused PR review and owner-approved
-merge.
+signing, or rules changes. Focused change merged in [PR #22](https://github.com/matijaburic/gymlog/pull/22) with owner approval; 80 Flutter tests, analysis and Web build passed. Configured APK +9 was separately authorized; runtime acceptance remains pending.
 
 ## Phase 5B — advanced workout measurements and compatibility (issue #24)
 
