@@ -118,7 +118,17 @@ build passed on the approved correction head. The owner later approved
 [configured APK +6](https://github.com/matijaburic/gymlog/actions/runs/51928428941),
 which includes analytics and fractional entry.
 
-## Fractional repetitions — merged; configured startup correction pending
+### Follow-up: total repetitions and all-set details (issue #19)
+
+The owner clarified that the repetitions chart must plot the exercise's
+total recorded repetitions per completed workout, including fractions
+and every resistance variant. A tap/click on either chart marker must show
+all recorded sets in order. The maximum-load chart and existing
+variant-specific records and statistics stay unchanged; null gaps and
+account isolation remain intact. [Issue #19](https://github.com/matijaburic/gymlog/issues/19)
+tracks the focused implementation, pending review and owner-approved merge.
+
+## Fractional repetitions — merged; configured startup correction merged
 
 [Issue #15](https://github.com/matijaburic/gymlog/issues/15) tracks the owner-approved
 fractional repetition requirement. [PR #16](https://github.com/matijaburic/gymlog/pull/16) merged with owner
@@ -133,9 +143,13 @@ Auth and Firestore on the existing named app. If Firebase initialization
 fails, the owner requested automatic access to the existing `local-only`
 scope with an explicit local-only notice; account-scoped data and sync remain
 blocked. No database or scope changes.
-Pending separate approval and a compatible APK upgrade, verify signed-out
-local history, draft, decimal entry and restart. Do not uninstall or clear
-storage. No rule deployment or fractional cloud capability enablement has
+[PR #18](https://github.com/matijaburic/gymlog/pull/18) merged after independent
+review and owner approval; configured signed APK +7
+([build](https://github.com/matijaburic/gymlog/actions/runs/51938960302))
+passed the Android checks and persistent certificate verification. The
+owner confirmed signed-out local history retention and fractional entry
+on +7. Verify draft/restart and actual cross-device recovery separately.
+Do not uninstall or clear storage. No rule deployment or fractional cloud capability enablement has
 occurred. Continue separate Android/Web recovery and signer backup gates.
 Real-data import remains gated by Phase 4B recovery and signing backup.
 

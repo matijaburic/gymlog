@@ -1,3 +1,4 @@
+import '../workout/workout_draft.dart';
 import '../workout/workout_session.dart';
 
 /// Exact recorded resistance configuration. Missing/ambiguous configurations
@@ -59,6 +60,8 @@ class ExerciseProgressPoint {
     required this.repetitions,
     this.hasVariant = true,
     this.uncomparedRepetitions = const [],
+    this.sets = const [],
+    this.totalRepetitionsLabel,
   });
 
   final String sessionId;
@@ -67,6 +70,19 @@ class ExerciseProgressPoint {
   final num? repetitions;
   final bool hasVariant;
   final List<num?> uncomparedRepetitions;
+
+  /// All sets of this exercise in their original order, independent of the
+  /// resistance selection. This is a read-only projection of scoped history.
+  final List<WorkoutSet> sets;
+
+  /// Exact decimal sum of recorded repetitions across the entire workout.
+  /// Null means no repetitions were recorded. The chart uses a double only
+  /// for coordinates, not for the displayed total.
+  final String? totalRepetitionsLabel;
+
+  double? get totalRepetitions => totalRepetitionsLabel == null
+      ? null
+      : double.tryParse(totalRepetitionsLabel!.replaceAll(',', '.'));
 
   bool get repetitionsOnly => weightKg == null && repetitions != null;
 }
@@ -150,6 +166,37 @@ double? _recordedWeight(WorkoutSet set) {
 num? _recordedReps(WorkoutSet set) {
   final reps = set.repetitions;
   return reps != null && validRepetitions(reps) ? reps : null;
+}
+
+/// Sum the accepted decimal representations rather than accumulating binary
+/// floating-point errors (for example 0.1 + 0.2 must display as 0.3).
+String? _sumRecordedRepetitions(Iterable<WorkoutSet> sets) {
+  BigInt? sum;
+  var scale = 0;
+  for (final set in sets) {
+    final reps = _recordedReps(set);
+    if (reps == null) continue;
+    final parts = formatMeasurement(reps).split(',');
+    final decimals = parts.length == 2 ? parts.last.length : 0;
+    final digits = BigInt.parse(parts.join());
+    if (sum == null) {
+      sum = digits;
+      scale = decimals;
+    } else if (decimals > scale) {
+      sum = sum * BigInt.from(10).pow(decimals - scale) + digits;
+      scale = decimals;
+    } else {
+      sum += digits * BigInt.from(10).pow(scale - decimals);
+    }
+  }
+  if (sum == null) return null;
+  final digits = sum.toString().padLeft(scale + 1, '0');
+  if (scale == 0) return digits;
+  final end = digits.length - scale;
+  final fraction = digits.substring(end).replaceFirst(RegExp(r'0+$'), '');
+  return fraction.isEmpty
+      ? digits.substring(0, end)
+      : '${digits.substring(0, end)},$fraction';
 }
 
 bool _higherReps(num? candidate, num? previous) =>
@@ -248,6 +295,8 @@ ExerciseProgress calculateExerciseProgress(
         weightKg: maxWeight,
         repetitions: reps,
         hasVariant: sets.isNotEmpty,
+        sets: List.unmodifiable(entry.sets),
+        totalRepetitionsLabel: _sumRecordedRepetitions(entry.sets),
         uncomparedRepetitions: variant.comparable
             ? const []
             : List.unmodifiable(sets.map(_recordedReps)),
