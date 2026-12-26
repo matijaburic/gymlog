@@ -39,6 +39,64 @@ service cloud.firestore {
         && d.serverCreatedAt is timestamp && d.serverCreatedAt == request.time;
     }
 
+    function healthEnabled(uid) {
+      return admitted(uid)
+        && get(/databases/$(database)/documents/syncAccess/$(uid)).data.get('healthRecords', false) == true;
+    }
+
+    function optionalNumber(n, max) {
+      return n == null || (n is number && n >= 0 && n <= max);
+    }
+
+    function optionalText(s, max) {
+      return s == null || (s is string && s.size() <= max);
+    }
+
+    function bodyFields(d) {
+      let fields = ['weightKg','bodyFatPercent','muscleMass','muscleUnit','visceralFat','visceralUnit','waistCm'];
+      let common = ['schemaVersion','ownerUid','id','kind','date','notes','serverCreatedAt'];
+      return d.keys().hasAll(common.concat(fields)) && d.keys().hasOnly(common.concat(fields))
+        && optionalNumber(d.weightKg, 9007199254740991)
+        && optionalNumber(d.bodyFatPercent, 100)
+        && optionalNumber(d.muscleMass, d.muscleUnit == 'percent' ? 100 : 9007199254740991)
+        && ((d.muscleMass == null && d.muscleUnit == null)
+          || (d.muscleMass != null && d.muscleUnit in ['kg','percent']))
+        && optionalNumber(d.visceralFat, 9007199254740991)
+        && optionalText(d.visceralUnit, 80)
+        && (d.visceralUnit == null || (d.visceralFat != null && d.visceralUnit.size() > 0))
+        && optionalNumber(d.waistCm, 9007199254740991);
+    }
+
+    function fitnessFields(d) {
+      let fields = ['testName','maxSpeedKmh','vo2Max','vo2Unit','vo2Source','durationSeconds'];
+      let common = ['schemaVersion','ownerUid','id','kind','date','notes','serverCreatedAt'];
+      return d.keys().hasAll(common.concat(fields)) && d.keys().hasOnly(common.concat(fields))
+        && d.testName is string && d.testName.size() > 0 && d.testName.size() <= 120
+        && optionalNumber(d.maxSpeedKmh, 9007199254740991)
+        && optionalNumber(d.vo2Max, 9007199254740991)
+        && ((d.vo2Max == null && d.vo2Unit == null && d.vo2Source == null)
+          || (d.vo2Max != null && d.vo2Unit == 'ml/kg/min'
+            && (d.vo2Source == null || d.vo2Source in ['measured','estimated'])))
+        && (d.durationSeconds == null || (d.durationSeconds is int
+          && d.durationSeconds >= 0 && d.durationSeconds <= 9007199254740991));
+    }
+
+    function validHealth(uid, recordId) {
+      let d = request.resource.data;
+      return d.schemaVersion is int && d.schemaVersion == 1
+        && d.ownerUid == uid && d.id == recordId && recordId.matches('^[0-9a-f]{32}$')
+        && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && optionalText(d.notes, 4096)
+        && d.serverCreatedAt is timestamp && d.serverCreatedAt == request.time
+        && ((d.kind == 'body' && bodyFields(d)) || (d.kind == 'fitness' && fitnessFields(d)));
+    }
+
+    match /users/{uid}/healthRecords/{recordId} {
+      allow get: if healthEnabled(uid);
+      allow list: if healthEnabled(uid) && request.query.limit <= 50;
+      allow create: if healthEnabled(uid) && validHealth(uid, recordId);
+    }
+
     match /syncAccess/{uid} {
       allow get: if verifiedOwner(uid);
     }

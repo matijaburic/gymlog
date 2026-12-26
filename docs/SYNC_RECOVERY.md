@@ -541,3 +541,58 @@ migration and stale tabs, offline edit/restart/reconnect, device
 account-switch isolation, actual store migration/rollback and persistent
 signing fail-safe/continuity still require runtime evidence. Keep the
 manual Android and Web workflows separate and use synthetic data.
+
+## Phase 5 health-record compatibility (proposed, issue #27)
+
+Body and fitness assessments are not workouts. They use strict schema v1
+records in the disjoint local scope `health-v1:local-only` or
+`health-v1:` + the same JSON environment/project/UID key used by account
+isolation. Both platform stores already transactionally isolate all row
+operations by scope. No SQLite/IndexedDB schema change beyond the existing
+v4 barrier is needed; old workout readers never query this namespace.
+Record IDs are random 32-hex, immutable; retried identical local saves are
+idempotent and a conflicting ID never overwrites a prior record. A health
+record cannot be decoded as or uploaded to a workout collection, nor can
+health data appear in workout history or prefill. Local device records do
+not automatically move to an account.
+
+Cloud collection `users/{uid}/healthRecords/{id}` has a strict separate
+schemaVersion=1 envelope, type-specific exact flat keys, date-only ISO
+calendar string, recorded values/units, explicit ownerUid and server
+timestamp. Clients validate calendar validity, finite nonnegative numbers,
+percentage bounds, nullable fields and explicit unit pairs; rules validate
+types, key allowlists, owner identity, admission, capability and immutable
+create. Dates are local calendar dates, never translated into a different
+day by timezone. Same-day measurement order is unknown, so changes for
+equal-date records are not inferred. VO₂max source (measured/estimated)
+is nullable, and different sources and visceral scales are not compared.
+
+Admin-only `healthRecords == true` on the existing verified owner
+admission is needed for both health reads and writes. Until rules/index
+review and explicitly authorized deployment and flag enablement, **do not
+set it**. The client checks the capability before any new collection
+access, so a pre-deployment server safely keeps local account health rows
+pending without blocking workout sync. A paused capability also pauses
+health recovery until re-enabled, keeping existing local rows intact.
+A malformed pending local payload (including a mismatched record ID) is
+retained byte-for-byte, marked rejected, and skipped during upload so valid
+pending data and remote recovery continue. A malformed local payload with a
+valid remote record at the same ID is retained as a conflict, not replaced.
+No malformed record is repeatedly uploaded or allowed to block unrelated rows.
+
+Server-created records are immutable; retried uploads check equivalent
+content in a transaction; conflicts preserve local bytes and are excluded
+from charts. Invalid remote records are flagged, not fabricated or
+overwritten. Pages are bounded to 50 and ties use document ordering.
+A fresh, enabled account recovers only its own records, without exposing
+them to another activation. Offline local saves, reopen, explicit retry,
+foreground resume and save trigger health sync; signed-out or revoked
+access stops work and hides the old view.
+
+Before rollout, independently review the exact schema and rules, run
+synthetic emulator authorization checks and actual IndexedDB/browser and
+Android signed-upgrade tests, then separately approve deployment, flags
+and cross-device health recovery. No real measurements, assessments,
+workout history, credentials or sensitive exports may enter the public
+repository, CI logs or artifacts. No trainer/client access is permitted
+until a separately designed and approved future permission model.

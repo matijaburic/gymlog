@@ -6,6 +6,8 @@ import 'dart:convert';
 import 'dart:js_interop';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gymlog/features/health/health_record.dart';
+import 'package:gymlog/features/health/health_store.dart';
 import 'package:gymlog/features/workout/storage/workout_store.dart';
 import 'package:gymlog/features/workout/storage/workout_store_codec.dart';
 import 'package:gymlog/features/workout/storage/workout_store_web.dart';
@@ -91,6 +93,58 @@ Future<String?> _oldReaderError(int version) {
 void main() {
   setUp(_deleteDatabase);
   tearDown(_deleteDatabase);
+
+  test('real IndexedDB keeps health records separate from workout and account scopes', () async {
+    final a = createWorkoutStore('synthetic-A');
+    final workout = _session('synthetic-workout', 4.5);
+    await a.applyRecords({
+      workout.id: (
+        expected: null,
+        next: (
+          payload: jsonEncode(workout.toMap()),
+          state: WorkoutSyncState.confirmed,
+          issue: null,
+        ),
+      ),
+    });
+    final healthA = HealthStore(
+      createWorkoutStore(healthStorageKey('firebase', 'synthetic', 'A')),
+      signedIn: true,
+      check: () {},
+    );
+    final healthB = HealthStore(
+      createWorkoutStore(healthStorageKey('firebase', 'synthetic', 'B')),
+      signedIn: true,
+      check: () {},
+    );
+    final local = HealthStore(
+      createWorkoutStore(healthStorageKey(null, null, null)),
+      signedIn: false,
+      check: () {},
+    );
+    final body = HealthRecord.body(
+      id: 'a' * 32,
+      date: '2025-01-03',
+      weightKg: 81.25,
+    );
+    await healthA.save(body);
+    expect((await healthA.read()).records.single.equivalent(body), isTrue);
+    expect((await healthA.read()).pending, 1);
+    expect((await healthB.read()).records, isEmpty);
+    expect((await local.read()).records, isEmpty);
+    final reopened = HealthStore(
+      createWorkoutStore(healthStorageKey('firebase', 'synthetic', 'A')),
+      signedIn: true,
+      check: () {},
+    );
+    expect((await reopened.read()).records.single.equivalent(body), isTrue);
+    expect(
+      (await LocalWorkoutRepository(
+        store: a,
+      ).loadHistory()).single.exercises.single.sets.single.repetitions,
+      4.5,
+    );
+  });
 
   for (final oldVersion in [2, 3]) {
     test(

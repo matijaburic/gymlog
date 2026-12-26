@@ -2,6 +2,7 @@
   "indexes": [],
   "fieldOverrides": [
     { "collectionGroup": "workouts", "fieldPath": "exercises", "indexes": [] },
-    { "collectionGroup": "workouts", "fieldPath": "notes", "indexes": [] }
+    { "collectionGroup": "workouts", "fieldPath": "notes", "indexes": [] },
+    { "collectionGroup": "healthRecords", "fieldPath": "notes", "indexes": [] }
   ]
 }

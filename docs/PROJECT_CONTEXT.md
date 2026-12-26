@@ -506,3 +506,39 @@ duration totals are descriptive, not resistance-adjusted records. All chart
 points preserve the actual session dates and expose every ordered set,
 including legacy off-profile measurements. Missing values are gaps and no
 e1RM or other estimates are introduced. No persistence or cloud changes.
+
+## Phase 5E — body measurements and fitness assessments (issue #27, proposed)
+
+Napredak has three sections: Vježbe (existing default), Mjerenja (body
+measurements), and Testovi (fitness assessments including KF1). Both
+Dijagnostika and KF1 retain their stable exercise IDs and historical
+workouts but are unavailable for new workout selection. Body records and
+fitness records are separately typed, dated and stored apart from exercise
+sessions. Every numeric measurement is optional and missing remains null.
+Body weight is kg, fat is percent, muscle mass explicitly kg/percent,
+visceral fat includes its recorded scale/unit if known, and waist is cm.
+Fitness speed is km/h, test duration is seconds, VO₂max only when explicitly
+entered with ml/kg/min, and measurement/estimate status is optional. No
+calculated VO₂max, inferred historical values or trainer roles.
+
+The dedicated health namespace reuses the established transactional
+offline row storage without mixing with workout scopes or changing schema
+4. Health scope keys begin with health-v1: and include the existing
+environment/project/UID scope (or separate local-only scope). Workout
+history, drafts, prefills and recovery remain unchanged. Versioned,
+strictly validated, immutable body/fitness records use a distinct
+users/{uid}/healthRecords collection with owner-only admission and a
+separate admin-managed healthRecords capability. The flag is absent or
+false by default: local saves remain pending, with explicit UI status.
+Health history recovery and upload both require the flag and matching
+verified account; unknown/incomplete/conflicting records are not silently
+overwritten. Date-only values are independent of timezone; same-date
+ordering is not inferred. Charts and changes use recorded values and
+separate incompatible units/scales and VO₂max sources. Unknown scales
+are descriptive, not compared. No real data, deploy, flag enablement, APK
+or release by this PR. See SYNC_RECOVERY.md for the staged rollout gates.
+
+Review regression coverage: confirming a workout picker change preserves
+existing archived Dijagnostika/KF1 draft entries, ordered sets and raw inputs;
+malformed health rows are retained and isolated without blocking unrelated
+valid uploads and recovery. No new cloud resources or rule changes.
