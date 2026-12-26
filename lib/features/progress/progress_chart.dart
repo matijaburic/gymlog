@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../workout/workout_draft.dart';
+import '../workout/exercise.dart';
 import 'exercise_progress.dart';
 import 'progress_set_details.dart';
 
@@ -54,11 +55,15 @@ class ProgressChart extends StatefulWidget {
     required this.points,
     required this.repetitions,
     this.comparable = true,
+    this.metric,
+    this.profile,
   });
 
   final List<ExerciseProgressPoint> points;
   final bool repetitions;
   final bool comparable;
+  final ProgressMetric? metric;
+  final MeasurementProfile? profile;
 
   @override
   State<ProgressChart> createState() => _ProgressChartState();
@@ -73,10 +78,25 @@ class _ProgressChartState extends State<ProgressChart> {
     final repetitions = widget.repetitions;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final title = repetitions ? 'Ukupno ponavljanja' : 'Najveća težina (kg)';
+    final metric = widget.metric;
+    final title = metric != null
+        ? '${metric.label} (${metric.unit})'
+        : repetitions
+        ? 'Ukupno ponavljanja'
+        : 'Najveća težina (kg)';
     final values = [
       for (final point in points)
-        repetitions ? point.totalRepetitions : point.weightKg,
+        metric != null
+            ? point.metrics[metric]?.value
+            : repetitions
+            ? point.totalRepetitions
+            : point.weightKg,
+    ];
+    final partial = [
+      for (final point in points)
+        metric != null
+            ? point.metrics[metric]?.partial == true
+            : repetitions && point.totalRepetitionsPartial,
     ];
     final hasValues = values.any(
       (value) => value != null && value.isFinite && value >= 0,
@@ -137,12 +157,19 @@ class _ProgressChartState extends State<ProgressChart> {
                         },
                         child: CustomPaint(
                           key: ValueKey(
-                            repetitions ? 'total-reps-plot' : 'weight-plot',
+                            metric != null
+                                ? '${metric.name}-plot'
+                                : repetitions
+                                ? 'total-reps-plot'
+                                : 'weight-plot',
                           ),
                           painter: _ProgressChartPainter(
                             values: values,
                             dates: dates,
-                            connect: repetitions || widget.comparable,
+                            connect: metric != null
+                                ? widget.comparable
+                                : repetitions || widget.comparable,
+                            partial: partial,
                             selectedIndices: {
                               for (final (index, point) in points.indexed)
                                 if (_selected.contains(point.sessionId)) index,
@@ -196,7 +223,9 @@ class _ProgressChartState extends State<ProgressChart> {
             ],
             const SizedBox(height: 8),
             Text(
-              repetitions
+              metric != null
+                  ? 'Samo stvarno zapisana mjerenja. Praznine znače da nema mjerenja. Dodirni točku za sve serije.'
+                  : repetitions
                   ? 'Zbroj zapisanih ponavljanja svih serija vježbe po treningu, '
                         'neovisno o otporu. Praznine znače da nema mjerenja. '
                         'Dodirni točku za sve serije.'
@@ -204,6 +233,11 @@ class _ProgressChartState extends State<ProgressChart> {
                         'Dodirni točku za sve serije.',
               style: theme.textTheme.bodySmall,
             ),
+            if (partial.contains(true))
+              Text(
+                'Prazni kružići: djelomičan zbroj (nedostaje mjerenje u dijelu serija).',
+                style: theme.textTheme.bodySmall,
+              ),
             if (selected.isNotEmpty) ...[
               const Divider(),
               Row(
@@ -226,7 +260,7 @@ class _ProgressChartState extends State<ProgressChart> {
                   '${locale.formatFullDate(point.completedAt.toLocal())} · '
                   '${locale.formatTimeOfDay(TimeOfDay.fromDateTime(point.completedAt.toLocal()), alwaysUse24HourFormat: true)}',
                 ),
-                ProgressSetDetails(point: point),
+                ProgressSetDetails(point: point, profile: widget.profile),
               ],
             ],
           ],
@@ -357,6 +391,7 @@ class _ProgressChartPainter extends CustomPainter {
     required this.values,
     required this.dates,
     required this.connect,
+    required this.partial,
     required this.selectedIndices,
     required this.accent,
     required this.grid,
@@ -366,6 +401,7 @@ class _ProgressChartPainter extends CustomPainter {
   final List<double?> values;
   final List<DateTime> dates;
   final bool connect;
+  final List<bool> partial;
   final Set<int> selectedIndices;
   final Color accent;
   final Color grid;
@@ -411,7 +447,11 @@ class _ProgressChartPainter extends CustomPainter {
       ..color = accent
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2;
-    for (final segment in progressChartSegments(values, connect: connect)) {
+    for (final segment in progressChartSegments(
+      values,
+      connect: connect,
+      repetitionsOnly: partial,
+    )) {
       final path = Path();
       for (final (offset, index) in segment.indexed) {
         final point = positions[index]!;
@@ -423,7 +463,11 @@ class _ProgressChartPainter extends CustomPainter {
       }
       canvas.drawPath(path, line);
       for (final index in segment) {
-        canvas.drawCircle(positions[index]!, 3.5, dot);
+        canvas.drawCircle(
+          positions[index]!,
+          3.5,
+          partial[index] ? hollowDot : dot,
+        );
         if (selectedIndices.contains(index)) {
           canvas.drawCircle(positions[index]!, 7, hollowDot);
         }
@@ -436,6 +480,7 @@ class _ProgressChartPainter extends CustomPainter {
       oldDelegate.values != values ||
       oldDelegate.dates != dates ||
       oldDelegate.connect != connect ||
+      oldDelegate.partial != partial ||
       oldDelegate.selectedIndices != selectedIndices ||
       oldDelegate.accent != accent ||
       oldDelegate.grid != grid ||

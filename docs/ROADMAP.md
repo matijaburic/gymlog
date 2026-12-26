@@ -243,3 +243,9 @@ Profile-based compact four-slot entry and detailed per-set/interval editing
 are implemented for review against the catalog and compatibility foundations.
 Storage and cloud rollout gates remain unchanged; modality analytics and
 dedicated assessment records are separate work.
+
+## Phase 5D progress checkpoint (issue #26, proposed)
+
+Modality-specific progress charts, partial-total indicators and carry
+configuration selection are implemented for focused review. Preserve dates,
+set details, actual values, existing strength semantics and account gates.

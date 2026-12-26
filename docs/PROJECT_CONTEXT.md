@@ -489,3 +489,20 @@ not reinterpreted. A conflicting or advanced set cannot enter a destructive
 compact edit. Raw draft text and slot order survive offline restoration.
 This change depends on the separately reviewed catalog and model PRs.
 No live Firebase rule/flag changes, APK, publication or real import.
+
+## Phase 5D — modality-specific progress (issue #26, proposed)
+
+Strength retains the existing best actual weight, selected-resistance
+personal records, and exact total repetitions across sets. Any total with
+missing set measurements is explicitly partial (hollow marker, broken line
+at full/partial transitions, and detail/comparison labels). Cardio uses
+active duration excluding rest, recorded maximum speed and cadence, and
+recorded distance total; isometrics use total and longest recorded duration
+and actual added load. Conditioning, plyometrics and mobility use only
+their relevant recorded values. Carry charts are scoped to the recorded
+count/laterality/position configuration, never multiply recorded total kg,
+and suppress records for unknown configurations. Carry distance and
+duration totals are descriptive, not resistance-adjusted records. All chart
+points preserve the actual session dates and expose every ordered set,
+including legacy off-profile measurements. Missing values are gaps and no
+e1RM or other estimates are introduced. No persistence or cloud changes.

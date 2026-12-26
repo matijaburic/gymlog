@@ -126,6 +126,76 @@ void main() {
     });
   }
 
+  testWidgets(
+    'Cardio metric tap displays intervals and clearly labels partial totals',
+    (tester) async {
+      final store = MemoryWorkoutStore()
+        ..seed(
+          session('a', 1, const [
+            WorkoutSet(
+              id: '1',
+              durationSeconds: 75,
+              restSeconds: 30,
+              cadenceRpm: 80,
+              distanceMeters: 100,
+            ),
+            WorkoutSet(id: '2', durationSeconds: 15, speedKmh: 12),
+            WorkoutSet(id: '3', cadenceRpm: 90),
+          ], exerciseId: 'air-bike'),
+        )
+        ..seed(
+          session('b', 3, const [
+            WorkoutSet(id: '4', speedKmh: 9.5),
+          ], exerciseId: 'air-bike'),
+        );
+      await openApp(tester, const Size(390, 844), store: store);
+      await openProgress(tester);
+      await tapVisible(tester, find.text('Odaberi vježbu'));
+      await tester.enterText(input('Pretraži vježbe'), 'Air bike');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.byKey(const ValueKey('air-bike')));
+      expect(find.text('Ukupno aktivno trajanje (s)'), findsOneWidget);
+      expect(find.text('Najveća zapisana brzina (km/h)'), findsOneWidget);
+      expect(find.text('Ukupna udaljenost (m)'), findsOneWidget);
+      expect(find.text('Najveća zapisana kadenca (RPM)'), findsOneWidget);
+      expect(find.text('Najveća težina (kg)'), findsNothing);
+      final chart = tester.widget<ProgressChart>(
+        find.byWidgetPredicate(
+          (w) =>
+              w is ProgressChart && w.metric == ProgressMetric.activeDuration,
+        ),
+      );
+      expect(
+        chart.points.map(
+          (p) => p.metrics[ProgressMetric.activeDuration]?.value,
+        ),
+        [90, null],
+      );
+      final canvas = find.byKey(const ValueKey('activeDuration-plot'));
+      await tester.ensureVisible(canvas);
+      await tester.pumpAndSettle();
+      final rect = tester.getRect(canvas);
+      final positions = progressChartPositions(
+        chart.points
+            .map((p) => p.metrics[ProgressMetric.activeDuration]?.value)
+            .toList(),
+        chart.points.map((p) => p.completedAt).toList(),
+        rect.size,
+      );
+      await tester.tapAt(rect.topLeft + positions.first!);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Ukupno aktivno trajanje: 90 s (djelomično)'),
+        findsOneWidget,
+      );
+      expect(find.text('Interval 1'), findsOneWidget);
+      expect(find.text('Interval 2'), findsOneWidget);
+      expect(find.text('Interval 3'), findsOneWidget);
+      expect(find.textContaining('Odmor: 30 s'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('Large text and missing measurements remain readable', (
     tester,
   ) async {
@@ -150,7 +220,7 @@ void main() {
     await openApp(tester, const Size(320, 568), store: store);
     await openProgress(tester);
     await chooseSquat(tester);
-    expect(find.text('12,5 kg · 8 pon. ukupno'), findsOneWidget);
+    expect(find.text('12,5 kg · 8 pon. ukupno (djelomično)'), findsOneWidget);
     expect(find.text('10 pon. ukupno · težina nije zapisana'), findsOneWidget);
     expect(find.text('12,5 kg · — pon.'), findsWidgets);
     expect(find.text('10 pon. · težina nije zapisana'), findsWidgets);
