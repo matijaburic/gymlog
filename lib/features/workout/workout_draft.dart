@@ -2,10 +2,20 @@ import 'workout_session.dart';
 
 enum SetField {
   weight('weightKg'),
-  repetitions('repetitions');
+  repetitions('repetitions'),
+  duration('durationSeconds'),
+  distance('distanceMeters'),
+  speed('speedKmh'),
+  assistance('assistanceKg'),
+  rest('restSeconds'),
+  cadence('cadenceRpm'),
+  jumpHeight('jumpHeightCm'),
+  boxHeight('boxHeightCm');
 
   const SetField(this.key);
   final String key;
+
+  bool get seconds => this == duration || this == rest;
 }
 
 final _decimalPattern = RegExp(r'^(?:[0-9]+(?:[.,][0-9]+)?|[.,][0-9]+)$');
@@ -15,9 +25,9 @@ final _wholePattern = RegExp(r'^[0-9]+$');
   final input = text.trim();
   if (input.isEmpty) return (value: null, valid: true);
   final value = switch (field) {
-    SetField.weight when _decimalPattern.hasMatch(input) => double.tryParse(
-      input.replaceAll(',', '.'),
-    ),
+    SetField.duration || SetField.rest => _parseSeconds(input),
+    _ when field != SetField.repetitions && _decimalPattern.hasMatch(input) =>
+      double.tryParse(input.replaceAll(',', '.')),
     SetField.repetitions when _wholePattern.hasMatch(input) => int.tryParse(
       input,
     ),
@@ -43,6 +53,19 @@ final _wholePattern = RegExp(r'^[0-9]+$');
 /// Reject any entered decimal that the shared numeric representation would
 /// change (including underflow or excess precision), not just malformed text.
 /// Leading/trailing zeroes and the locale separator are not measurements.
+int? _parseSeconds(String input) {
+  if (_wholePattern.hasMatch(input)) {
+    final seconds = int.tryParse(input);
+    return seconds != null && seconds <= maxExactRepetitions ? seconds : null;
+  }
+  final parts = RegExp(r'^([0-9]+):([0-5][0-9])$').firstMatch(input);
+  if (parts == null) return null;
+  final minutes = int.tryParse(parts.group(1)!);
+  if (minutes == null || minutes > maxExactRepetitions ~/ 60) return null;
+  final seconds = minutes * 60 + int.parse(parts.group(2)!);
+  return seconds <= maxExactRepetitions ? seconds : null;
+}
+
 String _canonicalDecimal(String input) {
   final parts = input.replaceAll(',', '.').split('.');
   final whole = parts.first.replaceFirst(RegExp(r'^0+'), '');
@@ -95,15 +118,19 @@ bool hasMeasurement(WorkoutSet set) =>
     (set.resistanceBand?.trim().isNotEmpty ?? false) ||
     (set.notes?.trim().isNotEmpty ?? false);
 
-enum SetProblem { weight, repetitions, blank }
+enum SetProblem { weight, repetitions, measurement, blank }
 
 class CompactExerciseInput {
-  CompactExerciseInput(this.weight, Iterable<String?> slots)
-    : slots = List.unmodifiable(slots);
+  CompactExerciseInput(
+    this.weight,
+    Iterable<String?> slots, {
+    this.primary = SetField.repetitions,
+  }) : slots = List.unmodifiable(slots);
 
   static const slotCount = 4;
 
   final String weight;
+  final SetField primary;
   final List<String?> slots;
 
   factory CompactExerciseInput.fromMap(Map<String, Object?> map) {
@@ -111,10 +138,20 @@ class CompactExerciseInput {
     if (slots.length != slotCount) {
       throw const FormatException('Invalid compact workout slots');
     }
-    return CompactExerciseInput(map['weight'] as String, slots);
+    return CompactExerciseInput(
+      map['weight'] as String,
+      slots,
+      primary: map['primary'] == null
+          ? SetField.repetitions
+          : SetField.values.byName(map['primary'] as String),
+    );
   }
 
-  Map<String, Object?> toMap() => {'weight': weight, 'slots': slots};
+  Map<String, Object?> toMap() => {
+    'weight': weight,
+    'slots': slots,
+    if (primary != SetField.repetitions) 'primary': primary.name,
+  };
 }
 
 class WorkoutDraft {
@@ -165,16 +202,36 @@ class WorkoutDraft {
     final value = switch (field) {
       SetField.weight => set.weightKg,
       SetField.repetitions => set.repetitions,
+      SetField.duration => set.durationSeconds,
+      SetField.distance => set.distanceMeters,
+      SetField.speed => set.speedKmh,
+      SetField.assistance => set.assistanceKg,
+      SetField.rest => set.restSeconds,
+      SetField.cadence => set.cadenceRpm,
+      SetField.jumpHeight => set.jumpHeightCm,
+      SetField.boxHeight => set.boxHeightCm,
     };
     return value == null ? '' : formatMeasurement(value);
   }
 
-  CompactExerciseInput? compactFor(WorkoutExercise exercise) {
+  CompactExerciseInput? compactFor(
+    WorkoutExercise exercise, {
+    SetField primary = SetField.repetitions,
+    bool sharedWeight = true,
+  }) {
     final sets = exercise.sets;
     if (sets.length > CompactExerciseInput.slotCount) return null;
     final saved = compactInputs[exercise.exerciseId];
     final ids = sets.map((set) => set.id).toList();
-    final savedOrder = saved?.slots.whereType<String>().toList();
+    if (saved != null &&
+        saved.primary != primary &&
+        sets.isEmpty &&
+        saved.weight.isNotEmpty) {
+      return null;
+    }
+    final savedOrder = saved?.primary == primary
+        ? saved?.slots.whereType<String>().toList()
+        : null;
     final useSavedSlots =
         savedOrder != null &&
         savedOrder.length == ids.length &&
@@ -184,14 +241,25 @@ class WorkoutDraft {
         : useSavedSlots
         ? saved!.weight
         : '';
+    if (!sharedWeight &&
+        (weight.isNotEmpty || (saved?.weight.isNotEmpty ?? false))) {
+      return null;
+    }
     for (final set in sets) {
-      if (textFor(set, SetField.weight) != weight ||
-          textFor(set, SetField.repetitions).trim().isEmpty ||
+      if ((sharedWeight && textFor(set, SetField.weight) != weight) ||
+          textFor(set, primary).trim().isEmpty ||
+          (inputs[set.id]?.entries.any(
+                (entry) =>
+                    entry.key != primary.key &&
+                    (entry.key != SetField.weight.key || !sharedWeight) &&
+                    entry.value.isNotEmpty,
+              ) ??
+              false) ||
           set.toMap().entries.any(
             (entry) =>
                 entry.key != 'id' &&
-                entry.key != SetField.weight.key &&
-                entry.key != SetField.repetitions.key &&
+                (entry.key != SetField.weight.key || !sharedWeight) &&
+                entry.key != primary.key &&
                 entry.value != null,
           )) {
         return null;
@@ -208,6 +276,7 @@ class WorkoutDraft {
                 null,
               ),
             ],
+      primary: primary,
     );
   }
 
@@ -223,6 +292,11 @@ class WorkoutDraft {
       textFor(set, SetField.repetitions),
     ).valid) {
       return SetProblem.repetitions;
+    }
+    for (final field in SetField.values) {
+      if (!parseMeasurement(field, textFor(set, field)).valid) {
+        return SetProblem.measurement;
+      }
     }
     return hasMeasurement(set) ? null : SetProblem.blank;
   }

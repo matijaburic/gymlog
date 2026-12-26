@@ -471,3 +471,21 @@ migration or admission changes.
 Real training notes remain private and unmodified. Import only with owner
 approval after the live recovery, signing backup and signed-upgrade gates
 pass. Validate fractional source values without inventing or rounding them.
+
+## Phase 5C — adaptive workout entry (issue #25, proposed)
+
+The compact row keeps four optional set slots, using repetitions or duration
+according to the selected exercise's measurement profile. Cardio never
+offers a new weight field; strength keeps its established kg/reps row.
+Expansion provides per-set fields, more than four sets/intervals, optional
+assistance and band, duration or reps for conditioning, isometric weight,
+distance/speed/cadence/rest, jump/box height, mobility notes and carry
+configuration. Enter seconds or explicit minutes:seconds (1:15 is 75 s);
+ambiguous decimal duration text is not guessed. Imported legacy notation is
+handled separately. Carry kg is always total kg, and equipment count, side
+and position remain unknown unless explicitly recorded. Existing off-profile
+values remain visible as saved legacy measurements in detailed view and are
+not reinterpreted. A conflicting or advanced set cannot enter a destructive
+compact edit. Raw draft text and slot order survive offline restoration.
+This change depends on the separately reviewed catalog and model PRs.
+No live Firebase rule/flag changes, APK, publication or real import.

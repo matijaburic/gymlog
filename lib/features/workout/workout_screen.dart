@@ -7,6 +7,8 @@ import '../../shared/empty_panel.dart';
 import '../profile/account_status.dart';
 import '../sync/account_controller.dart';
 import 'exercise_catalog.dart';
+import 'exercise.dart';
+import 'editor_profile.dart';
 import 'exercise_picker.dart';
 import 'workout_controller.dart';
 import 'workout_draft.dart';
@@ -93,7 +95,8 @@ class _WorkoutScreenState extends ConsumerState<_ActiveWorkoutScreen> {
         .where(
           (exercise) =>
               (exercise.notes?.isNotEmpty ?? false) ||
-              (draft.compactFor(exercise)?.weight.isNotEmpty ?? false) ||
+              (draft.compactInputs[exercise.exerciseId]?.weight.isNotEmpty ??
+                  false) ||
               exercise.sets.length > 1 ||
               exercise.sets.any(
                 (set) =>
@@ -201,6 +204,14 @@ class _WorkoutScreenState extends ConsumerState<_ActiveWorkoutScreen> {
             WorkoutExerciseEditor(
               key: ValueKey((draft.session.id, exercise.exerciseId)),
               exercise: exercise,
+              profile: EditorProfile(
+                ref
+                        .watch(exerciseCatalogProvider)
+                        .where((entry) => entry.id == exercise.exerciseId)
+                        .firstOrNull
+                        ?.measurementProfile ??
+                    MeasurementProfile.strength,
+              ),
               draft: draft,
               view: view,
               controller: controller,

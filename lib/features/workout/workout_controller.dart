@@ -268,7 +268,9 @@ class WorkoutController extends Notifier<WorkoutView> {
     if (exercise == null) return;
 
     final weight = exercise.sets.isEmpty
-        ? draft.compactFor(exercise)?.weight ?? ''
+        ? draft.compactInputs[exerciseId]?.weight ??
+              draft.compactFor(exercise)?.weight ??
+              ''
         : '';
     final set = WorkoutSet(
       id: newWorkoutId(),
@@ -311,17 +313,74 @@ class WorkoutController extends Notifier<WorkoutView> {
     );
   }
 
-  void editCompact(String exerciseId, String text, {int? repetitionIndex}) {
+  void editSetMetadata(
+    String exerciseId,
+    String setId,
+    String key,
+    String? value,
+  ) {
+    if (!_canEdit) return;
+    if (!{
+      'resistanceBand',
+      'resistanceMode',
+      'notes',
+      'carryKettlebellCount',
+      'carryLaterality',
+      'carryPosition',
+    }.contains(key)) {
+      return;
+    }
+    if (value != null && value.trim().isNotEmpty) {
+      final valid = switch (key) {
+        'carryKettlebellCount' => const {'1', '2'}.contains(value),
+        'carryLaterality' => CarryLaterality.values.any((e) => e.name == value),
+        'carryPosition' => CarryPosition.values.any((e) => e.name == value),
+        'resistanceMode' => ResistanceMode.values.any((e) => e.name == value),
+        'resistanceBand' => value.length <= 200,
+        'notes' => value.length <= 4096,
+        _ => false,
+      };
+      if (!valid) return;
+    }
+    final Object? stored = value == null || value.trim().isEmpty
+        ? null
+        : key == 'carryKettlebellCount'
+        ? int.parse(value)
+        : value;
+    _changeSets(
+      exerciseId,
+      (sets) => [
+        for (final set in sets)
+          if (set.id == setId)
+            WorkoutSet.fromMap({...set.toMap(), key: stored})
+          else
+            set,
+      ],
+    );
+  }
+
+  void editCompact(
+    String exerciseId,
+    String text, {
+    int? repetitionIndex,
+    SetField primary = SetField.repetitions,
+    bool sharedWeight = true,
+  }) {
     final draft = _draft;
     if (!_canEdit || draft == null) return;
     final exercise = draft.session.exercises
         .where((entry) => entry.exerciseId == exerciseId)
         .firstOrNull;
     if (exercise == null) return;
-    final compact = draft.compactFor(exercise);
+    final compact = draft.compactFor(
+      exercise,
+      primary: primary,
+      sharedWeight: sharedWeight,
+    );
     if (compact == null) return;
 
     final slots = compact.slots.toList();
+    if (!sharedWeight && repetitionIndex == null) return;
     final weight = repetitionIndex == null ? text : compact.weight;
     if (repetitionIndex != null) {
       if (text.trim().isEmpty) {
@@ -336,18 +395,18 @@ class WorkoutController extends Notifier<WorkoutView> {
     final sets = <WorkoutSet>[];
     for (final (index, id) in slots.indexed) {
       if (id == null) continue;
-      final repetitions = index == repetitionIndex
+      final primaryText = index == repetitionIndex
           ? text
-          : draft.textFor(oldSets[id]!, SetField.repetitions);
-      final set = WorkoutSet(
-        id: id,
-        weightKg: parsedWeight?.toDouble(),
-        repetitions: parseMeasurement(SetField.repetitions, repetitions).value,
-      );
+          : draft.textFor(oldSets[id]!, primary);
+      final set = WorkoutSet.fromMap({
+        'id': id,
+        if (sharedWeight) 'weightKg': parsedWeight?.toDouble(),
+        primary.key: parseMeasurement(primary, primaryText).value,
+      });
       sets.add(set);
       inputs[id] = {
-        SetField.weight.key: weight,
-        SetField.repetitions.key: repetitions,
+        if (sharedWeight) SetField.weight.key: weight,
+        primary.key: primaryText,
       };
     }
     _changeSets(
@@ -356,7 +415,7 @@ class WorkoutController extends Notifier<WorkoutView> {
       editedInputs: inputs,
       editedCompactInputs: {
         ...draft.compactInputs,
-        exerciseId: CompactExerciseInput(weight, slots),
+        exerciseId: CompactExerciseInput(weight, slots, primary: primary),
       },
     );
   }

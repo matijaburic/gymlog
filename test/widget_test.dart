@@ -484,6 +484,164 @@ void main() {
     },
   );
 
+  Future<void> startExercise(WidgetTester tester, String name) async {
+    await tapVisible(tester, find.text('Trening'));
+    await tapVisible(tester, find.text('Započni trening'));
+    await tapVisible(tester, find.text('Dodaj vježbe'));
+    await tester.enterText(input('Pretraži vježbe'), name);
+    await tester.pumpAndSettle();
+    await tapVisible(tester, find.widgetWithText(CheckboxListTile, name));
+    await tapVisible(tester, find.text('Potvrdi odabir (1)'));
+  }
+
+  Future<void> enter(WidgetTester tester, Finder finder, String value) async {
+    await tester.ensureVisible(finder);
+    await tester.enterText(finder, value);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('Cardio uses four second slots, eight intervals and prefill', (
+    tester,
+  ) async {
+    final store = MemoryWorkoutStore();
+    await openApp(tester, const Size(390, 844), store: store);
+    await startExercise(tester, 'Air bike');
+    expect(input('kg'), findsNothing);
+    for (var i = 1; i <= 4; i++) {
+      await enter(tester, input('$i s'), i == 1 ? '1:15' : '20');
+    }
+    await tapVisible(tester, find.byTooltip('Prikaži serije · Air bike'));
+    expect(input('Težina (kg)'), findsNothing);
+    expect(input('Trajanje (s ili min:sek)'), findsNWidgets(4));
+    await enter(tester, input('Odmor (s ili min:sek)').first, '0:30');
+    await enter(tester, input('Kadenca (RPM)').first, '91,5');
+    for (var i = 4; i < 8; i++) {
+      await tapVisible(tester, find.text('Dodaj seriju'));
+      await enter(tester, input('Trajanje (s ili min:sek)').at(i), '15');
+    }
+    await tapVisible(tester, find.text('Završi trening'));
+    final history = await LocalWorkoutRepository(store: store).loadHistory();
+    final sets = history.single.exercises.single.sets;
+    expect(sets.length, 8);
+    expect(sets.map((set) => set.durationSeconds), [
+      75,
+      20,
+      20,
+      20,
+      15,
+      15,
+      15,
+      15,
+    ]);
+    expect(sets.first.restSeconds, 30);
+    expect(sets.first.cadenceRpm, 91.5);
+    expect(sets.every((set) => set.weightKg == null), isTrue);
+    expect(sets[1].restSeconds, isNull);
+    await tapVisible(tester, find.text('Započni trening'));
+    await tapVisible(tester, find.text('Dodaj vježbe'));
+    await tester.enterText(input('Pretraži vježbe'), 'Air bike');
+    await tester.pumpAndSettle();
+    await tapVisible(tester, find.widgetWithText(CheckboxListTile, 'Air bike'));
+    await tapVisible(tester, find.text('Potvrdi odabir (1)'));
+    expect(find.text('Serije: 8'), findsOneWidget);
+    await tapVisible(tester, find.byTooltip('Prikaži serije · Air bike'));
+    expect(input('Trajanje (s ili min:sek)'), findsNWidgets(8));
+    expect(
+      tester
+          .widget<TextField>(input('Trajanje (s ili min:sek)').first)
+          .controller!
+          .text,
+      '75',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'Carry retains total kg and unknown or recorded equipment metadata',
+    (tester) async {
+      final store = MemoryWorkoutStore();
+      await openApp(tester, const Size(390, 844), store: store);
+      await startExercise(tester, "Farmer's carry");
+      await enter(tester, input('kg'), '48');
+      await enter(tester, input('1 s'), '0:40');
+      await tapVisible(
+        tester,
+        find.byTooltip("Prikaži serije · Farmer's carry"),
+      );
+      expect(
+        tester.widget<TextField>(input('Ukupna težina (kg)')).controller!.text,
+        '48',
+      );
+      await enter(tester, input('Udaljenost (m)'), '25');
+      final count = find.byWidgetPredicate(
+        (w) =>
+            w is DropdownButtonFormField<String> &&
+            w.key is ValueKey<String> &&
+            (w.key! as ValueKey<String>).value.endsWith(
+              '-carryKettlebellCount',
+            ),
+      );
+      await tapVisible(tester, count);
+      await tapVisible(tester, find.text('Dvije').last);
+      final position = find.byWidgetPredicate(
+        (w) =>
+            w is DropdownButtonFormField<String> &&
+            w.key is ValueKey<String> &&
+            (w.key! as ValueKey<String>).value.endsWith('-carryPosition'),
+      );
+      await tapVisible(tester, position);
+      await tapVisible(tester, find.text('Uz tijelo').last);
+      await tapVisible(tester, find.text('Završi trening'));
+      final sets = (await LocalWorkoutRepository(
+        store: store,
+      ).loadHistory()).single.exercises.single.sets;
+      expect(sets.single.weightKg, 48);
+      expect(sets.single.durationSeconds, 40);
+      expect(sets.single.distanceMeters, 25);
+      expect(sets.single.carryKettlebellCount, 2);
+      expect(sets.single.carryPosition, CarryPosition.sides);
+      expect(sets.single.carryLaterality, isNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Isometric permits seconds and external load, and mobility notes-only',
+    (tester) async {
+      final store = MemoryWorkoutStore();
+      await openApp(tester, const Size(390, 844), store: store);
+      await startExercise(tester, 'Wall sit');
+      await enter(tester, input('kg'), '12,5');
+      await enter(tester, input('1 s'), '45');
+      await tapVisible(tester, find.text('Završi trening'));
+      final sets = (await LocalWorkoutRepository(
+        store: store,
+      ).loadHistory()).single.exercises.single.sets;
+      expect(sets.single.weightKg, 12.5);
+      expect(sets.single.durationSeconds, 45);
+      expect(sets.single.repetitions, isNull);
+      await tapVisible(tester, find.text('Započni trening'));
+      await tapVisible(tester, find.text('Dodaj vježbe'));
+      await tester.enterText(input('Pretraži vježbe'), 'Disanje');
+      await tester.pumpAndSettle();
+      await tapVisible(
+        tester,
+        find.widgetWithText(CheckboxListTile, 'Disanje'),
+      );
+      await tapVisible(tester, find.text('Potvrdi odabir (1)'));
+      expect(input('kg'), findsNothing);
+      await tapVisible(tester, find.byTooltip('Prikaži serije · Disanje'));
+      await tapVisible(tester, find.text('Dodaj seriju'));
+      await enter(tester, input('Bilješka'), 'Synthetic notes only');
+      await tapVisible(tester, find.text('Završi trening'));
+      final history = await LocalWorkoutRepository(store: store).loadHistory();
+      final note = history.first.exercises.single.sets.single;
+      expect(note.notes, 'Synthetic notes only');
+      expect(note.durationSeconds, isNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('Larger system text still permits navigation on a small phone', (
     tester,
   ) async {
