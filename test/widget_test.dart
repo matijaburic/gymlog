@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gymlog/app/gym_log.dart';
@@ -41,6 +42,14 @@ Future<void> openApp(
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    // Match the actual application font for responsive name measurements.
+    final font = FontLoader('Manrope')
+      ..addFont(rootBundle.load('assets/fonts/Manrope.ttf'));
+    await font.load();
+  });
+
   testWidgets('Croatian destinations navigate to empty screens and back', (
     tester,
   ) async {
@@ -340,56 +349,66 @@ void main() {
   );
 
   for (final size in [const Size(360, 760), const Size(1440, 900)]) {
-    testWidgets('Compact workout is one row at $size and restores slot gaps', (
-      tester,
-    ) async {
-      final store = MemoryWorkoutStore();
-      await openApp(tester, size, store: store);
-      await tapVisible(tester, find.text('Otvori trening'));
-      await tapVisible(tester, find.text('Započni trening'));
-      await tapVisible(tester, find.text('Dodaj vježbe'));
-      await tester.enterText(input('Pretraži vježbe'), 'CUCANJ');
-      await tester.pumpAndSettle();
-      await tapVisible(tester, find.widgetWithText(CheckboxListTile, 'Čučanj'));
-      await tapVisible(tester, find.text('Potvrdi odabir (1)'));
+    testWidgets(
+      'Compact workout aligns fields at $size and restores slot gaps',
+      (tester) async {
+        final store = MemoryWorkoutStore();
+        await openApp(tester, size, store: store);
+        await tapVisible(tester, find.text('Otvori trening'));
+        await tapVisible(tester, find.text('Započni trening'));
+        await tapVisible(tester, find.text('Dodaj vježbe'));
+        await tester.enterText(input('Pretraži vježbe'), 'CUCANJ');
+        await tester.pumpAndSettle();
+        await tapVisible(
+          tester,
+          find.widgetWithText(CheckboxListTile, 'Čučanj'),
+        );
+        await tapVisible(tester, find.text('Potvrdi odabir (1)'));
 
-      final name = tester.getCenter(find.text('Čučanj'));
-      for (final label in ['kg', '1', '2', '3', '4']) {
-        expect(tester.getCenter(input(label)).dy, closeTo(name.dy, 1));
-      }
-      expect(
-        find.byWidgetPredicate(
-          (widget) =>
-              widget is Semantics &&
-              widget.properties.label == 'Ponavljanja serije 4 · Čučanj',
-        ),
-        findsOneWidget,
-      );
-      await tester.enterText(input('kg'), '12,');
-      await tester.enterText(input('2'), '8');
-      await tester.enterText(input('4'), '0');
-      await tester.pumpAndSettle();
-      await tester.enterText(input('2'), '');
-      await tester.pumpAndSettle();
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpAndSettle();
+        final name = tester.getRect(find.text('Čučanj'));
+        final firstField = tester.getRect(input('kg'));
+        expect(firstField.center.dy, closeTo(name.center.dy, 1));
+        expect(name.height, lessThan(30));
+        for (final label in ['kg', '1', '2', '3', '4']) {
+          expect(
+            tester.getCenter(input(label)).dy,
+            closeTo(firstField.center.dy, 1),
+          );
+        }
+        expect(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is Semantics &&
+                widget.properties.label == 'Ponavljanja serije 4 · Čučanj',
+          ),
+          findsOneWidget,
+        );
+        await tester.enterText(input('kg'), '12,');
+        await tester.enterText(input('2'), '8');
+        await tester.enterText(input('4'), '0');
+        await tester.pumpAndSettle();
+        await tester.enterText(input('2'), '');
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
 
-      await openApp(tester, size, store: store);
-      await tapVisible(tester, find.text('Trening'));
-      expect(tester.widget<TextField>(input('kg')).controller!.text, '12,');
-      expect(tester.widget<TextField>(input('2')).controller!.text, isEmpty);
-      expect(tester.widget<TextField>(input('4')).controller!.text, '0');
-      await tapVisible(tester, find.byTooltip('Uključi svijetlu temu'));
-      expect(tester.widget<TextField>(input('4')).controller!.text, '0');
-      await tester.enterText(input('kg'), '12,5');
-      await tester.pumpAndSettle();
-      await tapVisible(tester, find.text('Završi trening'));
-      await tapVisible(tester, find.text('Povijest'));
-      await tapVisible(tester, find.byType(ExpansionTile));
-      expect(find.text('Težina: 12,5 kg · Ponavljanja: 0'), findsOneWidget);
-      expect(find.text('Serija 2'), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
+        await openApp(tester, size, store: store);
+        await tapVisible(tester, find.text('Trening'));
+        expect(tester.widget<TextField>(input('kg')).controller!.text, '12,');
+        expect(tester.widget<TextField>(input('2')).controller!.text, isEmpty);
+        expect(tester.widget<TextField>(input('4')).controller!.text, '0');
+        await tapVisible(tester, find.byTooltip('Uključi svijetlu temu'));
+        expect(tester.widget<TextField>(input('4')).controller!.text, '0');
+        await tester.enterText(input('kg'), '12,5');
+        await tester.pumpAndSettle();
+        await tapVisible(tester, find.text('Završi trening'));
+        await tapVisible(tester, find.text('Povijest'));
+        await tapVisible(tester, find.byType(ExpansionTile));
+        expect(find.text('Težina: 12,5 kg · Ponavljanja: 0'), findsOneWidget);
+        expect(find.text('Serija 2'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   testWidgets(
@@ -572,6 +591,127 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets(
+    'Legacy four-set plank offers duration slots and keeps prior values',
+    (tester) async {
+      final store = MemoryWorkoutStore()
+        ..seed(
+          WorkoutSession(
+            id: 'legacy-plank',
+            startedAt: DateTime.utc(2025, 1, 1, 12),
+            completedAt: DateTime.utc(2025, 1, 1, 13),
+            exercises: [
+              WorkoutExercise(
+                exerciseId: 'bocni-plank',
+                exerciseName: 'Bočni plank',
+                sets: [
+                  for (var i = 0; i < 4; i++)
+                    WorkoutSet(
+                      id: 'legacy-$i',
+                      repetitions: 4 + i,
+                      weightKg: i == 2 ? 5 : null,
+                    ),
+                ],
+              ),
+            ],
+          ),
+        );
+      final repository = LocalWorkoutRepository(store: store);
+      await openApp(tester, const Size(360, 760), store: store);
+      await startExercise(tester, 'Bočni plank');
+      expect(find.text('Serije: 4'), findsNothing);
+      expect(find.text('Trajanje (s)'), findsOneWidget);
+      for (var i = 1; i <= 4; i++) {
+        expect(input('$i'), findsOneWidget);
+        expect(tester.widget<TextField>(input('$i')).controller!.text, isEmpty);
+      }
+      expect(input('1 s'), findsNothing);
+      await enter(tester, input('1'), '1:15');
+      await enter(tester, input('3'), '45');
+      await enter(tester, input('3'), '');
+      await enter(tester, input('4'), '60');
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await openApp(tester, const Size(360, 760), store: store);
+      await tapVisible(tester, find.text('Trening'));
+      expect(tester.widget<TextField>(input('1')).controller!.text, '1:15');
+      expect(tester.widget<TextField>(input('3')).controller!.text, isEmpty);
+      final draft = (await repository.loadDraft()).draft!;
+      final sets = draft.session.exercises.single.sets;
+      expect(sets.map((set) => set.repetitions), [4, 5, 6, 7]);
+      expect(sets.map((set) => set.durationSeconds), [75, null, null, 60]);
+      expect(sets[2].weightKg, 5);
+      final prior =
+          (await repository.loadHistory()).single.exercises.single.sets;
+      expect(prior.every((set) => set.durationSeconds == null), isTrue);
+      await tapVisible(tester, find.byTooltip('Prikaži serije · Bočni plank'));
+      expect(input('Trajanje (s ili min:sek)'), findsNWidgets(4));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('Retained cardio metadata survives compact slot additions', (
+    tester,
+  ) async {
+    final store = MemoryWorkoutStore()
+      ..seed(
+        WorkoutSession(
+          id: 'legacy-interval',
+          startedAt: DateTime.utc(2025, 1, 1, 12),
+          completedAt: DateTime.utc(2025, 1, 1, 13),
+          exercises: [
+            WorkoutExercise(
+              exerciseId: 'air-bike',
+              exerciseName: 'Air bike',
+              sets: const [
+                WorkoutSet(id: 'interval', durationSeconds: 30, cadenceRpm: 90),
+              ],
+            ),
+          ],
+        ),
+      );
+    await openApp(tester, const Size(390, 844), store: store);
+    await startExercise(tester, 'Air bike');
+    expect(input('kg'), findsNothing);
+    expect(tester.widget<TextField>(input('1')).controller!.text, '30');
+    await enter(tester, input('4'), '20');
+    await enter(tester, input('4'), '');
+    await enter(tester, input('3'), '0:45');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    await openApp(tester, const Size(390, 844), store: store);
+    await tapVisible(tester, find.text('Trening'));
+    expect(tester.widget<TextField>(input('2')).controller!.text, isEmpty);
+    expect(tester.widget<TextField>(input('3')).controller!.text, '0:45');
+    expect(tester.widget<TextField>(input('4')).controller!.text, isEmpty);
+    await tapVisible(tester, find.text('Završi trening'));
+    final sets = (await LocalWorkoutRepository(
+      store: store,
+    ).loadHistory()).first.exercises.single.sets;
+    expect(sets.length, 2);
+    expect(sets.map((set) => set.durationSeconds), [30, 45]);
+    expect(sets.first.cadenceRpm, 90);
+    expect(sets.last.cadenceRpm, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Long exercise name gets its own line on a narrow phone', (
+    tester,
+  ) async {
+    await openApp(tester, const Size(360, 760));
+    await startExercise(tester, 'Bugarski čučanj');
+    final title = tester.getRect(find.text('Bugarski čučanj'));
+    final first = tester.getRect(input('1'));
+    expect(title.bottom, lessThanOrEqualTo(first.top));
+    for (final label in ['kg', '1', '2', '3', '4']) {
+      expect(
+        tester.getRect(input(label)).center.dy,
+        closeTo(first.center.dy, 1),
+      );
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Cardio uses four second slots, eight intervals and prefill', (
     tester,
   ) async {
@@ -580,7 +720,7 @@ void main() {
     await startExercise(tester, 'Air bike');
     expect(input('kg'), findsNothing);
     for (var i = 1; i <= 4; i++) {
-      await enter(tester, input('$i s'), i == 1 ? '1:15' : '20');
+      await enter(tester, input('$i'), i == 1 ? '1:15' : '20');
     }
     await tapVisible(tester, find.byTooltip('Prikaži serije · Air bike'));
     expect(input('Težina (kg)'), findsNothing);
@@ -635,7 +775,7 @@ void main() {
       await openApp(tester, const Size(390, 844), store: store);
       await startExercise(tester, "Farmer's carry");
       await enter(tester, input('kg'), '48');
-      await enter(tester, input('1 s'), '0:40');
+      await enter(tester, input('1'), '0:40');
       await tapVisible(
         tester,
         find.byTooltip("Prikaži serije · Farmer's carry"),
@@ -678,13 +818,13 @@ void main() {
   );
 
   testWidgets(
-    'Isometric permits seconds and external load, and mobility notes-only',
+    'Isometric permits seconds and external load; archived breathing is hidden',
     (tester) async {
       final store = MemoryWorkoutStore();
       await openApp(tester, const Size(390, 844), store: store);
       await startExercise(tester, 'Wall sit');
       await enter(tester, input('kg'), '12,5');
-      await enter(tester, input('1 s'), '45');
+      await enter(tester, input('1'), '45');
       await tapVisible(tester, find.text('Završi trening'));
       final sets = (await LocalWorkoutRepository(
         store: store,
@@ -696,23 +836,68 @@ void main() {
       await tapVisible(tester, find.text('Dodaj vježbe'));
       await tester.enterText(input('Pretraži vježbe'), 'Disanje');
       await tester.pumpAndSettle();
-      await tapVisible(
-        tester,
-        find.widgetWithText(CheckboxListTile, 'Disanje'),
-      );
-      await tapVisible(tester, find.text('Potvrdi odabir (1)'));
-      expect(input('kg'), findsNothing);
-      await tapVisible(tester, find.byTooltip('Prikaži serije · Disanje'));
-      await tapVisible(tester, find.text('Dodaj seriju'));
-      await enter(tester, input('Bilješka'), 'Synthetic notes only');
-      await tapVisible(tester, find.text('Završi trening'));
-      final history = await LocalWorkoutRepository(store: store).loadHistory();
-      final note = history.first.exercises.single.sets.single;
-      expect(note.notes, 'Synthetic notes only');
-      expect(note.durationSeconds, isNull);
+      expect(find.widgetWithText(CheckboxListTile, 'Disanje'), findsNothing);
+      expect(find.text('Nema vježbi za ovaj odabir.'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('Existing breathing draft and history survive catalog archive', (
+    tester,
+  ) async {
+    final store = MemoryWorkoutStore()
+      ..seed(
+        WorkoutSession(
+          id: 'legacy-breathing',
+          startedAt: DateTime.utc(2025, 1, 1, 12),
+          completedAt: DateTime.utc(2025, 1, 1, 13),
+          exercises: [
+            WorkoutExercise(
+              exerciseId: 'disanje',
+              exerciseName: 'Disanje',
+              sets: const [
+                WorkoutSet(id: 'old', notes: 'Synthetic historical note'),
+              ],
+            ),
+          ],
+        ),
+      );
+    final repository = LocalWorkoutRepository(store: store);
+    final started = await repository.start(await repository.loadDraft());
+    await repository.save(
+      started,
+      started.draft!.withExercises([
+        WorkoutExercise(
+          exerciseId: 'disanje',
+          exerciseName: 'Disanje',
+          sets: const [
+            WorkoutSet(id: 'draft-note', notes: 'Synthetic draft note'),
+          ],
+        ),
+      ]),
+    );
+    await openApp(tester, const Size(390, 844), store: store);
+    await tapVisible(tester, find.text('Trening'));
+    expect(find.text('Disanje'), findsOneWidget);
+    await tapVisible(tester, find.byTooltip('Prikaži serije · Disanje'));
+    expect(input('kg'), findsNothing);
+    expect(
+      tester.widget<TextField>(input('Bilješka')).controller!.text,
+      'Synthetic draft note',
+    );
+    await enter(tester, input('Bilješka'), 'Synthetic edited note');
+    await tapVisible(tester, find.text('Završi trening'));
+    final history = await repository.loadHistory();
+    expect(
+      history.first.exercises.single.sets.single.notes,
+      'Synthetic edited note',
+    );
+    expect(
+      history.last.exercises.single.sets.single.notes,
+      'Synthetic historical note',
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('Larger system text still permits navigation on a small phone', (
     tester,

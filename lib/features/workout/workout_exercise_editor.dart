@@ -57,6 +57,9 @@ class _WorkoutExerciseEditorState extends State<WorkoutExerciseEditor> {
       primary: profile.primary,
       sharedWeight: profile.sharedWeight,
     );
+    final retained = compact == null && profile.primary.seconds
+        ? draft.retainedDurationSlots(exercise)
+        : null;
     final name = exercise.exerciseName;
     final colors = Theme.of(context).colorScheme;
     final toggle = Tooltip(
@@ -69,9 +72,17 @@ class _WorkoutExerciseEditorState extends State<WorkoutExerciseEditor> {
           child: Row(
             children: [
               Flexible(
-                child: Text(
-                  name,
-                  style: Theme.of(context).textTheme.titleSmall,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(name, style: Theme.of(context).textTheme.titleSmall),
+                    if (profile.primary.seconds && !_expanded)
+                      Text(
+                        'Trajanje (s)',
+                        style: Theme.of(context).textTheme.labelSmall,
+                      ),
+                  ],
                 ),
               ),
               Icon(
@@ -99,13 +110,14 @@ class _WorkoutExerciseEditorState extends State<WorkoutExerciseEditor> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (!_expanded && compact != null)
+                if (!_expanded && (compact != null || retained != null))
                   _CompactRow(
                     toggle: toggle,
                     exercise: exercise,
                     profile: profile,
                     draft: draft,
-                    input: compact,
+                    input: compact ?? retained!,
+                    retained: retained != null,
                     view: view,
                     controller: widget.controller,
                   )
@@ -206,6 +218,7 @@ class _CompactRow extends StatelessWidget {
     required this.profile,
     required this.draft,
     required this.input,
+    required this.retained,
     required this.view,
     required this.controller,
   });
@@ -215,6 +228,7 @@ class _CompactRow extends StatelessWidget {
   final EditorProfile profile;
   final WorkoutDraft draft;
   final CompactExerciseInput input;
+  final bool retained;
   final WorkoutView view;
   final WorkoutController controller;
 
@@ -235,7 +249,7 @@ class _CompactRow extends StatelessWidget {
         parseMeasurement(profile.primary, text).valid,
     ];
     final fields = [
-      if (profile.sharedWeight)
+      if (profile.sharedWeight && !retained)
         _CompactField(
           label: 'kg',
           accessibleLabel: profile.carry
@@ -255,7 +269,7 @@ class _CompactRow extends StatelessWidget {
         ),
       for (final (index, text) in repetitions.indexed)
         _CompactField(
-          label: profile.primary.seconds ? '${index + 1} s' : '${index + 1}',
+          label: '${index + 1}',
           accessibleLabel: profile.primary.seconds
               ? 'Trajanje serije ${index + 1} (s) · $name'
               : 'Ponavljanja serije ${index + 1} · $name',
@@ -268,13 +282,19 @@ class _CompactRow extends StatelessWidget {
           action: index == repetitions.length - 1
               ? TextInputAction.done
               : TextInputAction.next,
-          onChanged: (text) => controller.editCompact(
-            exercise.exerciseId,
-            text,
-            repetitionIndex: index,
-            primary: profile.primary,
-            sharedWeight: profile.sharedWeight,
-          ),
+          onChanged: (text) {
+            if (retained) {
+              controller.editRetainedDuration(exercise.exerciseId, index, text);
+            } else {
+              controller.editCompact(
+                exercise.exerciseId,
+                text,
+                repetitionIndex: index,
+                primary: profile.primary,
+                sharedWeight: profile.sharedWeight,
+              );
+            }
+          },
         ),
     ];
     return Column(
@@ -284,12 +304,39 @@ class _CompactRow extends StatelessWidget {
           builder: (context, constraints) {
             final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
             final fieldWidth = constraints.maxWidth >= 480 ? 64.0 : 44.0;
-            if (constraints.maxWidth >= 300 && scale <= 1.3) {
+            final fieldGap = constraints.maxWidth >= 480 ? 4.0 : 3.0;
+            double textWidth(String text, TextStyle? style) {
+              final painter = TextPainter(
+                text: TextSpan(text: text, style: style),
+                textDirection: Directionality.of(context),
+                textScaler: MediaQuery.textScalerOf(context),
+                maxLines: 1,
+              )..layout();
+              final width = painter.width;
+              painter.dispose();
+              return width;
+            }
+
+            final nameWidth = textWidth(
+              name,
+              Theme.of(context).textTheme.titleSmall,
+            );
+            final unitWidth = profile.primary.seconds
+                ? textWidth(
+                    'Trajanje (s)',
+                    Theme.of(context).textTheme.labelSmall,
+                  )
+                : 0.0;
+            final titleWidth =
+                (nameWidth > unitWidth ? nameWidth : unitWidth) + 19;
+            final requiredWidth =
+                titleWidth + fields.length * (fieldWidth + fieldGap);
+            if (constraints.maxWidth >= requiredWidth && scale <= 1.3) {
               return Row(
                 children: [
                   Expanded(child: toggle),
                   for (final field in fields) ...[
-                    const SizedBox(width: 4),
+                    SizedBox(width: fieldGap),
                     SizedBox(width: fieldWidth, child: field),
                   ],
                 ],
@@ -299,22 +346,39 @@ class _CompactRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 toggle,
-                Wrap(
-                  spacing: 4,
-                  runSpacing: 8,
-                  children: [
-                    for (final field in fields)
-                      SizedBox(
-                        width: scale > 1.3 ? 72 : fieldWidth,
-                        child: field,
-                      ),
-                  ],
-                ),
+                if (scale <= 1.3 &&
+                    constraints.maxWidth >=
+                        fields.length * 44 + (fields.length - 1) * 4)
+                  Row(
+                    children: [
+                      for (final (index, field) in fields.indexed) ...[
+                        if (index > 0) const SizedBox(width: 4),
+                        Expanded(child: field),
+                      ],
+                    ],
+                  )
+                else
+                  Wrap(
+                    spacing: 4,
+                    runSpacing: 8,
+                    children: [
+                      for (final field in fields)
+                        SizedBox(
+                          width: scale > 1.3 ? 72 : fieldWidth,
+                          child: field,
+                        ),
+                    ],
+                  ),
               ],
             );
           },
         ),
-        if (!validWeight)
+        if (retained)
+          Text(
+            'Ostali podaci u detaljima serija.',
+            style: Theme.of(context).textTheme.labelSmall,
+          ),
+        if (!validWeight && !retained)
           const WorkoutValidationMessage(
             'Unesi valjanu težinu od nule naviše.',
           ),

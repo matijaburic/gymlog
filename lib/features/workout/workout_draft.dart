@@ -280,6 +280,34 @@ class WorkoutDraft {
     );
   }
 
+  /// A duration-only compact view may safely display older or advanced
+  /// records, but must edit the existing set instead of replacing its map.
+  CompactExerciseInput? retainedDurationSlots(WorkoutExercise exercise) {
+    final ids = exercise.sets.map((set) => set.id).toList();
+    if (ids.isEmpty || ids.length > CompactExerciseInput.slotCount) return null;
+    final saved = compactInputs[exercise.exerciseId];
+    final order = saved?.primary == SetField.duration
+        ? saved?.slots.whereType<String>().toList()
+        : null;
+    final useSaved =
+        order != null &&
+        order.length == ids.length &&
+        ids.indexed.every((entry) => order[entry.$1] == entry.$2);
+    return CompactExerciseInput(
+      saved?.weight ?? '',
+      useSaved
+          ? saved!.slots
+          : [
+              ...ids,
+              ...List<String?>.filled(
+                CompactExerciseInput.slotCount - ids.length,
+                null,
+              ),
+            ],
+      primary: SetField.duration,
+    );
+  }
+
   SetProblem? problemFor(WorkoutSet set) {
     if (!parseMeasurement(
       SetField.weight,

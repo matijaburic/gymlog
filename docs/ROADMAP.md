@@ -263,3 +263,11 @@ Archive KF1 from new workout selection without rewriting existing records.
 Local scope isolation, exact unit validation and proposed healthRecords
 rule capability passed independent review and synthetic tests. Import remains gated
 behind all Phase 5 approvals and the verified signing and recovery process.
+
+## Android +10 acceptance correction (issue #35, pending)
+
+Owner feedback: keep the primary duration boxes visible, label slots 1–4
+with seconds separately identified, and give long exercise names room on
+narrow phones. Archive Disanje from new workout selection without removing
+existing data. A focused UI correction and synthetic regression tests are
+pending review and acceptance; no new APK or cloud rollout is approved.

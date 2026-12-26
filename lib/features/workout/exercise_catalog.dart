@@ -59,6 +59,7 @@ const predefinedExercises = [
     name: 'Disanje',
     muscleGroup: MuscleGroup.core,
     type: ExerciseType.mobility,
+    selectable: false,
     aliases: ['breathing'],
   ),
   Exercise(
