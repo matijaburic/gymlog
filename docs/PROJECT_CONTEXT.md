@@ -573,7 +573,9 @@ all sets and intervals, and only recorded measurements (kg, reps, seconds,
 speed, distance, cadence, rest, assistance, carry metadata and other exact
 fields). Keep the existing compact inputs and detailed editor unchanged;
 editing a current set cannot mutate the reference. Recovery refreshes the
-reference and account transitions discard the previous account's view. No
+reference, including when a pending upload becomes conflicting without a
+history-version increment, and account transitions discard the previous
+account's view. No
 schema, Firestore, synchronization protocol, signing or permission changes.
 Completed workout deletion is not yet supported; it requires a separate
 account-scoped sync and recovery design, not local-only removal.

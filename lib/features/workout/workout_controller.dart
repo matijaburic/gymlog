@@ -42,16 +42,38 @@ final workoutReferenceHistoryProvider = FutureProvider.autoDispose
       if (!identical(ref.watch(workoutAccessProvider), access)) return const [];
       if (access?.closed ?? false) return const [];
       final repository = ref.watch(_activeRepositoryProvider);
-      ref.listen(
-        syncViewProvider.select((view) => view.asData?.value.historyVersion),
-        (previous, next) {
-          if (previous != next && next != null) ref.invalidateSelf();
-        },
-      );
+      ref.listen(syncViewProvider, (previous, next) {
+        final before = previous?.asData?.value;
+        final after = next.asData?.value;
+        if (after == null || !identical(after.access, access)) return;
+        if (before == null ||
+            !identical(before.access, access) ||
+            before.historyVersion != after.historyVersion ||
+            _conflictingWorkoutIdsChanged(before.records, after.records)) {
+          ref.invalidateSelf();
+        }
+      });
       final history = await repository?.loadReferenceHistory() ?? const [];
       access?.check();
       return history;
     });
+
+// A pending upload can become a conflict without changing historyVersion.
+// Compare only conflict membership, not routine pending/confirmed updates.
+bool _conflictingWorkoutIdsChanged(
+  Map<String, WorkoutSyncState> before,
+  Map<String, WorkoutSyncState> after,
+) =>
+    before.entries.any(
+      (record) =>
+          record.value == WorkoutSyncState.conflict &&
+          after[record.key] != WorkoutSyncState.conflict,
+    ) ||
+    after.entries.any(
+      (record) =>
+          record.value == WorkoutSyncState.conflict &&
+          before[record.key] != WorkoutSyncState.conflict,
+    );
 
 // This provider stays alive across routes, including while a write is pending.
 final workoutProvider = NotifierProvider<WorkoutController, WorkoutView>(
