@@ -79,6 +79,7 @@ void main() {
           WorkoutExercise(
             exerciseId: 't-bar-row',
             exerciseName: 'T-bar veslanje',
+            notes: 'Synthetic user note',
             sets: const [
               WorkoutSet(id: 'm1', weightKg: 45, repetitions: 8),
               WorkoutSet(id: 'm2', weightKg: 50, repetitions: 9.5),
@@ -102,7 +103,13 @@ void main() {
       );
       final store = MemoryWorkoutStore()..seed(session);
       await openApp(tester, const Size(390, 844), store: store);
-      await tapVisible(tester, find.text('Povijest'));
+      await tapVisible(
+        tester,
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Povijest'),
+        ),
+      );
       final dateText = MaterialLocalizations.of(
         tester.element(find.byType(ExpansionTile)),
       ).formatFullDate(date.toLocal());
@@ -111,6 +118,7 @@ void main() {
       await tapVisible(tester, find.text(dateText));
       expect(find.textContaining('Povijesni uvoz:'), findsNothing);
       expect(find.textContaining('Izvor:'), findsNothing);
+      expect(find.text('Synthetic user note'), findsOneWidget);
       final first = historyCell('Serija 1 · Težina: 70 kg');
       expect(first, findsOneWidget);
       expect(historyCell('Zajednička težina: 70 kg'), findsOneWidget);

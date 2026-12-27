@@ -6,6 +6,12 @@ import '../workout/workout_draft.dart';
 import '../workout/workout_measurement_labels.dart';
 import '../workout/workout_session.dart';
 
+// Importer-generated provenance stays available but does not clutter history.
+bool _sourceNote(String note) => note.split('\n').any((line) {
+  final value = line.trimLeft();
+  return value.startsWith('Povijesni uvoz:') || value.startsWith('Izvor:');
+});
+
 /// Read-only completed history. Never normalize or mutate a stored set.
 class HistoryWorkoutSummary extends StatelessWidget {
   const HistoryWorkoutSummary({super.key, required this.session});
@@ -15,13 +21,16 @@ class HistoryWorkoutSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final notes = <({String label, String value})>[
-      if (session.notes case final note? when note.trim().isNotEmpty)
+      if (session.notes case final note?
+          when note.trim().isNotEmpty && _sourceNote(note))
         (label: 'Trening', value: note),
       for (final exercise in session.exercises) ...[
-        if (exercise.notes case final note? when note.trim().isNotEmpty)
+        if (exercise.notes case final note?
+            when note.trim().isNotEmpty && _sourceNote(note))
           (label: exercise.exerciseName, value: note),
         for (final (index, set) in exercise.sets.indexed)
-          if (set.notes case final note? when note.trim().isNotEmpty)
+          if (set.notes case final note?
+              when note.trim().isNotEmpty && _sourceNote(note))
             (
               label: '${exercise.exerciseName} · serija ${index + 1}',
               value: note,
@@ -31,6 +40,9 @@ class HistoryWorkoutSummary extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (session.notes case final note?
+            when note.trim().isNotEmpty && !_sourceNote(note))
+          Text(note),
         for (final exercise in session.exercises) ...[
           const Divider(),
           Semantics(
@@ -40,6 +52,9 @@ class HistoryWorkoutSummary extends StatelessWidget {
               style: Theme.of(context).textTheme.titleMedium,
             ),
           ),
+          if (exercise.notes case final note?
+              when note.trim().isNotEmpty && !_sourceNote(note))
+            Text(note),
           const SizedBox(height: 8),
           _HistoryExerciseSets(sets: exercise.sets),
         ],
@@ -67,13 +82,20 @@ class _HistoryExerciseSets extends StatelessWidget {
 
   final List<WorkoutSet> sets;
 
-  // Notes remain available in the separate collapsed note section.
-  List<String> _extras(WorkoutSet set) => additionalMeasurementLabels(
-    set,
-    includeResistanceMode:
-        set.resistanceMode != ResistanceMode.externalWeight ||
-        set.weightKg == null,
-  ).where((label) => !label.startsWith('Bilješka: ')).toList();
+  // Import provenance is folded; ordinary notes retain their existing visibility.
+  List<String> _extras(WorkoutSet set) =>
+      additionalMeasurementLabels(
+            set,
+            includeResistanceMode:
+                set.resistanceMode != ResistanceMode.externalWeight ||
+                set.weightKg == null,
+          )
+          .where(
+            (label) =>
+                !(label.startsWith('Bilješka: ') &&
+                    _sourceNote(set.notes ?? '')),
+          )
+          .toList();
 
   @override
   Widget build(BuildContext context) {
