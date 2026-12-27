@@ -289,10 +289,17 @@ separate and off until reviewed and tested. See the rollout plan in
 SYNC_RECOVERY.md. PR #40 passed independent review and was merged with owner
 approval for APK +12. Cloud rules and deletion capability remain gated.
 
-## Uniform exercise headers (issue #41, proposed)
+## Uniform exercise headers (issue #41, merged)
 
 Owner feedback: always put the exercise title on its own row and the primary
 measurement fields below, including short exercise names and cardio. Preserve
 compact slots and responsive/accessibility behavior. Show previous results
 below current fields even in expanded detail. Focused UI-only follow-up;
-review and owner approval precede merge or a subsequent signed test APK.
+review passed; PR #42 merged with owner approval for signed APK +13.
+
+## Compact completed workout history (issue #43, proposed)
+
+Date-only history with exercise headers and compact read-only set tiles.
+Preserve all recorded measurements, notes and provenance; keep source notes
+collapsed. Retain sync and deletion status; no storage or rules changes.
+Completed-workout editing (issue #44) is a separate safety-reviewed task.
