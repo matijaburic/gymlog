@@ -579,3 +579,40 @@ account's view. No
 schema, Firestore, synchronization protocol, signing or permission changes.
 Completed workout deletion is not yet supported; it requires a separate
 account-scoped sync and recovery design, not local-only removal.
+
+## Completed workout deletion (issue #39, proposed)
+
+The owner requests a deletion action in completed History before the next
+APK. Confirm the selected dated workout. A local-only deletion transaction
+replaces only that row with a payload-free ID marker. For a signed-in scope,
+locally commit a hidden pending intent with the exact original bytes; exclude
+it immediately from History, Progress, previous-exercise reference and
+prefill, but visibly report that cloud deletion is pending. A conflict with
+a different or malformed remote record refuses deletion and preserves the
+local data with an explicit conflict label. Do not edit that record or silently
+pretend it was removed. Existing drafts and health records stay independent.
+
+The existing transactional record store is reused. Reader schema 5 is a
+metadata-only barrier (same stores and existing row representation); schema 4
+and older readers fail closed rather than interpret pending deletion payloads.
+A separate owner-only `workoutDeletion` admission capability controls creation
+of immutable schema 4 cloud deletion markers under the same workout ID.
+The marker contains only owner, ID, original completion milliseconds for
+stable query order, schema version and server deletion timestamp; it replaces
+all recorded workout content. Creation for an absent document also prevents a
+stale queued upload from later recreating that ID. A remote transaction checks
+existing actual content for equivalence before replacing it. The marker is
+never updated or deleted by the client. Recovery and upload recognition always
+consume a valid marker, even when the new-write capability is paused, clearing
+local confirmed or explicitly authorized valid deletion payloads and
+preserving the marker. Conflicting, unconfirmed or malformed local payloads
+are quarantined in a hidden terminal state, never uploaded or shown. The
+original intent envelope must pass strict canonical local/domain validation before a marker
+can be written. Unreadable local counterparts are kept as conflicts with exact
+bytes and isolated from workout views without blocking other rows in recovery.
+In-flight stale reads cannot
+restore a locally pending or confirmed deletion. Older cloud clients cannot
+write over a marker but do not understand it and may display stale local
+history until upgraded; do not enable deletion for a pilot account before all
+its active readers are updated. No physical forensic erasure guarantee.
+No live rule, capability, release, or real workout deletion in this PR.

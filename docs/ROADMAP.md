@@ -279,3 +279,12 @@ input row: date and all ordered sets/intervals, with actual recorded units.
 Reuse eligible local history and retain the compact editor. Independent
 review and owner approval precede merge and a signed test APK. Completed
 workout deletion remains a separate future synchronization-aware feature.
+
+## Completed workout deletion (issue #39, proposed)
+
+Owner requested deletion before the next test APK. Confirm in History, hide
+from all workout views locally, persist the pending delete offline, replace
+only a matching remote workout with an immutable minimal marker, and recover
+markers on newer devices without resurrection. Keep the deletion capability
+separate and off until reviewed and tested. See the rollout plan in
+SYNC_RECOVERY.md. No live changes, merge or APK are implied by this proposal.

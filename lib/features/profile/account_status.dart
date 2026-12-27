@@ -26,6 +26,10 @@ String workoutSyncLabel(WorkoutSyncState state) => switch (state) {
   WorkoutSyncState.confirmed => 'Sinkronizirano',
   WorkoutSyncState.rejected => 'Sinkronizacija nije uspjela',
   WorkoutSyncState.conflict => 'Sukob zapisa treninga',
+  WorkoutSyncState.deletionPending => 'Čeka brisanje u oblaku',
+  WorkoutSyncState.deleted => 'Obrisano',
+  WorkoutSyncState.deletedQuarantined =>
+    'Obrisano – sporni lokalni zapis sačuvan',
 };
 
 const fractionalSyncWaitingLabel =

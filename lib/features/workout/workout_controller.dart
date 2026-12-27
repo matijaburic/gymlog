@@ -75,6 +75,53 @@ bool _conflictingWorkoutIdsChanged(
           before[record.key] != WorkoutSyncState.conflict,
     );
 
+final workoutPendingDeletionsProvider = FutureProvider.autoDispose<int>((ref) {
+  final repository = ref.watch(_activeRepositoryProvider);
+  ref.listen(
+    syncViewProvider.select((view) => view.asData?.value.historyVersion),
+    (previous, next) {
+      if (previous != next && next != null) ref.invalidateSelf();
+    },
+  );
+  return repository?.pendingDeletions() ?? Future.value(0);
+});
+
+final deleteCompletedWorkoutProvider =
+    Provider<Future<void> Function(WorkoutSession, WorkoutAccess?)>((ref) {
+      final repository = ref.watch(_activeRepositoryProvider);
+      return (session, access) async {
+        void check() {
+          if (!ref.mounted ||
+              (access?.closed ?? false) ||
+              !identical(ref.read(workoutAccessProvider), access) ||
+              ref.read(accountTransitionProvider) != null ||
+              repository == null) {
+            throw const SyncCancelled();
+          }
+        }
+
+        check();
+        await repository!.deleteCompleted(
+          session,
+          sync: access?.uid != null,
+          check: check,
+        );
+        // The operation is tied to the captured scope; after an identity switch,
+        // the committed old-scope intent is resumed when that account returns.
+        if (!ref.mounted ||
+            (access?.closed ?? false) ||
+            !identical(ref.read(workoutAccessProvider), access)) {
+          return;
+        }
+        ref.invalidate(workoutHistoryProvider);
+        ref.invalidate(workoutReferenceHistoryProvider(access));
+        ref.invalidate(workoutPendingDeletionsProvider);
+        if (access?.uid != null) {
+          unawaited(ref.read(workoutSyncProvider)?.request());
+        }
+      };
+    });
+
 // This provider stays alive across routes, including while a write is pending.
 final workoutProvider = NotifierProvider<WorkoutController, WorkoutView>(
   WorkoutController.new,

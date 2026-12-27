@@ -344,3 +344,38 @@ test('health records require separate admission capability and enforce body/fitn
   await setAdmission('A',true,true,true);
   await assertFails(getDoc(health(clients.A,'A',bodyId)));
 });
+
+test('deletion opt-in replaces only an owned workout with a minimal immutable marker', async () => {
+  const id = '3'.repeat(32);
+  const absent = '4'.repeat(32);
+  const target = completed(clients.A, 'A', id);
+  const marker = (id, changes = {}) => ({schemaVersion: 4, ownerUid: 'A', id,
+    completedAtMs: 1710000000020, serverDeletedAt: serverTimestamp(), ...changes});
+  await setAdmission('A', true);
+  await assertSucceeds(setDoc(target, workout('A', id)));
+  await assertFails(setDoc(target, marker(id)));
+  await assertFails(setDoc(completed(clients.A, 'A', absent), marker(absent)));
+  await assertFails(updateDoc(doc(clients.A, 'syncAccess', 'A'), {workoutDeletion: true}));
+  await env.withSecurityRulesDisabled(async (admin) => {
+    await updateDoc(doc(admin.firestore(), 'syncAccess', 'A'), {workoutDeletion: true});
+  });
+  await assertFails(setDoc(completed(clients.B, 'A', id), marker(id)));
+  await assertFails(setDoc(completed(clients.unsigned, 'A', id), marker(id)));
+  await assertFails(setDoc(target, marker(id, {completedAtMs: 1710000000021})));
+  await assertFails(setDoc(target, marker(id, {ownerUid: 'B'})));
+  await assertFails(setDoc(target, marker(id, {notes: 'not minimal'})));
+  await assertFails(setDoc(target, marker(id, {serverDeletedAt: Timestamp.fromMillis(10)})));
+  await assertSucceeds(setDoc(target, marker(id)));
+  const deleted = (await assertSucceeds(getDoc(target))).data();
+  assert.deepEqual(Object.keys(deleted).sort(), ['completedAtMs','id','ownerUid','schemaVersion','serverDeletedAt'].sort());
+  await assertSucceeds(setDoc(completed(clients.A, 'A', absent), marker(absent)));
+  await assertFails(setDoc(target, workout('A', id)));
+  await assertFails(setDoc(target, marker(id)));
+  await assertFails(deleteDoc(target));
+  await setAdmission('A', true); // pause deletion capability
+  await assertSucceeds(getDoc(target));
+  await assertSucceeds(getDocs(query(entries(clients.A), orderBy('completedAtMs', 'desc'), limit(50))));
+  await assertFails(setDoc(completed(clients.A, 'A', absent), workout('A', absent)));
+  await assertFails(getDoc(completed(clients.B, 'A', id)));
+  await assertFails(deleteDoc(target));
+});

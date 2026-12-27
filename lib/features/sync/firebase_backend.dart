@@ -207,7 +207,11 @@ class _FirestoreWorkouts implements RemoteWorkouts, RemoteHealthRecords {
         return (
           workouts: [
             for (final doc in result.docs)
-              (id: doc.id, session: _decode(doc, uid)),
+              (
+                id: doc.id,
+                session: _decode(doc, uid),
+                deleted: _isDeleted(doc, uid),
+              ),
           ],
           next: result.docs.length == _pageSize ? result.docs.last : null,
         );
@@ -254,6 +258,7 @@ class _FirestoreWorkouts implements RemoteWorkouts, RemoteHealthRecords {
         });
         return UploadResult.confirmed;
       }
+      if (_isDeleted(existing, uid)) return UploadResult.deleted;
       final remote = _decode(existing, uid);
       if (remote == null) return UploadResult.invalidRemote;
       return equivalentWorkouts(session, remote)
@@ -261,6 +266,50 @@ class _FirestoreWorkouts implements RemoteWorkouts, RemoteHealthRecords {
           : UploadResult.conflict;
     }, timeout: _deadline);
   });
+
+  @override
+  Future<DeletionResult> deleteWorkout(
+    String uid,
+    WorkoutSession session,
+    void Function() check,
+  ) => _call(() async {
+    check();
+    final doc = _collection(uid).doc(session.id);
+    return _firestore.runTransaction((transaction) async {
+      check();
+      final existing = await transaction.get(doc);
+      check();
+      // Existing markers remain authoritative when creation is paused.
+      if (_isDeleted(existing, uid)) return DeletionResult.confirmed;
+      if (existing.exists) {
+        final remote = _decode(existing, uid);
+        if (remote == null || !equivalentWorkouts(session, remote)) {
+          return DeletionResult.conflict;
+        }
+      }
+      final admission = await transaction.get(
+        _firestore.collection('syncAccess').doc(uid),
+      );
+      check();
+      if (admission.data()?['enabled'] != true) {
+        throw const BackendFailure(BackendFailureKind.access);
+      }
+      if (admission.data()?['workoutDeletion'] != true) {
+        return DeletionResult.deferred;
+      }
+      transaction.set(doc, {
+        ...encodeDeletedWorkout(session, uid),
+        'serverDeletedAt': FieldValue.serverTimestamp(),
+      });
+      return DeletionResult.confirmed;
+    }, timeout: _deadline);
+  });
+
+  bool _isDeleted(DocumentSnapshot<Map<String, dynamic>> doc, String uid) {
+    final fields = <String, Object?>{...?doc.data()};
+    if (fields.remove('serverDeletedAt') is! Timestamp) return false;
+    return validDeletedWorkout(fields, uid: uid, id: doc.id);
+  }
 
   CollectionReference<Map<String, dynamic>> _health(String uid) =>
       _firestore.collection('users').doc(uid).collection('healthRecords');

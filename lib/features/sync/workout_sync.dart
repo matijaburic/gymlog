@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/backend.dart';
 import '../workout/storage/workout_store.dart';
 import '../workout/workout_repository.dart';
+import '../workout/workout_session.dart';
 import 'account_controller.dart';
 import 'sync_backend.dart';
 import 'workout_wire.dart';
@@ -21,6 +22,7 @@ class SyncView {
     this.records = const {},
     this.deferredFractional = const {},
     this.deferredAdvanced = const {},
+    this.deletionConflicts = const {},
     this.historyVersion = 0,
     this.access,
   });
@@ -31,6 +33,7 @@ class SyncView {
   final Map<String, WorkoutSyncState> records;
   final Set<String> deferredFractional;
   final Set<String> deferredAdvanced;
+  final Set<String> deletionConflicts;
   final int historyVersion;
   final WorkoutAccess? access;
 
@@ -109,6 +112,12 @@ class WorkoutSync {
             entry.value.issue == 'fractional-rollout')
           entry.key,
     }),
+    deletionConflicts: Set.unmodifiable({
+      for (final entry in _records.entries)
+        if (entry.value.issue == 'deletion-conflict' ||
+            entry.value.issue == 'deletion-invalid')
+          entry.key,
+    }),
     deferredAdvanced: Set.unmodifiable({
       for (final entry in _records.entries)
         if (entry.value.state == WorkoutSyncState.pending &&
@@ -174,9 +183,9 @@ class WorkoutSync {
         _failure = null;
         _emit();
         try {
-          _records = await _access.store.readRecords();
-          _check();
+          await _refreshRecords();
           _emit();
+          await _uploadDeletions();
           await _uploadPending();
           if (reconcile) {
             await _reconcileHistory();
@@ -223,6 +232,110 @@ class WorkoutSync {
     });
   }
 
+  Future<void> _refreshRecords() async {
+    final before = _records;
+    final after = await _access.store.readRecords();
+    _check();
+    if ({...before.keys, ...after.keys}.any(
+      (id) =>
+          (before[id]?.state.hidden ?? false) !=
+              (after[id]?.state.hidden ?? false) ||
+          (before[id]?.state == WorkoutSyncState.deletionPending) !=
+              (after[id]?.state == WorkoutSyncState.deletionPending),
+    )) {
+      ++_historyVersion;
+    }
+    _records = after;
+  }
+
+  static const StoredWorkout _deleted = (
+    payload: null,
+    state: WorkoutSyncState.deleted,
+    issue: null,
+  );
+
+  // The remote marker is authoritative for visibility and synchronization,
+  // but does not prove that unconfirmed/conflicting local bytes were identical.
+  // Keep only such uncertain payloads in terminal, hidden quarantine. A local
+  // confirmed record or an explicitly requested, validated deletion may clear.
+  StoredWorkout _acceptDeletion(String id, StoredWorkout? old) {
+    if (old?.payload == null) return _deleted;
+    if (old!.state == WorkoutSyncState.deletedQuarantined) return old;
+    if (old.state == WorkoutSyncState.confirmed ||
+        old.state == WorkoutSyncState.deletionPending) {
+      try {
+        decodeDeletionIntent(old.payload!, uid: _access.uid!, id: id);
+        return _deleted;
+      } catch (_) {
+        // Preserve damaged bytes even when their ID is deleted remotely.
+      }
+    }
+    return (
+      payload: old.payload,
+      state: WorkoutSyncState.deletedQuarantined,
+      issue: 'deleted-quarantine',
+    );
+  }
+
+  Future<void> _uploadDeletions() async {
+    final pending = _records.entries
+        .where((entry) => entry.value.state == WorkoutSyncState.deletionPending)
+        .toList();
+    for (final entry in pending) {
+      _check();
+      final row = entry.value;
+      late final WorkoutSession session;
+      try {
+        if (row.payload == null) {
+          throw const FormatException('Missing deletion intent');
+        }
+        session = decodeDeletionIntent(
+          row.payload!,
+          uid: _access.uid!,
+          id: entry.key,
+        );
+      } catch (_) {
+        // A corrupt intent is retained and isolated; never upload it or let
+        // it block other valid deletions, uploads, or remote recovery.
+        await _mark(entry.key, row, (
+          payload: row.payload,
+          state: WorkoutSyncState.deletionPending,
+          issue: 'deletion-invalid',
+        ));
+        continue;
+      }
+      var attemptOpen = true;
+      late final DeletionResult result;
+      try {
+        result = await _backend.workouts.deleteWorkout(
+          _access.uid!,
+          session,
+          () {
+            _check();
+            if (!attemptOpen) throw const SyncCancelled();
+          },
+        );
+      } finally {
+        attemptOpen = false;
+      }
+      _check();
+      final next = switch (result) {
+        DeletionResult.confirmed => _deleted,
+        DeletionResult.deferred => (
+          payload: row.payload,
+          state: WorkoutSyncState.deletionPending,
+          issue: 'deletion-rollout',
+        ),
+        DeletionResult.conflict => (
+          payload: row.payload,
+          state: WorkoutSyncState.conflict,
+          issue: 'deletion-conflict',
+        ),
+      };
+      await _mark(entry.key, row, next);
+    }
+  }
+
   Future<void> _uploadPending() async {
     final pending = _records.entries
         .where((entry) => entry.value.state == WorkoutSyncState.pending)
@@ -231,11 +344,15 @@ class WorkoutSync {
       _check();
       final row = entry.value;
       final uid = _access.uid!;
-      final session = decodeLocalWorkout(row.payload!);
+      late final WorkoutSession session;
       late final Map<String, Object?> content;
       try {
+        session = decodeLocalWorkout(row.payload!);
+        if (session.id != entry.key) {
+          throw const FormatException('Workout ID mismatch');
+        }
         content = encodeWorkout(session, uid);
-      } on FormatException {
+      } catch (_) {
         await _mark(entry.key, row, (
           payload: row.payload,
           state: WorkoutSyncState.rejected,
@@ -256,6 +373,7 @@ class WorkoutSync {
       _check();
       final (status, issue) = switch (outcome) {
         UploadResult.confirmed => (WorkoutSyncState.confirmed, null),
+        UploadResult.deleted => (WorkoutSyncState.deleted, null),
         UploadResult.deferredSchema => (
           WorkoutSyncState.pending,
           content['schemaVersion'] == advancedWorkoutSchema
@@ -271,11 +389,13 @@ class WorkoutSync {
           'remote-invalid',
         ),
       };
-      await _mark(entry.key, row, (
-        payload: row.payload,
-        state: status,
-        issue: issue,
-      ));
+      await _mark(
+        entry.key,
+        row,
+        outcome == UploadResult.deleted
+            ? _acceptDeletion(entry.key, row)
+            : (payload: row.payload, state: status, issue: issue),
+      );
     }
   }
 
@@ -286,10 +406,12 @@ class WorkoutSync {
     });
     _check();
     if (applied) {
+      if (old.state != next.state && (old.state.hidden || next.state.hidden)) {
+        ++_historyVersion;
+      }
       _records[id] = next;
     } else {
-      _records = await _access.store.readRecords();
-      _check();
+      await _refreshRecords();
     }
     _emit();
   }
@@ -317,27 +439,47 @@ class WorkoutSync {
         final old = _records[remote.id];
         final session = remote.session;
         final StoredWorkout next;
-        if (session == null) {
+        if (remote.deleted) {
+          next = _acceptDeletion(remote.id, old);
+        } else if (old?.state.hidden ?? false) {
+          // A stale page cannot resurrect a local pending or confirmed delete.
+          continue;
+        } else if (session == null) {
           next = (
             payload: old?.payload,
             state: old?.state == WorkoutSyncState.conflict
                 ? WorkoutSyncState.conflict
                 : WorkoutSyncState.rejected,
-            issue: 'remote-invalid',
+            issue: old?.issue == 'deletion-conflict'
+                ? 'deletion-conflict'
+                : 'remote-invalid',
           );
         } else if (old?.state == WorkoutSyncState.conflict) {
           continue;
         } else if (old?.payload case final payload?) {
-          final equivalent = equivalentWorkouts(
-            decodeLocalWorkout(payload),
-            session,
-          );
+          var equivalent = false;
+          var malformed = false;
+          try {
+            final local = decodeLocalWorkout(payload);
+            if (local.id != remote.id || local.completedAt == null) {
+              throw const FormatException('Invalid local workout envelope');
+            }
+            equivalent = equivalentWorkouts(local, session);
+          } catch (_) {
+            // Preserve exact unreadable bytes without poisoning the page.
+            // Other rows, especially deletion markers, must still reconcile.
+            malformed = true;
+          }
           next = (
             payload: payload,
             state: equivalent
                 ? WorkoutSyncState.confirmed
                 : WorkoutSyncState.conflict,
-            issue: equivalent ? null : 'different-content',
+            issue: equivalent
+                ? null
+                : malformed
+                ? 'local-invalid'
+                : 'different-content',
           );
         } else {
           next = (
@@ -357,7 +499,7 @@ class WorkoutSync {
         return;
       }
       _check();
-      _records = await _access.store.readRecords();
+      await _refreshRecords();
     }
     throw const BackendFailure(BackendFailureKind.network);
   }

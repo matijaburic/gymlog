@@ -14,6 +14,12 @@ abstract interface class WorkoutRepository {
   Future<DraftSnapshot> loadDraft();
   Future<List<WorkoutSession>> loadHistory();
   Future<List<WorkoutSession>> loadReferenceHistory();
+  Future<int> pendingDeletions();
+  Future<void> deleteCompleted(
+    WorkoutSession session, {
+    required bool sync,
+    required void Function() check,
+  });
   Future<DraftSnapshot> start(DraftSnapshot expected);
   Future<DraftSnapshot> save(DraftSnapshot expected, WorkoutDraft draft);
   Future<DraftSnapshot> finish(DraftSnapshot expected);
@@ -56,7 +62,8 @@ class LocalWorkoutRepository implements WorkoutRepository {
     final payloads = forPrefill && store is SyncWorkoutStore
         ? [
             for (final record in (await store.readRecords()).values)
-              if (record.state != WorkoutSyncState.conflict &&
+              if (!record.state.hidden &&
+                  record.state != WorkoutSyncState.conflict &&
                   record.payload != null)
                 record.payload!,
           ]
@@ -69,6 +76,53 @@ class LocalWorkoutRepository implements WorkoutRepository {
       final time = b.completedAt!.compareTo(a.completedAt!);
       return time != 0 ? time : b.id.compareTo(a.id);
     });
+  }
+
+  @override
+  Future<int> pendingDeletions() async {
+    final store = _store;
+    if (store is! SyncWorkoutStore) return 0;
+    return (await store.readRecords()).values
+        .where((record) => record.state == WorkoutSyncState.deletionPending)
+        .length;
+  }
+
+  @override
+  Future<void> deleteCompleted(
+    WorkoutSession session, {
+    required bool sync,
+    required void Function() check,
+  }) async {
+    final store = _store;
+    if (store is! SyncWorkoutStore || session.completedAt == null) {
+      throw const InvalidWorkout();
+    }
+    for (var attempt = 0; attempt < 3; attempt++) {
+      check();
+      final old = (await store.readRecords())[session.id];
+      check();
+      if (old?.state.hidden ?? false) return;
+      if (old == null ||
+          old.payload == null ||
+          old.state == WorkoutSyncState.conflict ||
+          jsonEncode(decodeLocalWorkout(old.payload!).toMap()) !=
+              jsonEncode(session.toMap())) {
+        throw const StaleWorkout();
+      }
+      // Keep exact bytes only while a remote deletion is pending, so its
+      // transaction can refuse a different remote record. Never display them.
+      final next = (
+        payload: sync ? old.payload : null,
+        state: sync
+            ? WorkoutSyncState.deletionPending
+            : WorkoutSyncState.deleted,
+        issue: null,
+      );
+      if (await store.applyRecords({session.id: (expected: old, next: next)})) {
+        return;
+      }
+    }
+    throw const StaleWorkout();
   }
 
   @override

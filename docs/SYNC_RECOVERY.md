@@ -596,3 +596,49 @@ and cross-device health recovery. No real measurements, assessments,
 workout history, credentials or sensitive exports may enter the public
 repository, CI logs or artifacts. No trainer/client access is permitted
 until a separately designed and approved future permission model.
+
+## Completed-workout deletion rollout (issue #39, proposed)
+
+- Reader barrier 5 (Android SQLite/Web IndexedDB) changes metadata only; no
+  schema-4 row rewrite. Existing v1 migration remains transactional. Never
+  downgrade readers after opening schema 5. Existing health namespaces and
+  cloud schemas v1/v2/v3 are unaffected.
+- `workouts/{id}` schema 4 deletion marker is minimal: `schemaVersion`,
+  `ownerUid`, `id`, original `completedAtMs`, `serverDeletedAt`. The original
+  workout content is removed by a full replacement transaction, not a merge.
+  Firebase rules allow only admitted verified owners with `workoutDeletion`
+  capability to create a marker or replace a v1/v2/v3 workout of the same ID
+  and completion time. No client can update/delete the marker or recreate
+  a normal workout over it. Existing marker reads are admission-gated, not
+  deletion-capability-gated. No new collection, composite index or service.
+- Local-only: replace the exact selected completed row with null payload and
+  `deleted` state. Configured account: transactionally persist
+  `deletionPending` and hide its original bytes from workout views. Retain
+  those bytes until confirmed so the remote transaction can compare exact
+  content; network loss or a paused flag leaves a durable visible pending
+  count. Existing valid marker acknowledges the same intent even when the
+  flag is off. On acknowledgment replace the pending row with `deleted` and
+  null payload. If an authoritative marker arrives for previously conflicting,
+  unconfirmed or malformed local bytes, quarantine those exact bytes in a
+  hidden terminal state instead of erasing or restoring them. The original
+  deletion intent must pass strict canonical local/domain validation before any remote
+  operation (missing or extra fields are never normalized into a deletion; current cloud payload-size and set-count limits do not block legitimate legacy deletion).
+  If remote content differs or is invalid, reject the request,
+  retain the original in conflict state, and clearly report that deletion
+  failed. Do not blindly retry destructive remote conflicts. A local pending
+  or confirmed marker wins over stale normal recovery pages or stale upload
+  acknowledgments. An unreadable local payload with a valid remote counterpart
+  is preserved as a local-invalid conflict, excluded from normal history and
+  reference reads; reconciliation continues for all other rows in that page.
+  The other account's ID space is never touched.
+- Ship the new reader first, verify local upgrades and use synthetic
+  multi-device emulator/recovery tests. Older readers cannot understand the
+  cloud marker and may retain old local history; they cannot resurrect cloud
+  content. Upgrade all active readers for a pilot account before enabling
+  the administrator-only `workoutDeletion` flag. Separately approve rule
+  deployment (flag absent/default false), synthetic live acceptance and the
+  account's enablement. Pause by setting flag false; existing deletions still
+  reconcile, pending new deletions remain hidden with status; do not remove
+  markers or roll back the reader. Retain markers permanently to prevent
+  resurrection. This removes app-visible content, not a promise of forensic
+  deletion from storage media or service backups. Never test with real data.

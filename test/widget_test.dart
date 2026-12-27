@@ -84,6 +84,79 @@ void main() {
     }
   });
 
+  testWidgets(
+    'Completed workout deletion needs confirmation and updates history and reference',
+    (tester) async {
+      final date = DateTime.utc(2025, 1, 2, 12);
+      final store = MemoryWorkoutStore()
+        ..seed(
+          WorkoutSession(
+            id: 'delete-me',
+            startedAt: date,
+            completedAt: date,
+            exercises: [
+              WorkoutExercise(
+                exerciseId: 'bench-press',
+                exerciseName: 'Bench press',
+                sets: const [
+                  WorkoutSet(id: 'set-1', weightKg: 50, repetitions: 5.5),
+                ],
+              ),
+            ],
+          ),
+        );
+      await openApp(tester, const Size(390, 844), store: store);
+      await tapVisible(
+        tester,
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Povijest'),
+        ),
+      );
+      await tapVisible(tester, find.byType(ExpansionTile));
+      await tapVisible(tester, find.text('Izbriši trening'));
+      expect(find.text('Izbrisati trening?'), findsOneWidget);
+      await tapVisible(tester, find.text('Odustani'));
+      expect(
+        (await LocalWorkoutRepository(store: store).loadHistory()).length,
+        1,
+      );
+      await tapVisible(tester, find.text('Izbriši trening'));
+      await tapVisible(
+        tester,
+        find.widgetWithText(FilledButton, 'Izbriši trening'),
+      );
+      expect(find.text('Još nema treninga'), findsOneWidget);
+      expect((await store.readRecords())['delete-me']!.payload, isNull);
+      await tapVisible(
+        tester,
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Napredak'),
+        ),
+      );
+      expect(find.text('Još nema podataka'), findsOneWidget);
+      await tapVisible(
+        tester,
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Trening'),
+        ),
+      );
+      await tapVisible(tester, find.text('Započni trening'));
+      await tapVisible(tester, find.text('Dodaj vježbe'));
+      await tester.enterText(input('Pretraži vježbe'), 'Bench press');
+      await tester.pumpAndSettle();
+      await tapVisible(
+        tester,
+        find.widgetWithText(CheckboxListTile, 'Bench press'),
+      );
+      await tapVisible(tester, find.text('Potvrdi odabir (1)'));
+      expect(find.textContaining('Prošli trening'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('Theme switches from the profile without resetting the route', (
     tester,
   ) async {

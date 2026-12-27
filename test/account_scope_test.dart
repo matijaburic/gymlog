@@ -176,6 +176,47 @@ void main() {
   );
 
   test(
+    'stale deletion confirmation cannot target a newly selected account',
+    () async {
+      final auth = _Auth();
+      final stores = <String, MemoryWorkoutStore>{};
+      final container = _container(auth, stores);
+      addTearDown(container.dispose);
+      container.read(accountProvider);
+      auth.emit('A');
+      await _settle();
+      final a = container.read(workoutAccessProvider)!;
+      final record = WorkoutSession(
+        id: 'a',
+        startedAt: DateTime.utc(2025),
+        completedAt: DateTime.utc(2025),
+        exercises: [
+          WorkoutExercise(
+            exerciseId: 'bench-press',
+            exerciseName: 'Bench press',
+            sets: const [WorkoutSet(id: 'set-1', repetitions: 7)],
+          ),
+        ],
+      );
+      (a.store as MemoryWorkoutStore).seed(record);
+      final delete = container.read(deleteCompletedWorkoutProvider);
+      auth.emit('B');
+      await _settle();
+      final b = container.read(workoutAccessProvider)!;
+      (b.store as MemoryWorkoutStore).seed(record);
+      await expectLater(delete(record, a), throwsA(isA<SyncCancelled>()));
+      expect(
+        (await a.store.readRecords())[record.id]!.state,
+        WorkoutSyncState.pending,
+      );
+      expect(
+        (await b.store.readRecords())[record.id]!.state,
+        WorkoutSyncState.pending,
+      );
+    },
+  );
+
+  test(
     'offline approval can be resumed only after a previously admitted login',
     () async {
       final auth = _Auth();
