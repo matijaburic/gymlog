@@ -31,6 +31,22 @@ abstract interface class RemoteWorkouts {
   );
 }
 
+enum EditResultKind { confirmed, deferred, conflict, deleted }
+
+typedef EditResult = ({EditResultKind kind, WorkoutSession? remote});
+
+/// Separate capability-aware adapter. An older test or backend which does not
+/// implement editing can keep durable local intents pending without writes.
+abstract interface class RemoteWorkoutEdits {
+  Future<EditResult> editWorkout(
+    String uid,
+    WorkoutSession base,
+    WorkoutSession revised, {
+    required bool allowCreate,
+    required void Function() check,
+  });
+}
+
 typedef SyncBackend = ({
   String environment,
   String project,

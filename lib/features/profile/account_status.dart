@@ -28,6 +28,8 @@ String workoutSyncLabel(WorkoutSyncState state) => switch (state) {
   WorkoutSyncState.conflict => 'Sukob zapisa treninga',
   WorkoutSyncState.deletionPending => 'Čeka brisanje u oblaku',
   WorkoutSyncState.deleted => 'Obrisano',
+  WorkoutSyncState.editPending => 'Izmjene čekaju sinkronizaciju',
+  WorkoutSyncState.editConflict => 'Sukob izmjena treninga',
   WorkoutSyncState.deletedQuarantined =>
     'Obrisano – sporni lokalni zapis sačuvan',
 };

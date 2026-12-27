@@ -66,13 +66,13 @@ bool _conflictingWorkoutIdsChanged(
 ) =>
     before.entries.any(
       (record) =>
-          record.value == WorkoutSyncState.conflict &&
-          after[record.key] != WorkoutSyncState.conflict,
+          record.value.conflicting &&
+          !(after[record.key]?.conflicting ?? false),
     ) ||
     after.entries.any(
       (record) =>
-          record.value == WorkoutSyncState.conflict &&
-          before[record.key] != WorkoutSyncState.conflict,
+          record.value.conflicting &&
+          !(before[record.key]?.conflicting ?? false),
     );
 
 final workoutPendingDeletionsProvider = FutureProvider.autoDispose<int>((ref) {
@@ -116,6 +116,44 @@ final deleteCompletedWorkoutProvider =
         ref.invalidate(workoutHistoryProvider);
         ref.invalidate(workoutReferenceHistoryProvider(access));
         ref.invalidate(workoutPendingDeletionsProvider);
+        if (access?.uid != null) {
+          unawaited(ref.read(workoutSyncProvider)?.request());
+        }
+      };
+    });
+
+/// Capture the repository and activation at dialog launch. An edit never
+/// writes the active draft and cannot switch accounts during a save.
+final editCompletedWorkoutProvider =
+    Provider<
+      Future<void> Function(WorkoutSession, WorkoutDraft, WorkoutAccess?)
+    >((ref) {
+      final repository = ref.watch(_activeRepositoryProvider);
+      return (original, draft, access) async {
+        void check() {
+          if (!ref.mounted ||
+              (access?.closed ?? false) ||
+              !identical(ref.read(workoutAccessProvider), access) ||
+              ref.read(accountTransitionProvider) != null ||
+              repository == null) {
+            throw const SyncCancelled();
+          }
+        }
+
+        check();
+        await repository!.editCompleted(
+          original,
+          draft,
+          sync: access?.uid != null,
+          check: check,
+        );
+        if (!ref.mounted ||
+            (access?.closed ?? false) ||
+            !identical(ref.read(workoutAccessProvider), access)) {
+          return;
+        }
+        ref.invalidate(workoutHistoryProvider);
+        ref.invalidate(workoutReferenceHistoryProvider(access));
         if (access?.uid != null) {
           unawaited(ref.read(workoutSyncProvider)?.request());
         }
@@ -194,11 +232,16 @@ class WorkoutView {
 }
 
 class WorkoutController extends Notifier<WorkoutView> {
-  WorkoutController([this._access]);
+  WorkoutController([this._access, this._overrideRepository]);
 
   final WorkoutAccess? _access;
+  final WorkoutRepository? _overrideRepository;
   Completer<void>? _operation;
-  bool get _active => ref.mounted && !(_access?.closed ?? false);
+  bool get _active =>
+      ref.mounted &&
+      !(_access?.closed ?? false) &&
+      (_overrideRepository == null ||
+          identical(ref.read(workoutAccessProvider), _access));
 
   bool _matchesTransition(({WorkoutAccess? access})? transition) =>
       transition != null && identical(transition.access, _access);
@@ -230,9 +273,11 @@ class WorkoutController extends Notifier<WorkoutView> {
   @override
   WorkoutView build() {
     final access = _access;
-    _repository = access == null
-        ? ref.read(workoutRepositoryProvider)
-        : LocalWorkoutRepository(store: access.store);
+    _repository =
+        _overrideRepository ??
+        (access == null
+            ? ref.read(workoutRepositoryProvider)
+            : LocalWorkoutRepository(store: access.store));
     ref.listen(accountTransitionProvider.select(_matchesTransition), (_, _) {
       _publish();
     });
@@ -592,6 +637,28 @@ class WorkoutController extends Notifier<WorkoutView> {
       ],
       editedInputs: editedInputs,
       editedCompactInputs: editedCompactInputs,
+    );
+    unawaited(_queueSave());
+  }
+
+  /// Only the isolated completed editor exposes deliberate note editing.
+  void editWorkoutNotes(String notes) {
+    final draft = _draft;
+    if (!_canEdit ||
+        _overrideRepository == null ||
+        draft == null ||
+        notes.length > 4096) {
+      return;
+    }
+    _draft = WorkoutDraft(
+      WorkoutSession(
+        id: draft.session.id,
+        startedAt: draft.session.startedAt,
+        exercises: draft.session.exercises,
+        notes: notes.isEmpty ? null : notes,
+      ),
+      inputs: draft.inputs,
+      compactInputs: draft.compactInputs,
     );
     unawaited(_queueSave());
   }

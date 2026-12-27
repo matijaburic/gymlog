@@ -626,7 +626,7 @@ fields and accessible wrapping at larger text scales. The last completed
 exercise reference follows current inputs in both compact and expanded views.
 No changes to stored sets, draft metadata, history, account scope or Firebase.
 
-## Compact completed workout history (issue #43, proposed)
+## Compact completed workout history (issue #43, merged)
 
 Owner feedback: display only the recorded workout date in History, retaining
 sync status but not time of day. Match the editor's visual hierarchy: exercise
@@ -638,4 +638,18 @@ and show every recorded set without a four-slot cap. Technical import notes
 and original source lines remain intact and available in a collapsed notes
 section instead of cluttering normal history. Existing deletion behavior,
 account boundaries and stored data are unchanged. Completed-workout editing is
-tracked separately in issue #44.
+tracked separately in issue #44. [PR #45](https://github.com/matijaburic/gymlog/pull/45)
+was independently reviewed, validated and merged to `main` at `c8922a00`.
+
+## Completed workout corrections (#44, proposed)
+
+History opens a separate transient editor for the selected completed workout.
+Use the existing compact exercise editor, preserve dates/identity and original
+import provenance, permit adding/removing exercises and correcting set values.
+Cancel leaves history and any active draft unchanged. Local account mutations
+are transactional and cloud corrections use the opt-in revision schema described
+in SYNC_RECOVERY.md. Conflicts preserve both versions and block new edits;
+cloud rules and `workoutEditing` remain off pending separate owner approval.
+The owner approved merge of PR #46 and signed APK +14 after integrated
+validation and independent review; no Firebase rule deployment or capability
+enablement is included in that approval.
