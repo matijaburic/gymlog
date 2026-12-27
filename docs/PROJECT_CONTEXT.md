@@ -561,3 +561,21 @@ Review regression coverage: confirming a workout picker change preserves
 existing archived Dijagnostika/KF1 draft entries, ordered sets and raw inputs;
 malformed health rows are retained and isolated without blocking unrelated
 valid uploads and recovery. No new cloud resources or rule changes.
+
+## Previous workout reference in the editor (issue #37, proposed)
+
+Show a read-only reference directly beneath the selected exercise, with the
+local date of its last completed occurrence and each recorded set in order.
+Use the exact stable exercise ID and the same eligible account-local history
+as prefill, excluding unresolved conflicts; do not skip an occurrence with
+missing measurements or use a related variation. Preserve fractional reps,
+all sets and intervals, and only recorded measurements (kg, reps, seconds,
+speed, distance, cadence, rest, assistance, carry metadata and other exact
+fields). Keep the existing compact inputs and detailed editor unchanged;
+editing a current set cannot mutate the reference. Recovery refreshes the
+reference, including when a pending upload becomes conflicting without a
+history-version increment, and account transitions discard the previous
+account's view. No
+schema, Firestore, synchronization protocol, signing or permission changes.
+Completed workout deletion is not yet supported; it requires a separate
+account-scoped sync and recovery design, not local-only removal.

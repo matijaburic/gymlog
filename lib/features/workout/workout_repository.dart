@@ -13,6 +13,7 @@ typedef DraftSnapshot = ({int revision, WorkoutDraft? draft});
 abstract interface class WorkoutRepository {
   Future<DraftSnapshot> loadDraft();
   Future<List<WorkoutSession>> loadHistory();
+  Future<List<WorkoutSession>> loadReferenceHistory();
   Future<DraftSnapshot> start(DraftSnapshot expected);
   Future<DraftSnapshot> save(DraftSnapshot expected, WorkoutDraft draft);
   Future<DraftSnapshot> finish(DraftSnapshot expected);
@@ -43,6 +44,12 @@ class LocalWorkoutRepository implements WorkoutRepository {
 
   @override
   Future<List<WorkoutSession>> loadHistory() => _loadHistory();
+
+  // Match the history used for prefill: unresolved conflicts must not
+  // provide a trusted previous result.
+  @override
+  Future<List<WorkoutSession>> loadReferenceHistory() =>
+      _loadHistory(forPrefill: true);
 
   Future<List<WorkoutSession>> _loadHistory({bool forPrefill = false}) async {
     final store = _store;
@@ -130,7 +137,7 @@ class LocalWorkoutRepository implements WorkoutRepository {
   @override
   Future<List<WorkoutExercise>> prefill(List<Exercise> exercises) async {
     if (exercises.isEmpty) return const [];
-    final history = await _loadHistory(forPrefill: true);
+    final history = await loadReferenceHistory();
     return [
       for (final exercise in exercises)
         WorkoutExercise(

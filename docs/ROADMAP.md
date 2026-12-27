@@ -271,3 +271,11 @@ with seconds separately identified, and give long exercise names room on
 narrow phones. Archive Disanje from new workout selection without removing
 existing data. A focused UI correction and synthetic regression tests are
 pending review and acceptance; no new APK or cloud rollout is approved.
+
+## Next editor refinement (issue #37, proposed)
+
+Show the most recent completed result of each selected exercise below its
+input row: date and all ordered sets/intervals, with actual recorded units.
+Reuse eligible local history and retain the compact editor. Independent
+review and owner approval precede merge and a signed test APK. Completed
+workout deletion remains a separate future synchronization-aware feature.

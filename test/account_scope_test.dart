@@ -4,8 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gymlog/core/backend.dart';
 import 'package:gymlog/features/sync/account_controller.dart';
+import 'package:gymlog/features/sync/workout_sync.dart';
 import 'package:gymlog/features/workout/storage/workout_store.dart';
 import 'package:gymlog/features/workout/workout_controller.dart';
+import 'package:gymlog/features/workout/workout_session.dart';
+import 'package:gymlog/features/workout/workout_previous_result.dart';
 
 import 'support/memory_workout_store.dart';
 import 'workout_sync_test.dart' show FakeAccounts, FakeRemote;
@@ -64,6 +67,111 @@ void main() {
         accountStorageKey('firebase', 'different-project', 'A'),
         isNot(accountStorageKey('firebase', 'demo-gymlog', 'A')),
       );
+    },
+  );
+
+  test(
+    'previous workout references never cross an account transition',
+    () async {
+      final auth = _Auth();
+      final stores = <String, MemoryWorkoutStore>{};
+      final container = _container(auth, stores);
+      addTearDown(container.dispose);
+      container.read(accountProvider);
+      auth.emit('A');
+      await _settle();
+      final a = container.read(workoutAccessProvider)!;
+      (a.store as MemoryWorkoutStore).seed(
+        WorkoutSession(
+          id: 'private-a',
+          startedAt: DateTime.utc(2025, 1, 1),
+          completedAt: DateTime.utc(2025, 1, 1, 1),
+          exercises: [
+            WorkoutExercise(
+              exerciseId: 'bench-press',
+              exerciseName: 'Bench press',
+              sets: const [WorkoutSet(id: 'a', repetitions: 7)],
+            ),
+          ],
+        ),
+      );
+      final aProvider = workoutReferenceHistoryProvider(a);
+      final listener = container.listen(aProvider.future, (_, _) {});
+      addTearDown(listener.close);
+      expect((await container.read(aProvider.future)).single.id, 'private-a');
+      auth.emit('B');
+      await _settle();
+      final b = container.read(workoutAccessProvider)!;
+      expect(a.closed, isTrue);
+      final bProvider = workoutReferenceHistoryProvider(b);
+      final bListener = container.listen(bProvider.future, (_, _) {});
+      addTearDown(bListener.close);
+      expect(await container.read(bProvider.future), isEmpty);
+      expect(await container.read(aProvider.future), isEmpty);
+    },
+  );
+
+  test(
+    'live upload conflict replaces the already displayed reference',
+    () async {
+      final auth = _Auth();
+      final remote = FakeRemote()..hold = Completer<void>();
+      final stores = <String, MemoryWorkoutStore>{};
+      final container = _container(auth, stores, remote: remote);
+      addTearDown(container.dispose);
+      container.read(accountProvider);
+      auth.emit('A');
+      await _settle();
+      final access = container.read(workoutAccessProvider)!;
+      final store = access.store as MemoryWorkoutStore;
+      WorkoutSession record(int number, int day, int repetitions) =>
+          WorkoutSession(
+            id: number.toRadixString(16).padLeft(32, '0'),
+            startedAt: DateTime.utc(2025, 1, day),
+            completedAt: DateTime.utc(2025, 1, day, 1),
+            exercises: [
+              WorkoutExercise(
+                exerciseId: 'bench-press',
+                exerciseName: 'Bench press',
+                sets: [
+                  WorkoutSet(
+                    id: 'set-1',
+                    repetitions: repetitions,
+                    weightKg: 50,
+                  ),
+                ],
+              ),
+            ],
+          );
+      final older = record(1, 1, 6);
+      final pending = record(2, 2, 9);
+      store.completionState = WorkoutSyncState.confirmed;
+      store.seed(older);
+      store.completionState = WorkoutSyncState.pending;
+      store.seed(pending);
+      remote.data['A'] = {pending.id: record(2, 2, 20)};
+      final provider = workoutReferenceHistoryProvider(access);
+      final listener = container.listen(provider.future, (_, _) {});
+      addTearDown(listener.close);
+      await remote.entered.future;
+      final before = previousExerciseResult(
+        'bench-press',
+        await container.read(provider.future),
+      );
+      expect(before!.sets.single.repetitions, 9);
+      final sync = container.read(workoutSyncProvider)!;
+      final version = sync.view.historyVersion;
+      remote.hold!.complete();
+      await sync.request();
+      await _settle();
+      expect(sync.view.historyVersion, version);
+      expect(sync.view.records[pending.id], WorkoutSyncState.conflict);
+      final after = previousExerciseResult(
+        'bench-press',
+        await container.read(provider.future),
+      );
+      expect(after!.sets.single.repetitions, 6);
+      expect(after.completedAt, older.completedAt);
     },
   );
 
@@ -157,8 +265,9 @@ void main() {
 
 ProviderContainer _container(
   _Auth auth,
-  Map<String, MemoryWorkoutStore> stores,
-) {
+  Map<String, MemoryWorkoutStore> stores, {
+  FakeRemote? remote,
+}) {
   addTearDown(auth.events.close);
   return ProviderContainer(
     overrides: [
@@ -168,7 +277,7 @@ ProviderContainer _container(
           environment: 'emulator',
           project: 'demo-gymlog',
           accounts: auth,
-          workouts: FakeRemote(),
+          workouts: remote ?? FakeRemote(),
         ),
       )),
       scopedStoreFactoryProvider.overrideWithValue(

@@ -4,14 +4,18 @@ import 'workout_session.dart';
 String measurementLabel(String label, num? value, [String unit = '']) =>
     '$label: ${value == null ? '—' : '${formatMeasurement(value)}$unit'}';
 
-List<String> additionalMeasurementLabels(WorkoutSet set) => [
-  if (set.resistanceMode case final mode?)
-    switch (mode) {
-      ResistanceMode.externalWeight => 'Vanjsko opterećenje',
-      ResistanceMode.bodyweight => 'Vlastita težina',
-      ResistanceMode.assisted => 'Potpomognuto',
-      ResistanceMode.band => 'Elastična traka',
-    },
+List<String> additionalMeasurementLabels(
+  WorkoutSet set, {
+  bool includeResistanceMode = true,
+}) => [
+  if (includeResistanceMode)
+    if (set.resistanceMode case final mode?)
+      switch (mode) {
+        ResistanceMode.externalWeight => 'Vanjsko opterećenje',
+        ResistanceMode.bodyweight => 'Vlastita težina',
+        ResistanceMode.assisted => 'Potpomognuto',
+        ResistanceMode.band => 'Elastična traka',
+      },
   if (set.assistanceKg != null)
     measurementLabel('Pomoć', set.assistanceKg, ' kg'),
   if (set.resistanceBand case final band? when band.isNotEmpty) 'Traka: $band',
