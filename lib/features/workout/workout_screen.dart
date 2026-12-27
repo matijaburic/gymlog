@@ -14,6 +14,7 @@ import 'workout_controller.dart';
 import 'workout_draft.dart';
 import 'workout_exercise_editor.dart';
 import 'workout_session.dart';
+import 'workout_previous_result.dart';
 
 class WorkoutScreen extends ConsumerWidget {
   const WorkoutScreen({super.key});
@@ -149,6 +150,13 @@ class _WorkoutScreenState extends ConsumerState<_ActiveWorkoutScreen> {
       );
     }
 
+    final previous = exercises.isEmpty
+        ? null
+        : ref.watch(workoutReferenceHistoryProvider(widget.access));
+    final history = previous == null || previous.isLoading
+        ? const <WorkoutSession>[]
+        : previous.asData?.value ?? const <WorkoutSession>[];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -212,10 +220,19 @@ class _WorkoutScreenState extends ConsumerState<_ActiveWorkoutScreen> {
                         ?.measurementProfile ??
                     MeasurementProfile.strength,
               ),
+              previousResult: previousExerciseResult(
+                exercise.exerciseId,
+                history,
+              ),
               draft: draft,
               view: view,
               controller: controller,
               onRemove: () => _remove(draft, exercise),
+            ),
+          if (previous?.hasError ?? false)
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text('Prethodni rezultati trenutačno nisu dostupni.'),
             ),
           const SizedBox(height: 16),
           if (view.showValidation && !draft.canFinish) ...[

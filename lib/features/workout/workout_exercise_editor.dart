@@ -5,6 +5,7 @@ import 'workout_controller.dart';
 import 'workout_draft.dart';
 import 'workout_measurement_labels.dart';
 import 'workout_session.dart';
+import 'workout_previous_result.dart';
 
 class WorkoutValidationMessage extends StatelessWidget {
   const WorkoutValidationMessage(this.message, {super.key});
@@ -30,6 +31,7 @@ class WorkoutExerciseEditor extends StatefulWidget {
     required this.view,
     required this.controller,
     required this.onRemove,
+    this.previousResult,
   });
 
   final WorkoutExercise exercise;
@@ -38,6 +40,7 @@ class WorkoutExerciseEditor extends StatefulWidget {
   final WorkoutView view;
   final WorkoutController controller;
   final VoidCallback onRemove;
+  final PreviousExerciseResult? previousResult;
 
   @override
   State<WorkoutExerciseEditor> createState() => _WorkoutExerciseEditorState();
@@ -135,6 +138,8 @@ class _WorkoutExerciseEditorState extends State<WorkoutExerciseEditor> {
                         Text('Serije: ${exercise.sets.length}'),
                     ],
                   ),
+                if (widget.previousResult case final previous?)
+                  PreviousExerciseResultPanel(result: previous),
                 if (_expanded) ...[
                   if (profile.carry)
                     const Text(

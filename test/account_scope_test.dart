@@ -6,6 +6,7 @@ import 'package:gymlog/core/backend.dart';
 import 'package:gymlog/features/sync/account_controller.dart';
 import 'package:gymlog/features/workout/storage/workout_store.dart';
 import 'package:gymlog/features/workout/workout_controller.dart';
+import 'package:gymlog/features/workout/workout_session.dart';
 
 import 'support/memory_workout_store.dart';
 import 'workout_sync_test.dart' show FakeAccounts, FakeRemote;
@@ -64,6 +65,47 @@ void main() {
         accountStorageKey('firebase', 'different-project', 'A'),
         isNot(accountStorageKey('firebase', 'demo-gymlog', 'A')),
       );
+    },
+  );
+
+  test(
+    'previous workout references never cross an account transition',
+    () async {
+      final auth = _Auth();
+      final stores = <String, MemoryWorkoutStore>{};
+      final container = _container(auth, stores);
+      addTearDown(container.dispose);
+      container.read(accountProvider);
+      auth.emit('A');
+      await _settle();
+      final a = container.read(workoutAccessProvider)!;
+      (a.store as MemoryWorkoutStore).seed(
+        WorkoutSession(
+          id: 'private-a',
+          startedAt: DateTime.utc(2025, 1, 1),
+          completedAt: DateTime.utc(2025, 1, 1, 1),
+          exercises: [
+            WorkoutExercise(
+              exerciseId: 'bench-press',
+              exerciseName: 'Bench press',
+              sets: const [WorkoutSet(id: 'a', repetitions: 7)],
+            ),
+          ],
+        ),
+      );
+      final aProvider = workoutReferenceHistoryProvider(a);
+      final listener = container.listen(aProvider.future, (_, _) {});
+      addTearDown(listener.close);
+      expect((await container.read(aProvider.future)).single.id, 'private-a');
+      auth.emit('B');
+      await _settle();
+      final b = container.read(workoutAccessProvider)!;
+      expect(a.closed, isTrue);
+      final bProvider = workoutReferenceHistoryProvider(b);
+      final bListener = container.listen(bProvider.future, (_, _) {});
+      addTearDown(bListener.close);
+      expect(await container.read(bProvider.future), isEmpty);
+      expect(await container.read(aProvider.future), isEmpty);
     },
   );
 

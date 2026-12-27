@@ -6,6 +6,7 @@ import 'package:gymlog/features/workout/workout_controller.dart';
 import 'package:gymlog/features/workout/workout_draft.dart';
 import 'package:gymlog/features/workout/workout_repository.dart';
 import 'package:gymlog/features/workout/workout_session.dart';
+import 'package:gymlog/features/workout/storage/workout_store.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/memory_workout_store.dart';
@@ -591,6 +592,60 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('Previous exercise reference stays visible and read-only', (
+    tester,
+  ) async {
+    final store = MemoryWorkoutStore();
+    void seed(String id, int day, String exerciseId, List<WorkoutSet> sets) {
+      store.seed(
+        WorkoutSession(
+          id: id,
+          startedAt: DateTime.utc(2025, 1, day, 12),
+          completedAt: DateTime.utc(2025, 1, day, 13),
+          exercises: [
+            WorkoutExercise(
+              exerciseId: exerciseId,
+              exerciseName: 'Synthetic exercise',
+              sets: sets,
+            ),
+          ],
+        ),
+      );
+    }
+
+    seed('older', 1, 'bench-press', const [
+      WorkoutSet(id: 'old', weightKg: 20, repetitions: 2),
+    ]);
+    seed('previous', 2, 'bench-press', const [
+      WorkoutSet(id: 'first', weightKg: 60, repetitions: 5.5),
+      WorkoutSet(id: 'second', weightKg: 60, repetitions: 8),
+      WorkoutSet(id: 'third', weightKg: 60, repetitions: 6),
+    ]);
+    seed('unrelated', 3, 'air-bike', const [
+      WorkoutSet(id: 'cardio', durationSeconds: 30),
+    ]);
+    store.completionState = WorkoutSyncState.conflict;
+    seed('conflict', 4, 'bench-press', const [
+      WorkoutSet(id: 'not-trusted', weightKg: 99, repetitions: 1),
+    ]);
+    store.completionState = WorkoutSyncState.local;
+    await openApp(tester, const Size(320, 844), store: store);
+    await startExercise(tester, 'Bench press');
+    expect(find.textContaining('Prošli trening'), findsOneWidget);
+    expect(find.text('1. 60 kg × 5,5 pon.'), findsOneWidget);
+    expect(find.text('2. 60 kg × 8 pon.'), findsOneWidget);
+    expect(find.text('3. 60 kg × 6 pon.'), findsOneWidget);
+    expect(find.textContaining('99 kg'), findsNothing);
+    expect(find.textContaining('20 kg ×'), findsNothing);
+    await enter(tester, input('kg'), '65');
+    await enter(tester, input('1'), '7');
+    expect(find.text('1. 60 kg × 5,5 pon.'), findsOneWidget);
+    expect(find.textContaining('65 kg ×'), findsNothing);
+    await tapVisible(tester, find.byTooltip('Prikaži serije · Bench press'));
+    expect(find.text('1. 60 kg × 5,5 pon.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'Legacy four-set plank offers duration slots and keeps prior values',
     (tester) async {
@@ -756,6 +811,11 @@ void main() {
     await tapVisible(tester, find.widgetWithText(CheckboxListTile, 'Air bike'));
     await tapVisible(tester, find.text('Potvrdi odabir (1)'));
     expect(find.text('Serije: 8'), findsOneWidget);
+    expect(
+      find.text('1. Trajanje: 75 s · Odmor: 30 s · Kadenca: 91,5 o/min'),
+      findsOneWidget,
+    );
+    expect(find.text('8. Trajanje: 15 s'), findsOneWidget);
     await tapVisible(tester, find.byTooltip('Prikaži serije · Air bike'));
     expect(input('Trajanje (s ili min:sek)'), findsNWidgets(8));
     expect(
