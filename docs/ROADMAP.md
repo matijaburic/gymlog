@@ -272,19 +272,27 @@ narrow phones. Archive Disanje from new workout selection without removing
 existing data. A focused UI correction and synthetic regression tests are
 pending review and acceptance; no new APK or cloud rollout is approved.
 
-## Next editor refinement (issue #37, proposed)
+## Previous result reference (issue #37, merged)
 
 Show the most recent completed result of each selected exercise below its
 input row: date and all ordered sets/intervals, with actual recorded units.
-Reuse eligible local history and retain the compact editor. Independent
-review and owner approval precede merge and a signed test APK. Completed
-workout deletion remains a separate future synchronization-aware feature.
+Reuse eligible local history and retain the compact editor. PR #38 passed
+independent review and was merged with owner approval for APK +12.
 
-## Completed workout deletion (issue #39, proposed)
+## Completed workout deletion (issue #39, merged)
 
 Owner requested deletion before the next test APK. Confirm in History, hide
 from all workout views locally, persist the pending delete offline, replace
 only a matching remote workout with an immutable minimal marker, and recover
 markers on newer devices without resurrection. Keep the deletion capability
 separate and off until reviewed and tested. See the rollout plan in
-SYNC_RECOVERY.md. No live changes, merge or APK are implied by this proposal.
+SYNC_RECOVERY.md. PR #40 passed independent review and was merged with owner
+approval for APK +12. Cloud rules and deletion capability remain gated.
+
+## Uniform exercise headers (issue #41, proposed)
+
+Owner feedback: always put the exercise title on its own row and the primary
+measurement fields below, including short exercise names and cardio. Preserve
+compact slots and responsive/accessibility behavior. Show previous results
+below current fields even in expanded detail. Focused UI-only follow-up;
+review and owner approval precede merge or a subsequent signed test APK.

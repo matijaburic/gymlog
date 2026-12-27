@@ -503,7 +503,7 @@ No live Firebase rule/flag changes, public release or real import. Signed APK
 Android acceptance found ambiguous duration labels, long exercise names
 splitting inside words, and four-set legacy duration rows hiding their
 inputs. The proposed correction labels slots 1–4 with a single duration
-unit, moves long names above the row when needed, and edits duration in
+unit, moves long names above the row when needed (superseded by issue #41), and edits duration in
 retained set maps without reinterpreting or discarding other measurements.
 Owner also requested hiding Disanje from the selectable workout catalog;
 its stable ID and existing history/drafts remain intact. Detailed editing,
@@ -616,3 +616,12 @@ write over a marker but do not understand it and may display stale local
 history until upgraded; do not enable deletion for a pilot account before all
 its active readers are updated. No physical forensic erasure guarantee.
 No live rule, capability, release, or real workout deletion in this PR.
+
+## Consistent exercise card layout (issue #41, proposed)
+
+Owner Android feedback requires the exercise title/toggle on its own first
+row for every exercise, including short names, with compact primary fields
+below. Keep four optional slots, modality-specific inputs, full-width aligned
+fields and accessible wrapping at larger text scales. The last completed
+exercise reference follows current inputs in both compact and expanded views.
+No changes to stored sets, draft metadata, history, account scope or Firebase.
