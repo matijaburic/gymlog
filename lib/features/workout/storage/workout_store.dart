@@ -30,7 +30,13 @@ enum WorkoutSyncState {
   conflict,
   deletionPending,
   deleted,
-  deletedQuarantined;
+  deletedQuarantined,
+  editPending,
+  editConflict;
+
+  bool get conflicting => this == conflict || this == editConflict;
+  bool get editingBlocked =>
+      conflicting || this == editPending || this == rejected || hidden;
 
   bool get hidden =>
       this == deletionPending || this == deleted || this == deletedQuarantined;

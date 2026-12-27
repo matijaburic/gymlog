@@ -54,6 +54,7 @@ const integerWorkoutSchema = 1;
 const fractionalWorkoutSchema = 2;
 const advancedWorkoutSchema = 3;
 const deletedWorkoutSchema = 4;
+const editedWorkoutSchema = 5;
 
 /// Validate the original local completed-workout envelope without allowing
 /// the permissive local decoder to fill missing fields or strip extra fields.
@@ -74,6 +75,7 @@ WorkoutSession decodeDeletionIntent(
     throw const FormatException('Noncanonical local deletion envelope');
   }
   _validateDeletionSession(reconstructed, id);
+  _validateEditMetadata(reconstructed);
   return reconstructed;
 }
 
@@ -123,6 +125,7 @@ void _validateDeletionSession(WorkoutSession session, String id) {
 Map<String, Object?> encodeDeletedWorkout(WorkoutSession session, String uid) {
   // Even direct callers must supply a complete valid workout, not an ID/date shell.
   _validateDeletionSession(session, session.id);
+  _validateEditMetadata(session);
   final fields = <String, Object?>{
     'schemaVersion': deletedWorkoutSchema,
     'ownerUid': uid,
@@ -166,7 +169,7 @@ Map<String, Object?> encodeWorkout(WorkoutSession session, String uid) {
     (exercise) => exercise.sets.any((set) => set.hasAdvancedMeasurements),
   );
   final fields = {
-    ...session.toMap(),
+    ...session.contentMap(),
     'schemaVersion': hasAdvanced
         ? advancedWorkoutSchema
         : hasFraction
@@ -175,6 +178,21 @@ Map<String, Object?> encodeWorkout(WorkoutSession session, String uid) {
     'ownerUid': uid,
   };
   decodeWorkout(fields, uid: uid, id: session.id);
+  if (session.editRevision != 0 || session.originalWorkout != null) {
+    _validateEditMetadata(session);
+    final original = encodeWorkout(session.originalWorkout!, uid);
+    final edited = <String, Object?>{
+      'schemaVersion': editedWorkoutSchema,
+      'ownerUid': uid,
+      'id': session.id,
+      'completedAtMs': session.completedAt!.millisecondsSinceEpoch,
+      'revision': session.editRevision,
+      'current': fields,
+      'original': original,
+    };
+    decodeWorkout(edited, uid: uid, id: session.id);
+    return edited;
+  }
   return fields;
 }
 
@@ -185,6 +203,9 @@ WorkoutSession decodeWorkout(
   required String uid,
   required String id,
 }) {
+  if (fields['schemaVersion'] == editedWorkoutSchema) {
+    return _decodeEditedWorkout(fields, uid: uid, id: id);
+  }
   _requireFields(fields, _sessionFields);
   final version = fields['schemaVersion'];
   final start = fields['startedAtMs'];
@@ -335,6 +356,100 @@ WorkoutSession decodeWorkout(
   }
   return WorkoutSession.fromMap(fields);
 }
+
+/// Recognized and strictly validated independently from the new write flag.
+/// Both values use legacy v1/v2/v3 measurement envelopes; their combined
+/// budget is conservatively limited to the existing 512 KiB ceiling.
+WorkoutSession _decodeEditedWorkout(
+  Map<String, Object?> fields, {
+  required String uid,
+  required String id,
+}) {
+  _requireFields(fields, const {
+    'schemaVersion',
+    'ownerUid',
+    'id',
+    'completedAtMs',
+    'revision',
+    'current',
+    'original',
+  });
+  final revision = fields['revision'];
+  final currentFields = fields['current'];
+  final originalFields = fields['original'];
+  if (fields['schemaVersion'] is! int ||
+      fields['ownerUid'] != uid ||
+      fields['id'] != id ||
+      revision is! int ||
+      revision < 1 ||
+      revision > maxExactRepetitions ||
+      currentFields is! Map<String, Object?> ||
+      originalFields is! Map<String, Object?> ||
+      !const [1, 2, 3].contains(currentFields['schemaVersion']) ||
+      !const [1, 2, 3].contains(originalFields['schemaVersion'])) {
+    throw const FormatException('Invalid edited workout envelope');
+  }
+  final current = decodeWorkout(currentFields, uid: uid, id: id);
+  final original = decodeWorkout(originalFields, uid: uid, id: id);
+  final session = WorkoutSession(
+    id: current.id,
+    startedAt: current.startedAt,
+    completedAt: current.completedAt,
+    exercises: current.exercises,
+    notes: current.notes,
+    editRevision: revision,
+    originalWorkout: original,
+  );
+  _validateEditMetadata(session);
+  if (fields['completedAtMs'] is! int ||
+      fields['completedAtMs'] != session.completedAt!.millisecondsSinceEpoch ||
+      utf8.encode(jsonEncode(fields)).length > _maxPayloadBytes) {
+    throw const FormatException('Invalid edited workout date or size');
+  }
+  return session;
+}
+
+void _validateEditMetadata(WorkoutSession session) {
+  final original = session.originalWorkout;
+  if (session.editRevision == 0 && original == null) return;
+  if (session.editRevision < 1 ||
+      session.editRevision > maxExactRepetitions ||
+      original == null ||
+      original.editRevision != 0 ||
+      original.originalWorkout != null ||
+      original.id != session.id ||
+      original.startedAt != session.startedAt ||
+      original.completedAt != session.completedAt) {
+    throw const FormatException('Invalid workout revision lineage');
+  }
+  _validateDeletionSession(original, original.id);
+}
+
+/// Strictly validate both the original and selected replacement. The revision
+/// cannot change the workout identity, date or immutable source snapshot.
+WorkoutSession revisedWorkout(WorkoutSession original, WorkoutSession changes) {
+  if (original.editRevision == maxExactRepetitions ||
+      original.id != changes.id ||
+      original.startedAt != changes.startedAt ||
+      original.completedAt != changes.completedAt) {
+    throw const FormatException('Invalid workout revision');
+  }
+  final revised = WorkoutSession(
+    id: original.id,
+    startedAt: original.startedAt,
+    completedAt: original.completedAt,
+    notes: changes.notes,
+    exercises: changes.exercises,
+    editRevision: original.editRevision + 1,
+    originalWorkout: original.originalWorkout ?? original,
+  );
+  _validateDeletionSession(revised, revised.id);
+  _validateEditMetadata(revised);
+  return revised;
+}
+
+bool sameWorkoutLineage(WorkoutSession a, WorkoutSession b) =>
+    equivalentWorkouts(a.originalWorkout ?? a, b.originalWorkout ?? b);
 
 Map<String, Object?> _requireSetFields(Object? data, int version) {
   if (version != advancedWorkoutSchema) return _requireFields(data, _setFields);

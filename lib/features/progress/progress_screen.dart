@@ -118,7 +118,7 @@ class _ScopedProgressState extends ConsumerState<_ScopedProgress> {
       for (final record
           in sync?.records.entries ??
               const <MapEntry<String, WorkoutSyncState>>[])
-        if (record.value == WorkoutSyncState.conflict) record.key,
+        if (record.value.conflicting) record.key,
     };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

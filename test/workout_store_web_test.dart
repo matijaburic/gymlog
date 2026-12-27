@@ -230,9 +230,9 @@ void main() {
     },
   );
 
-  for (final oldVersion in [2, 3, 4]) {
+  for (final oldVersion in [2, 3, 4, 5]) {
     test(
-      'real IndexedDB version $oldVersion to 5 preserves draft, bytes, scope and admission',
+      'real IndexedDB version $oldVersion to 6 preserves draft, bytes, scope and admission',
       () async {
         final integer = _session('old-completed', oldVersion == 2 ? 4 : 4.5);
         final oldPayload = jsonEncode(integer.toMap());

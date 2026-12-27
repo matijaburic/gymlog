@@ -53,6 +53,65 @@ service cloud.firestore {
         && d.serverDeletedAt is timestamp && d.serverDeletedAt == request.time;
     }
 
+    function editingEnabled(uid) {
+      return admitted(uid) && get(/databases/$(database)/documents/syncAccess/$(uid)).data.get('workoutEditing', false) == true;
+    }
+
+    function gatedMeasurementVersion(uid, version) {
+      let access = get(/databases/$(database)/documents/syncAccess/$(uid)).data;
+      return version == 1 || ((version == 2 || version == 3)
+        && access.get('fractionalRepetitions', false) == true
+        && (version != 3 || access.get('advancedMeasurements', false) == true));
+    }
+
+    function validEditContent(d, uid, sessionId) {
+      let fields = ['schemaVersion', 'ownerUid', 'id', 'startedAtMs',
+        'completedAtMs', 'isCompleted', 'exerciseIds', 'notes', 'exercises'];
+      return d is map && d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+        && d.schemaVersion is int && d.schemaVersion in [1, 2, 3]
+        && d.ownerUid == uid && d.id == sessionId && d.isCompleted == true
+        && d.startedAtMs is int && d.startedAtMs >= 0
+        && d.completedAtMs is int && d.completedAtMs >= d.startedAtMs
+        && d.completedAtMs <= 8640000000000000
+        && (d.notes == null || (d.notes is string && d.notes.size() <= 4096))
+        && d.exercises is list && d.exercises.size() >= 1 && d.exercises.size() <= 50
+        && d.exerciseIds is list && d.exerciseIds.size() == d.exercises.size()
+        && d.exerciseIds.toSet().size() == d.exerciseIds.size();
+    }
+
+    function validEdit(uid, sessionId) {
+      let d = request.resource.data;
+      let fields = ['schemaVersion', 'ownerUid', 'id', 'completedAtMs',
+        'revision', 'current', 'original', 'serverCreatedAt', 'serverEditedAt'];
+      return d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+        && d.schemaVersion is int && d.schemaVersion == 5
+        && d.ownerUid == uid && d.id == sessionId && sessionId.matches('^[0-9a-f]{32}$')
+        && d.revision is int && d.revision >= 1 && d.revision <= 9007199254740991
+        && validEditContent(d.current, uid, sessionId)
+        && validEditContent(d.original, uid, sessionId)
+        && d.completedAtMs is int && d.completedAtMs == d.current.completedAtMs
+        && d.completedAtMs == d.original.completedAtMs
+        && d.current.startedAtMs == d.original.startedAtMs
+        && gatedMeasurementVersion(uid, d.current.schemaVersion)
+        && d.serverCreatedAt is timestamp && d.serverEditedAt is timestamp
+        && d.serverEditedAt == request.time;
+    }
+
+    function editSuccessor(uid, sessionId) {
+      let previous = resource.data;
+      let d = request.resource.data;
+      return previous.ownerUid == uid && previous.id == sessionId
+        && previous.completedAtMs == d.completedAtMs
+        && previous.serverCreatedAt == d.serverCreatedAt
+        && ((previous.schemaVersion in [1, 2, 3] && d.revision == 1
+          // A first edit retains the exact original legacy envelope. Only
+          // the outer server-managed timestamp is not in this nested copy.
+          && previous.diff(d.original).affectedKeys().hasOnly(['serverCreatedAt']))
+          || (previous.schemaVersion == 5 && previous.revision is int
+            && d.revision == previous.revision + 1
+            && d.original == previous.original));
+    }
+
     function healthEnabled(uid) {
       return admitted(uid)
         && get(/databases/$(database)/documents/syncAccess/$(uid)).data.get('healthRecords', false) == true;
@@ -119,13 +178,19 @@ service cloud.firestore {
       allow get: if admitted(uid);
       allow list: if admitted(uid) && request.query.limit <= 50;
       allow create: if (admitted(uid) && validWorkout(uid, sessionId))
-        || (deletionEnabled(uid) && validDeletion(uid, sessionId));
+        || (deletionEnabled(uid) && validDeletion(uid, sessionId))
+        || (editingEnabled(uid) && validEdit(uid, sessionId)
+          && request.resource.data.revision == 1
+          && request.resource.data.serverCreatedAt == request.time
+          && gatedMeasurementVersion(uid, request.resource.data.original.schemaVersion));
       // Only a valid original workout may transition once to a tombstone.
       // No tombstone update or delete, even after capability revocation.
       allow update: if deletionEnabled(uid) && validDeletion(uid, sessionId)
-        && resource.data.schemaVersion in [1, 2, 3]
+        && resource.data.schemaVersion in [1, 2, 3, 5]
         && resource.data.ownerUid == uid && resource.data.id == sessionId
         && resource.data.completedAtMs == request.resource.data.completedAtMs;
+      allow update: if editingEnabled(uid) && validEdit(uid, sessionId)
+        && editSuccessor(uid, sessionId);
     }
   }
 }

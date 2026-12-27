@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/backend.dart';
 import '../workout/storage/workout_store.dart';
 import '../workout/workout_repository.dart';
+import '../workout/workout_edit_intent.dart';
 import '../workout/workout_session.dart';
 import 'account_controller.dart';
 import 'sync_backend.dart';
@@ -186,6 +187,7 @@ class WorkoutSync {
           await _refreshRecords();
           _emit();
           await _uploadDeletions();
+          await _uploadEdits();
           await _uploadPending();
           if (reconcile) {
             await _reconcileHistory();
@@ -238,6 +240,7 @@ class WorkoutSync {
     _check();
     if ({...before.keys, ...after.keys}.any(
       (id) =>
+          before[id]?.payload != after[id]?.payload ||
           (before[id]?.state.hidden ?? false) !=
               (after[id]?.state.hidden ?? false) ||
           (before[id]?.state == WorkoutSyncState.deletionPending) !=
@@ -336,6 +339,69 @@ class WorkoutSync {
     }
   }
 
+  Future<void> _uploadEdits() async {
+    final pending = _records.entries
+        .where((entry) => entry.value.state == WorkoutSyncState.editPending)
+        .toList();
+    final adapter = _backend.workouts;
+    for (final entry in pending) {
+      _check();
+      final row = entry.value;
+      late final WorkoutEditIntent intent;
+      late final ({WorkoutSession base, WorkoutSession next}) versions;
+      try {
+        intent = WorkoutEditIntent.decode(
+          jsonDecode(row.payload!) as Map<String, Object?>,
+        );
+        versions = intent.validate(_access.uid!, entry.key);
+      } catch (_) {
+        await _mark(entry.key, row, (
+          payload: row.payload,
+          state: WorkoutSyncState.editConflict,
+          issue: 'local-invalid',
+        ));
+        continue;
+      }
+      if (adapter is! RemoteWorkoutEdits) continue;
+      var attemptOpen = true;
+      late final EditResult outcome;
+      try {
+        outcome = await (adapter as RemoteWorkoutEdits).editWorkout(
+          _access.uid!,
+          versions.base,
+          versions.next,
+          allowCreate: intent.allowCreate,
+          check: () {
+            _check();
+            if (!attemptOpen) throw const SyncCancelled();
+          },
+        );
+      } finally {
+        attemptOpen = false;
+      }
+      _check();
+      final StoredWorkout next = switch (outcome.kind) {
+        EditResultKind.confirmed => (
+          payload: intent.nextPayload,
+          state: WorkoutSyncState.confirmed,
+          issue: null,
+        ),
+        EditResultKind.deferred => (
+          payload: row.payload,
+          state: WorkoutSyncState.editPending,
+          issue: 'edit-rollout',
+        ),
+        EditResultKind.conflict => (
+          payload: intent.asConflict(outcome.remote).encode(),
+          state: WorkoutSyncState.editConflict,
+          issue: 'edit-conflict',
+        ),
+        EditResultKind.deleted => _acceptDeletion(entry.key, row),
+      };
+      await _mark(entry.key, row, next);
+    }
+  }
+
   Future<void> _uploadPending() async {
     final pending = _records.entries
         .where((entry) => entry.value.state == WorkoutSyncState.pending)
@@ -348,7 +414,9 @@ class WorkoutSync {
       late final Map<String, Object?> content;
       try {
         session = decodeLocalWorkout(row.payload!);
-        if (session.id != entry.key) {
+        if (session.id != entry.key ||
+            session.editRevision != 0 ||
+            session.originalWorkout != null) {
           throw const FormatException('Workout ID mismatch');
         }
         content = encodeWorkout(session, uid);
@@ -406,7 +474,9 @@ class WorkoutSync {
     });
     _check();
     if (applied) {
-      if (old.state != next.state && (old.state.hidden || next.state.hidden)) {
+      if (old.payload != next.payload ||
+          (old.state != next.state &&
+              (old.state.hidden || next.state.hidden))) {
         ++_historyVersion;
       }
       _records[id] = next;
@@ -444,6 +514,11 @@ class WorkoutSync {
         } else if (old?.state.hidden ?? false) {
           // A stale page cannot resurrect a local pending or confirmed delete.
           continue;
+        } else if (old?.state == WorkoutSyncState.editPending ||
+            old?.state == WorkoutSyncState.editConflict) {
+          // Only the checked remote edit transaction may settle an intent;
+          // an arbitrary/retried page is not proof of a winning revision.
+          continue;
         } else if (session == null) {
           next = (
             payload: old?.payload,
@@ -457,30 +532,70 @@ class WorkoutSync {
         } else if (old?.state == WorkoutSyncState.conflict) {
           continue;
         } else if (old?.payload case final payload?) {
+          WorkoutSession? local;
           var equivalent = false;
           var malformed = false;
           try {
-            final local = decodeLocalWorkout(payload);
+            // Edited revisions must retain strict canonical lineage; an old
+            // ordinary unedited legacy row keeps its existing lenient reader.
+            local = decodeLocalWorkout(payload);
             if (local.id != remote.id || local.completedAt == null) {
               throw const FormatException('Invalid local workout envelope');
+            }
+            if (local.editRevision != 0 || session.editRevision != 0) {
+              local = decodeDeletionIntent(
+                payload,
+                uid: _access.uid!,
+                id: remote.id,
+              );
             }
             equivalent = equivalentWorkouts(local, session);
           } catch (_) {
             // Preserve exact unreadable bytes without poisoning the page.
-            // Other rows, especially deletion markers, must still reconcile.
             malformed = true;
           }
-          next = (
-            payload: payload,
-            state: equivalent
-                ? WorkoutSyncState.confirmed
-                : WorkoutSyncState.conflict,
-            issue: equivalent
-                ? null
-                : malformed
-                ? 'local-invalid'
-                : 'different-content',
-          );
+          if (!malformed &&
+              !equivalent &&
+              local != null &&
+              (local.editRevision > 0 || session.editRevision > 0)) {
+            if (sameWorkoutLineage(local, session)) {
+              if (session.editRevision < local.editRevision) continue;
+              if (session.editRevision > local.editRevision) {
+                // A server-accepted monotonic revision of this exact original.
+                next = (
+                  payload: jsonEncode(session.toMap()),
+                  state: WorkoutSyncState.confirmed,
+                  issue: null,
+                );
+                if (old != next) {
+                  changes[remote.id] = (expected: old, next: next);
+                }
+                continue;
+              }
+            }
+            // Divergent lineage or a conflicting same revision: retain both.
+            next = (
+              payload: WorkoutEditIntent(
+                basePayload: payload,
+                nextPayload: payload,
+                allowCreate: false,
+              ).asConflict(session).encode(),
+              state: WorkoutSyncState.editConflict,
+              issue: 'edit-conflict',
+            );
+          } else {
+            next = (
+              payload: payload,
+              state: equivalent
+                  ? WorkoutSyncState.confirmed
+                  : WorkoutSyncState.conflict,
+              issue: equivalent
+                  ? null
+                  : malformed
+                  ? 'local-invalid'
+                  : 'different-content',
+            );
+          }
         } else {
           next = (
             payload: jsonEncode(session.toMap()),

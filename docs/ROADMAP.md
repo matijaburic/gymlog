@@ -296,3 +296,11 @@ measurement fields below, including short exercise names and cardio. Preserve
 compact slots and responsive/accessibility behavior. Show previous results
 below current fields even in expanded detail. Focused UI-only follow-up;
 review and owner approval precede merge or a subsequent signed test APK.
+
+## Completed-workout editor (#44, proposed)
+
+Independent follow-up to compact History. Review the isolated editing flow,
+revision/provenance model, transactional local and cloud CAS, local reader
+migration, synthetic recovery/conflict rules and the default-off rollout.
+Owner approval is required before merge, release, rule deployment or pilot
+capability enablement; no edits to imported real workouts in validation.

@@ -625,3 +625,13 @@ below. Keep four optional slots, modality-specific inputs, full-width aligned
 fields and accessible wrapping at larger text scales. The last completed
 exercise reference follows current inputs in both compact and expanded views.
 No changes to stored sets, draft metadata, history, account scope or Firebase.
+
+## Completed workout corrections (#44, proposed)
+
+History opens a separate transient editor for the selected completed workout.
+Use the existing compact exercise editor, preserve dates/identity and original
+import provenance, permit adding/removing exercises and correcting set values.
+Cancel leaves history and any active draft unchanged. Local account mutations
+are transactional and cloud corrections use the opt-in revision schema described
+in SYNC_RECOVERY.md. Conflicts preserve both versions and block new edits;
+cloud rules and `workoutEditing` remain off pending owner approval.
