@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../workout/workout_session.dart';
+import '../workout/workout_draft.dart' show hasMeasurement;
 
 const _sessionFields = {
   'schemaVersion',
@@ -52,6 +53,107 @@ const _maxSafeInteger = 9007199254740991;
 const integerWorkoutSchema = 1;
 const fractionalWorkoutSchema = 2;
 const advancedWorkoutSchema = 3;
+const deletedWorkoutSchema = 4;
+
+/// Validate the original local completed-workout envelope without allowing
+/// the permissive local decoder to fill missing fields or strip extra fields.
+/// A malformed intent must never reserve an ID with a permanent marker.
+WorkoutSession decodeDeletionIntent(
+  String payload, {
+  required String uid,
+  required String id,
+}) {
+  final original = jsonDecode(payload);
+  if (original is! Map<String, Object?> ||
+      original.containsKey('ownerUid') ||
+      original.containsKey('schemaVersion')) {
+    throw const FormatException('Invalid local deletion envelope');
+  }
+  final reconstructed = WorkoutSession.fromMap(original);
+  if (uid.isEmpty || !_sameValue(original, reconstructed.toMap())) {
+    throw const FormatException('Noncanonical local deletion envelope');
+  }
+  _validateDeletionSession(reconstructed, id);
+  return reconstructed;
+}
+
+// Validate domain integrity, not current upload size, label/note lengths or
+// set-count limits: an older valid local workout can be too large to upload
+// yet is still a legitimate deletion intent.
+void _validateDeletionSession(WorkoutSession session, String id) {
+  final start = session.startedAt.millisecondsSinceEpoch;
+  final end = session.completedAt?.millisecondsSinceEpoch;
+  if (!_sessionId.hasMatch(id) ||
+      session.id != id ||
+      end == null ||
+      start < 0 ||
+      end < start ||
+      end > _maxDate ||
+      session.exercises.isEmpty) {
+    throw const FormatException('Invalid completed deletion workout');
+  }
+  final exercises = <String>{};
+  final sets = <String>{};
+  for (final exercise in session.exercises) {
+    if (exercise.exerciseId.trim().isEmpty ||
+        !exercises.add(exercise.exerciseId) ||
+        exercise.exerciseName.trim().isEmpty ||
+        exercise.sets.isEmpty) {
+      throw const FormatException('Invalid deletion exercise');
+    }
+    for (final set in exercise.sets) {
+      if (set.id.trim().isEmpty ||
+          !sets.add(set.id) ||
+          !hasMeasurement(set) ||
+          set.toMap().values.whereType<num>().any(
+            (v) => !v.isFinite || v < 0,
+          ) ||
+          (set.repetitions != null && !validRepetitions(set.repetitions!)) ||
+          (set.carryKettlebellCount != null &&
+              set.carryKettlebellCount != 1 &&
+              set.carryKettlebellCount != 2)) {
+        throw const FormatException('Invalid deletion set');
+      }
+    }
+  }
+}
+
+/// The immutable ID marker replaces all training content. The original
+/// completed date preserves deterministic pagination; it is never charted.
+Map<String, Object?> encodeDeletedWorkout(WorkoutSession session, String uid) {
+  // Even direct callers must supply a complete valid workout, not an ID/date shell.
+  _validateDeletionSession(session, session.id);
+  final fields = <String, Object?>{
+    'schemaVersion': deletedWorkoutSchema,
+    'ownerUid': uid,
+    'id': session.id,
+    'completedAtMs': session.completedAt?.millisecondsSinceEpoch,
+  };
+  if (!validDeletedWorkout(fields, uid: uid, id: session.id)) {
+    throw const FormatException('Invalid deletion marker');
+  }
+  return fields;
+}
+
+bool validDeletedWorkout(
+  Map<String, Object?> fields, {
+  required String uid,
+  required String id,
+}) {
+  final date = fields['completedAtMs'];
+  const keys = {'schemaVersion', 'ownerUid', 'id', 'completedAtMs'};
+  return fields.keys.toSet().containsAll(keys) &&
+      keys.containsAll(fields.keys) &&
+      fields['schemaVersion'] is int &&
+      fields['schemaVersion'] == deletedWorkoutSchema &&
+      fields['ownerUid'] == uid &&
+      fields['id'] == id &&
+      _sessionId.hasMatch(id) &&
+      date is int &&
+      date >= 0 &&
+      date <= _maxDate;
+}
+
 const _maxPayloadBytes = 512 * 1024;
 final _sessionId = RegExp(r'^[0-9a-f]{32}$');
 

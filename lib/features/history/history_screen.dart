@@ -35,6 +35,66 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     });
   }
 
+  final _deleting = <String>{};
+
+  Future<void> _delete(WorkoutSession session, WorkoutAccess? access) async {
+    bool active() =>
+        mounted &&
+        !(access?.closed ?? false) &&
+        identical(ref.read(workoutAccessProvider), access) &&
+        ref.read(accountTransitionProvider) == null;
+    if (!active() || _deleting.contains(session.id)) return;
+    final date = MaterialLocalizations.of(context)
+        .formatFullDate(session.completedAt!.toLocal());
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Izbrisati trening?'),
+        content: SingleChildScrollView(
+          child: Text(
+            '$date\n\n${access?.uid == null ? "Trening će biti uklonjen s ovog uređaja." : "Trening će biti uklonjen s ovog uređaja i sinkroniziranih novijih uređaja nakon sljedeće uspješne sinkronizacije."} Neće biti prikazan u povijesti, napretku ni prethodnim rezultatima. Ova se radnja ne može poništiti nakon brisanja.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Odustani'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Izbriši trening'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !active()) return;
+    setState(() => _deleting.add(session.id));
+    try {
+      await ref.read(deleteCompletedWorkoutProvider)(session, access);
+      if (mounted && active()) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              access?.uid == null ? 'Trening je obrisan.' : 'Trening je uklonjen. Brisanje u oblaku čeka sinkronizaciju.',
+            ),
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted && active()) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Brisanje nije uspjelo. Osvježi povijest i pokušaj ponovno.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _deleting.remove(session.id));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final account = ref.watch(accountProvider);
@@ -42,6 +102,9 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     if (access == null && ref.watch(backendBootstrapProvider).configured) {
       return WorkoutAccountGate(status: account.status);
     }
+    final pending = ref.watch(workoutPendingDeletionsProvider);
+    final pendingCount = pending.isLoading ? 0 : pending.asData?.value ?? 0;
+    final transitioning = ref.watch(accountTransitionProvider) != null;
     final liveSync = ref.watch(syncViewProvider).asData?.value;
     final sync = access?.uid == null
         ? null
@@ -89,6 +152,34 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                     child: Text(recoveryLabel(sync.recovery)!),
                   ),
                 ),
+              if (pendingCount > 0) ...[
+                Text('Treninzi koji čekaju brisanje u oblaku: $pendingCount'),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton(
+                    onPressed: transitioning
+                        ? null
+                        : () => ref
+                              .read(workoutSyncProvider)
+                              ?.request(reconcile: true, deliberate: true),
+                    child: const Text('Ponovno sinkroniziraj brisanje'),
+                  ),
+                ),
+              ],
+              if ((sync?.count(WorkoutSyncState.deletedQuarantined) ?? 0) > 0)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    'Obrisani treninzi sa spornim lokalnim podacima više se ne prikazuju. Sporni podaci su zaštićeni i ne sinkroniziraju se.',
+                  ),
+                ),
+              if (sync?.deletionConflicts.isNotEmpty ?? false)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    'Neki treninzi nisu obrisani zbog sukoba podataka. Podaci su sačuvani.',
+                  ),
+                ),
               if (sync?.deferredFractional.isNotEmpty ?? false)
                 const Padding(
                   padding: EdgeInsets.only(bottom: 12),
@@ -121,6 +212,12 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                   key: ValueKey(session.id),
                   session: session,
                   status: sync?.records[session.id],
+                  onDelete:
+                      transitioning ||
+                          _deleting.contains(session.id) ||
+                          sync?.records[session.id] == WorkoutSyncState.conflict
+                      ? null
+                      : () => _delete(session, access),
                 ),
             ],
           ),
@@ -129,10 +226,16 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
 }
 
 class _SessionCard extends StatelessWidget {
-  const _SessionCard({super.key, required this.session, this.status});
+  const _SessionCard({
+    super.key,
+    required this.session,
+    this.status,
+    this.onDelete,
+  });
 
   final WorkoutSession session;
   final WorkoutSyncState? status;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -172,6 +275,15 @@ class _SessionCard extends StatelessWidget {
             for (final (index, set) in exercise.sets.indexed)
               _SetDetails(index, set),
           ],
+          const Divider(),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: onDelete,
+              icon: const Icon(Icons.delete_outline),
+              label: const Text('Izbriši trening'),
+            ),
+          ),
         ],
       ),
     );

@@ -22,7 +22,19 @@ abstract interface class WorkoutStore {
   });
 }
 
-enum WorkoutSyncState { local, pending, confirmed, rejected, conflict }
+enum WorkoutSyncState {
+  local,
+  pending,
+  confirmed,
+  rejected,
+  conflict,
+  deletionPending,
+  deleted,
+  deletedQuarantined;
+
+  bool get hidden =>
+      this == deletionPending || this == deleted || this == deletedQuarantined;
+}
 
 typedef StoredWorkout = ({
   String? payload,
@@ -43,7 +55,11 @@ abstract class SyncWorkoutStore implements WorkoutStore {
 
   @override
   Future<List<String>> readHistory() async => [
-    for (final record in (await readRecords()).values) ?record.payload,
+    for (final record in (await readRecords()).values)
+      // An unreadable conflict is retained for diagnosis, but cannot be
+      // decoded as a normal workout or block the rest of history.
+      if (!record.state.hidden && record.issue != 'local-invalid')
+        ?record.payload,
   ];
 }
 

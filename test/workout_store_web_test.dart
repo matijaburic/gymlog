@@ -146,9 +146,93 @@ void main() {
     );
   });
 
-  for (final oldVersion in [2, 3]) {
+  test('real IndexedDB preserves deletion intent, marker and unrelated scope across reopen', () async {
+    final session = _session('same-id', 7.5);
+    final a = createWorkoutStore(_scope);
+    final b = createWorkoutStore('synthetic-B');
+    final original = (
+      payload: jsonEncode(session.toMap()),
+      state: WorkoutSyncState.confirmed,
+      issue: null as String?,
+    );
+    for (final store in [a, b]) {
+      expect(
+        await store.applyRecords({
+          session.id: (expected: null, next: original),
+        }),
+        isTrue,
+      );
+    }
+    final repo = LocalWorkoutRepository(store: a);
+    await repo.deleteCompleted(session, sync: true, check: () {});
+    final reopened = createWorkoutStore(_scope);
+    final pending = (await reopened.readRecords())[session.id]!;
+    expect(pending.state, WorkoutSyncState.deletionPending);
+    expect(pending.payload, original.payload);
+    expect(
+      await LocalWorkoutRepository(store: reopened).loadHistory(),
+      isEmpty,
+    );
+    expect(await LocalWorkoutRepository(store: reopened).pendingDeletions(), 1);
+    expect(
+      await reopened.applyRecords({
+        session.id: (
+          expected: pending,
+          next: (payload: null, state: WorkoutSyncState.deleted, issue: null),
+        ),
+      }),
+      isTrue,
+    );
+    final again = createWorkoutStore(_scope);
+    expect((await again.readRecords())[session.id]!.payload, isNull);
+    expect(
+      (await again.readRecords())[session.id]!.state,
+      WorkoutSyncState.deleted,
+    );
+    expect(await LocalWorkoutRepository(store: again).loadHistory(), isEmpty);
+    expect(
+      (await LocalWorkoutRepository(store: b).loadHistory()).single.toMap(),
+      session.toMap(),
+    );
+    expect(await _oldReaderError(4), 'VersionError');
+  });
+
+  test(
+    'real IndexedDB preserves quarantined bytes without exposing history',
+    () async {
+      final store = createWorkoutStore(_scope);
+      const bad = (
+        payload: 'malformed-original-bytes',
+        state: WorkoutSyncState.conflict,
+        issue: 'remote-invalid',
+      );
+      const quarantine = (
+        payload: 'malformed-original-bytes',
+        state: WorkoutSyncState.deletedQuarantined,
+        issue: 'deleted-quarantine',
+      );
+      expect(
+        await store.applyRecords({'conflict': (expected: null, next: bad)}),
+        isTrue,
+      );
+      expect(
+        await store.applyRecords({
+          'conflict': (expected: bad, next: quarantine),
+        }),
+        isTrue,
+      );
+      final reopened = createWorkoutStore(_scope);
+      expect((await reopened.readRecords())['conflict'], quarantine);
+      final repo = LocalWorkoutRepository(store: reopened);
+      expect(await repo.loadHistory(), isEmpty);
+      expect(await repo.loadReferenceHistory(), isEmpty);
+      expect(await repo.pendingDeletions(), 0);
+    },
+  );
+
+  for (final oldVersion in [2, 3, 4]) {
     test(
-      'real IndexedDB version $oldVersion to 4 preserves draft, bytes, scope and admission',
+      'real IndexedDB version $oldVersion to 5 preserves draft, bytes, scope and admission',
       () async {
         final integer = _session('old-completed', oldVersion == 2 ? 4 : 4.5);
         final oldPayload = jsonEncode(integer.toMap());
@@ -249,6 +333,7 @@ void main() {
         ]);
         expect(await _oldReaderError(2), 'VersionError');
         expect(await _oldReaderError(3), 'VersionError');
+        expect(await _oldReaderError(4), 'VersionError');
       },
     );
   }
@@ -287,5 +372,6 @@ void main() {
     expect(await _oldReaderError(1), 'VersionError');
     expect(await _oldReaderError(2), 'VersionError');
     expect(await _oldReaderError(3), 'VersionError');
+    expect(await _oldReaderError(4), 'VersionError');
   });
 }
