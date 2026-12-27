@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:math';
 
+import '../sync/workout_wire.dart';
 import 'exercise.dart';
+import 'workout_edit_intent.dart';
 import 'storage/workout_store.dart';
 import 'storage/workout_store_native.dart'
     if (dart.library.js_interop) 'storage/workout_store_web.dart';
@@ -15,6 +17,12 @@ abstract interface class WorkoutRepository {
   Future<List<WorkoutSession>> loadHistory();
   Future<List<WorkoutSession>> loadReferenceHistory();
   Future<int> pendingDeletions();
+  Future<void> editCompleted(
+    WorkoutSession original,
+    WorkoutDraft draft, {
+    required bool sync,
+    required void Function() check,
+  });
   Future<void> deleteCompleted(
     WorkoutSession session, {
     required bool sync,
@@ -59,16 +67,44 @@ class LocalWorkoutRepository implements WorkoutRepository {
 
   Future<List<WorkoutSession>> _loadHistory({bool forPrefill = false}) async {
     final store = _store;
-    final payloads = forPrefill && store is SyncWorkoutStore
-        ? [
-            for (final record in (await store.readRecords()).values)
-              if (!record.state.hidden &&
-                  record.state != WorkoutSyncState.conflict &&
-                  record.payload != null)
-                record.payload!,
-          ]
-        : await store.readHistory();
-    final sessions = payloads.map(decodeLocalWorkout).toList();
+    final sessions = <WorkoutSession>[];
+    if (store is SyncWorkoutStore) {
+      for (final entry in (await store.readRecords()).entries) {
+        final row = entry.value;
+        if (row.state.hidden ||
+            row.issue == 'local-invalid' ||
+            row.payload == null ||
+            (forPrefill && row.state.conflicting)) {
+          continue;
+        }
+        if (row.state == WorkoutSyncState.editPending ||
+            row.state == WorkoutSyncState.editConflict) {
+          try {
+            final intent = WorkoutEditIntent.decode(
+              jsonDecode(row.payload!) as Map<String, Object?>,
+            );
+            if (row.state == WorkoutSyncState.editPending) {
+              sessions.add(intent.validate('local', entry.key).next);
+            } else if (intent.conflicted) {
+              sessions.add(
+                decodeDeletionIntent(
+                  intent.visiblePayload,
+                  uid: 'local',
+                  id: entry.key,
+                ),
+              );
+            }
+          } catch (_) {
+            // Corrupt edit bytes remain untouched for sync quarantine. A
+            // malformed edit must not block other completed workout reads.
+          }
+        } else {
+          sessions.add(decodeLocalWorkout(row.payload!));
+        }
+      }
+    } else {
+      sessions.addAll((await store.readHistory()).map(decodeLocalWorkout));
+    }
     if (sessions.any((session) => session.completedAt == null)) {
       throw const FormatException('Invalid completed workout');
     }
@@ -104,7 +140,8 @@ class LocalWorkoutRepository implements WorkoutRepository {
       if (old?.state.hidden ?? false) return;
       if (old == null ||
           old.payload == null ||
-          old.state == WorkoutSyncState.conflict ||
+          old.state.conflicting ||
+          old.state == WorkoutSyncState.editPending ||
           jsonEncode(decodeLocalWorkout(old.payload!).toMap()) !=
               jsonEncode(session.toMap())) {
         throw const StaleWorkout();
@@ -123,6 +160,70 @@ class LocalWorkoutRepository implements WorkoutRepository {
       }
     }
     throw const StaleWorkout();
+  }
+
+  @override
+  Future<void> editCompleted(
+    WorkoutSession original,
+    WorkoutDraft draft, {
+    required bool sync,
+    required void Function() check,
+  }) async {
+    final store = _store;
+    if (store is! SyncWorkoutStore ||
+        !draft.canFinish ||
+        original.completedAt == null ||
+        original.id != draft.session.id ||
+        original.startedAt != draft.session.startedAt) {
+      throw const InvalidWorkout();
+    }
+    check();
+    final old = (await store.readRecords())[original.id];
+    check();
+    if (old == null ||
+        old.payload == null ||
+        old.state.editingBlocked ||
+        (sync &&
+            old.state != WorkoutSyncState.confirmed &&
+            old.state != WorkoutSyncState.pending) ||
+        (!sync && old.state != WorkoutSyncState.local)) {
+      throw const StaleWorkout();
+    }
+    final base = decodeDeletionIntent(
+      old.payload!,
+      uid: 'local',
+      id: original.id,
+    );
+    if (!equivalentWorkouts(base, original)) throw const StaleWorkout();
+    // The edit draft never changes the original identity or completed date.
+    final edits = WorkoutSession(
+      id: original.id,
+      startedAt: original.startedAt,
+      completedAt: original.completedAt,
+      exercises: draft.session.exercises,
+      notes: draft.session.notes,
+    );
+    if (equivalentWorkouts(WorkoutSession.fromMap(base.contentMap()), edits)) {
+      return;
+    }
+    final revised = revisedWorkout(base, edits);
+    final payload = jsonEncode(revised.toMap());
+    if (sync) encodeWorkout(revised, 'local');
+    final next = (
+      payload: sync
+          ? WorkoutEditIntent(
+              basePayload: old.payload!,
+              nextPayload: payload,
+              allowCreate: old.state == WorkoutSyncState.pending,
+            ).encode()
+          : payload,
+      state: sync ? WorkoutSyncState.editPending : WorkoutSyncState.local,
+      issue: null,
+    );
+    check();
+    if (!await store.applyRecords({original.id: (expected: old, next: next)})) {
+      throw const StaleWorkout();
+    }
   }
 
   @override
@@ -218,8 +319,16 @@ class LocalWorkoutRepository implements WorkoutRepository {
   }
 }
 
-WorkoutSession decodeLocalWorkout(String payload) =>
-    WorkoutSession.fromMap(jsonDecode(payload) as Map<String, Object?>);
+WorkoutSession decodeLocalWorkout(String payload) {
+  final data = jsonDecode(payload) as Map<String, Object?>;
+  if (data.containsKey('editIntent')) {
+    final intent = WorkoutEditIntent.decode(data);
+    return WorkoutSession.fromMap(
+      jsonDecode(intent.visiblePayload) as Map<String, Object?>,
+    );
+  }
+  return WorkoutSession.fromMap(data);
+}
 
 final _random = Random.secure();
 

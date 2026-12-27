@@ -8,10 +8,11 @@ import '../../shared/empty_panel.dart';
 import '../profile/account_status.dart';
 import '../sync/account_controller.dart';
 import '../sync/workout_sync.dart';
+import '../workout/completed_workout_editor.dart';
 import '../workout/storage/workout_store.dart';
 import '../workout/workout_controller.dart';
-import 'history_workout_summary.dart';
 import '../workout/workout_session.dart';
+import 'history_workout_summary.dart';
 
 class HistoryScreen extends ConsumerStatefulWidget {
   const HistoryScreen({super.key});
@@ -95,6 +96,36 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     }
   }
 
+  Future<void> _edit(WorkoutSession session, WorkoutAccess? access) async {
+    if (!mounted ||
+        (access?.closed ?? false) ||
+        !identical(ref.read(workoutAccessProvider), access) ||
+        ref.read(accountTransitionProvider) != null) {
+      return;
+    }
+    final commit = ref.read(editCompletedWorkoutProvider);
+    final saved = await showCompletedWorkoutEditor(
+      context,
+      session,
+      access,
+      (draft) => commit(session, draft, access),
+    );
+    if (saved == true &&
+        mounted &&
+        !(access?.closed ?? false) &&
+        identical(ref.read(workoutAccessProvider), access)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            access?.uid == null
+                ? 'Izmjene treninga su spremljene.'
+                : 'Izmjene su spremljene na uređaju. Čekaju sinkronizaciju.',
+          ),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final account = ref.watch(accountProvider);
@@ -173,6 +204,27 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                     'Obrisani treninzi sa spornim lokalnim podacima više se ne prikazuju. Sporni podaci su zaštićeni i ne sinkroniziraju se.',
                   ),
                 ),
+              if ((sync?.count(WorkoutSyncState.editPending) ?? 0) > 0) ...[
+                const Text('Izmjene treninga čekaju sinkronizaciju u oblaku.'),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton(
+                    onPressed: transitioning
+                        ? null
+                        : () => ref
+                              .read(workoutSyncProvider)
+                              ?.request(reconcile: true, deliberate: true),
+                    child: const Text('Ponovno sinkroniziraj izmjene'),
+                  ),
+                ),
+              ],
+              if ((sync?.count(WorkoutSyncState.editConflict) ?? 0) > 0)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    'Neke izmjene nisu sinkronizirane zbog sukoba podataka. Obje verzije su sačuvane; takvi zapisi se ne koriste za napredak ni prethodne rezultate.',
+                  ),
+                ),
               if (sync?.deletionConflicts.isNotEmpty ?? false)
                 const Padding(
                   padding: EdgeInsets.only(bottom: 12),
@@ -215,9 +267,17 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                   onDelete:
                       transitioning ||
                           _deleting.contains(session.id) ||
-                          sync?.records[session.id] == WorkoutSyncState.conflict
+                          (sync?.records[session.id]?.conflicting ?? false) ||
+                          sync?.records[session.id] ==
+                              WorkoutSyncState.editPending
                       ? null
                       : () => _delete(session, access),
+                  onEdit:
+                      transitioning ||
+                          _deleting.contains(session.id) ||
+                          (sync?.records[session.id]?.editingBlocked ?? false)
+                      ? null
+                      : () => _edit(session, access),
                 ),
             ],
           ),
@@ -231,11 +291,13 @@ class _SessionCard extends StatelessWidget {
     required this.session,
     this.status,
     this.onDelete,
+    this.onEdit,
   });
 
   final WorkoutSession session;
   final WorkoutSyncState? status;
   final VoidCallback? onDelete;
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -254,6 +316,14 @@ class _SessionCard extends StatelessWidget {
         children: [
           HistoryWorkoutSummary(session: session),
           const Divider(),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: onEdit,
+              icon: const Icon(Icons.edit_outlined),
+              label: const Text('Uredi trening'),
+            ),
+          ),
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: TextButton.icon(

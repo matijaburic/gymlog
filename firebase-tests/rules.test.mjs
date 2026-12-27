@@ -379,3 +379,46 @@ test('deletion opt-in replaces only an owned workout with a minimal immutable ma
   await assertFails(getDoc(completed(clients.B, 'A', id)));
   await assertFails(deleteDoc(target));
 });
+
+test('completed workout editing is independently gated, monotonic, provenance-preserving and tombstone safe', async () => {
+  const id = '5'.repeat(32);
+  const absent = '6'.repeat(32);
+  const target = completed(clients.A, 'A', id);
+  await setAdmission('A', true);
+  await assertSucceeds(setDoc(target, workout('A', id)));
+  const {serverCreatedAt, ...original} = (await getDoc(target)).data();
+  const edit = (revision, current = {...original, notes: 'Synthetic edit'}, prior = original) => ({
+    schemaVersion: 5, ownerUid: 'A', id, completedAtMs: original.completedAtMs,
+    revision, current, original: prior, serverCreatedAt, serverEditedAt: serverTimestamp(),
+  });
+  await assertFails(setDoc(target, edit(1)));
+  await assertFails(updateDoc(doc(clients.A, 'syncAccess', 'A'), {workoutEditing: true}));
+  await env.withSecurityRulesDisabled(async (admin) => {
+    await updateDoc(doc(admin.firestore(), 'syncAccess', 'A'), {workoutEditing: true});
+  });
+  await assertFails(setDoc(completed(clients.B, 'A', id), edit(1)));
+  await assertFails(setDoc(target, edit(2)));
+  await assertFails(setDoc(target, edit(1, {...original, startedAtMs: original.startedAtMs - 1})));
+  await assertFails(setDoc(target, edit(1, original, {...original, notes: 'tampered'})));
+  await assertFails(setDoc(target, edit(1, {...original, schemaVersion: 2})));
+  await assertSucceeds(setDoc(target, edit(1)));
+  await assertFails(setDoc(target, edit(1)));
+  await assertFails(setDoc(target, edit(2, original, {...original, notes: 'tampered'})));
+  await assertSucceeds(setDoc(target, edit(2, {...original, notes: 'Synthetic edit two'})));
+  await assertFails(setDoc(target, workout('A', id)));
+  await assertFails(getDoc(completed(clients.B, 'A', id)));
+  const pendingContent = {...original, id: absent};
+  const pending = {...edit(1, {...pendingContent, notes: 'Pending edit'}, pendingContent), id: absent, serverCreatedAt: serverTimestamp()};
+  await assertFails(setDoc(completed(clients.A, 'A', absent), {...pending, revision: 2}));
+  await assertSucceeds(setDoc(completed(clients.A, 'A', absent), pending));
+  await setAdmission('A', true);
+  await assertSucceeds(getDoc(target));
+  await assertFails(setDoc(target, edit(3)));
+  await env.withSecurityRulesDisabled(async (admin) => {
+    await updateDoc(doc(admin.firestore(), 'syncAccess', 'A'), {workoutEditing: true, workoutDeletion: true});
+  });
+  await assertSucceeds(setDoc(target, {schemaVersion: 4, ownerUid: 'A', id, completedAtMs: original.completedAtMs, serverDeletedAt: serverTimestamp()}));
+  await assertFails(setDoc(target, edit(3)));
+  await assertFails(deleteDoc(target));
+  await setAdmission('A', true);
+});

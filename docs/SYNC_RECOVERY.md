@@ -642,3 +642,45 @@ until a separately designed and approved future permission model.
   markers or roll back the reader. Retain markers permanently to prevent
   resurrection. This removes app-visible content, not a promise of forensic
   deletion from storage media or service backups. Never test with real data.
+
+## Completed workout corrections (#44, proposed; rollout disabled)
+
+- Local SQLite/IndexedDB reader version 6 is metadata-only. It introduces
+  `editPending` and terminal `editConflict` states. Old readers must fail
+  closed on the upgraded device database, not rewrite newer rows. Existing
+  integer, fractional, advanced and deletion payloads remain unchanged.
+- Local-only edits replace exactly one existing completed row via compare and
+  swap, retaining its original workout ID, start/end timestamps and a full
+  unmodified original snapshot. The current revision is explicit, monotonic
+  and does not change the date. Active drafts occupy a separate unchanged slot.
+- Account edits atomically retain the exact prior serialized payload and
+  proposed payload in an account-local edit intent; no automatic retry after
+  conflict. A remote counterpart, when valid, is retained separately and
+  displayed with a conflict warning; proposals are excluded from trusted
+  reference history and chart calculations. Tombstones dominate every edit
+  state. Explicit user resolution of a terminal conflict is future work.
+- Wire schema 5 has owner/id/completedAtMs/revision/current/original and
+  server-managed created/edited timestamps. Nested current and original are
+  strict existing schema 1–3 content (no server timestamps); they must share
+  identity/date. The immutable original is captured once. Revised content is
+  bounded to a combined 512 KiB, avoiding Firestore's document limit. The
+  adapter transacts against the exact prior version, or creates revision 1
+  only for a locally pending original which has not uploaded. An identical
+  revision is an idempotent acknowledgment. A remote missing confirmed row,
+  mismatch or invalid remote row is a terminal conflict, never overwritten.
+  Normal upload remains create-only; a lost acknowledgment retry can meet a
+  newer edited descendant. Ordinary upload conflicts trigger recovery even
+  during an upload-only sync; the local conflict may be healed only by a
+  strictly validated schema-5 record whose immutable original exactly matches
+  the retained canonical unedited workout. Divergent originals, deletion
+  conflicts and edit conflicts remain terminal. The current measurement gates still
+  apply. The schema 4 deletion transition can follow a valid schema 5 record.
+- Ship compatible readers first and upgrade every pilot device. Older cloud
+  readers cannot interpret schema 5 and may retain their stored original;
+  they cannot overwrite the revision. Deploy reviewed rules only with the
+  separate `workoutEditing` administrator-only flag absent/default false.
+  Synthetic multi-device acceptance, capability enablement and release all
+  require explicit approval. Pausing the flag permits recovery and idempotent
+  acknowledgment but blocks further writes. Do not remove historical original
+  snapshots or downgrade a local reader. No live rule deployment, account flag,
+  owner-data modification or release is authorized by this proposed feature.

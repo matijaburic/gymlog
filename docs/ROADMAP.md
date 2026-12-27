@@ -297,9 +297,23 @@ compact slots and responsive/accessibility behavior. Show previous results
 below current fields even in expanded detail. Focused UI-only follow-up;
 review passed; PR #42 merged with owner approval for signed APK +13.
 
-## Compact completed workout history (issue #43, proposed)
+## Compact completed workout history (issue #43, merged)
 
 Date-only history with exercise headers and compact read-only set tiles.
 Preserve all recorded measurements, notes and provenance; keep source notes
 collapsed. Retain sync and deletion status; no storage or rules changes.
 Completed-workout editing (issue #44) is a separate safety-reviewed task.
+PR #45 passed independent review and
+[Web validation](https://github.com/matijaburic/gymlog/actions/runs/52123053339);
+merged to `main` at `c8922a00`.
+
+## Completed-workout editor (#44, proposed)
+
+Independent follow-up to compact History. Review the isolated editing flow,
+revision/provenance model, transactional local and cloud CAS, local reader
+migration, synthetic recovery/conflict rules and the default-off rollout.
+PR #46 passed independent review and [Web/Chrome validation](https://github.com/matijaburic/gymlog/actions/runs/52124630075)
+on its standalone head. Owner approved merge of both PRs and signed APK +14;
+combined validation and focused independent integration review precede merge.
+Rule deployment and pilot editing capability enablement require separate
+approval. No edits to imported real workouts in validation.

@@ -179,7 +179,8 @@ class _FirebaseAccounts implements AccountSource {
   });
 }
 
-class _FirestoreWorkouts implements RemoteWorkouts, RemoteHealthRecords {
+class _FirestoreWorkouts
+    implements RemoteWorkouts, RemoteHealthRecords, RemoteWorkoutEdits {
   _FirestoreWorkouts(this._firestore);
 
   final FirebaseFirestore _firestore;
@@ -305,6 +306,73 @@ class _FirestoreWorkouts implements RemoteWorkouts, RemoteHealthRecords {
     }, timeout: _deadline);
   });
 
+  @override
+  Future<EditResult> editWorkout(
+    String uid,
+    WorkoutSession base,
+    WorkoutSession revised, {
+    required bool allowCreate,
+    required void Function() check,
+  }) => _call(() async {
+    check();
+    if (!equivalentWorkouts(revisedWorkout(base, revised), revised) ||
+        (allowCreate && base.editRevision != 0)) {
+      throw const FormatException('Invalid completed edit transaction');
+    }
+    final content = encodeWorkout(revised, uid);
+    final doc = _collection(uid).doc(base.id);
+    return _firestore.runTransaction((transaction) async {
+      check();
+      final existing = await transaction.get(doc);
+      check();
+      if (_isDeleted(existing, uid)) {
+        return (kind: EditResultKind.deleted, remote: null);
+      }
+      final remote = _decode(existing, uid);
+      // A repeated exact edit is acknowledged without requiring a currently
+      // enabled write flag. A different same-revision winner is a conflict.
+      if (remote != null && equivalentWorkouts(remote, revised)) {
+        return (kind: EditResultKind.confirmed, remote: remote);
+      }
+      if (existing.exists
+          ? remote == null || !equivalentWorkouts(remote, base)
+          : !allowCreate) {
+        return (kind: EditResultKind.conflict, remote: remote);
+      }
+      final admission = await transaction.get(
+        _firestore.collection('syncAccess').doc(uid),
+      );
+      check();
+      final gates = admission.data();
+      if (gates?['enabled'] != true) {
+        throw const BackendFailure(BackendFailureKind.access);
+      }
+      final currentVersion = (content['current'] as Map)['schemaVersion'];
+      final originalVersion = (content['original'] as Map)['schemaVersion'];
+      bool allowed(Object? version) =>
+          version == integerWorkoutSchema ||
+          ((version == fractionalWorkoutSchema ||
+                  version == advancedWorkoutSchema) &&
+              gates?['fractionalRepetitions'] == true &&
+              (version != advancedWorkoutSchema ||
+                  gates?['advancedMeasurements'] == true));
+      if (gates?['workoutEditing'] != true ||
+          !allowed(currentVersion) ||
+          (!existing.exists && !allowed(originalVersion))) {
+        return (kind: EditResultKind.deferred, remote: null);
+      }
+      check();
+      transaction.set(doc, {
+        ...content,
+        'serverCreatedAt': existing.exists
+            ? existing.data()!['serverCreatedAt']
+            : FieldValue.serverTimestamp(),
+        'serverEditedAt': FieldValue.serverTimestamp(),
+      });
+      return (kind: EditResultKind.confirmed, remote: revised);
+    }, timeout: _deadline);
+  });
+
   bool _isDeleted(DocumentSnapshot<Map<String, dynamic>> doc, String uid) {
     final fields = <String, Object?>{...?doc.data()};
     if (fields.remove('serverDeletedAt') is! Timestamp) return false;
@@ -417,8 +485,12 @@ class _FirestoreWorkouts implements RemoteWorkouts, RemoteHealthRecords {
     try {
       final fields = <String, Object?>{...?doc.data()};
       if (fields.remove('serverCreatedAt') is! Timestamp) return null;
+      if (fields['schemaVersion'] == editedWorkoutSchema &&
+          fields.remove('serverEditedAt') is! Timestamp) {
+        return null;
+      }
       return decodeWorkout(fields, uid: uid, id: doc.id);
-    } on FormatException {
+    } catch (_) {
       return null;
     }
   }

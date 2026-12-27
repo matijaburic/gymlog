@@ -174,6 +174,8 @@ class WorkoutSession {
     this.completedAt,
     Iterable<WorkoutExercise> exercises = const [],
     this.notes,
+    this.editRevision = 0,
+    this.originalWorkout,
   }) : exercises = List.unmodifiable(exercises);
 
   final String id;
@@ -181,6 +183,11 @@ class WorkoutSession {
   final DateTime? completedAt;
   final List<WorkoutExercise> exercises;
   final String? notes;
+
+  /// Zero for legacy/never-edited workouts. The first completed snapshot is
+  /// retained on subsequent versions, including original import provenance.
+  final int editRevision;
+  final WorkoutSession? originalWorkout;
 
   factory WorkoutSession.fromMap(Map<String, Object?> map) => WorkoutSession(
     id: map['id'] as String,
@@ -196,6 +203,12 @@ class WorkoutSession {
       null => null,
     },
     notes: map['notes'] as String?,
+    editRevision: map['editRevision'] as int? ?? 0,
+    originalWorkout: map['originalWorkout'] == null
+        ? null
+        : WorkoutSession.fromMap(
+            map['originalWorkout'] as Map<String, Object?>,
+          ),
     exercises: (map['exercises'] as List<Object?>? ?? const []).map(
       (exercise) => WorkoutExercise.fromMap(exercise as Map<String, Object?>),
     ),
@@ -204,7 +217,7 @@ class WorkoutSession {
   /// In a user's session collection, match exerciseIds with array-contains,
   /// filter isCompleted to true, and order by completedAtMs descending.
   /// The first document contains the original exercise and set order.
-  Map<String, Object?> toMap() => {
+  Map<String, Object?> contentMap() => {
     'id': id,
     'startedAtMs': startedAt.millisecondsSinceEpoch,
     'completedAtMs': completedAt?.millisecondsSinceEpoch,
@@ -215,5 +228,11 @@ class WorkoutSession {
         .toList(),
     'notes': notes,
     'exercises': exercises.map((exercise) => exercise.toMap()).toList(),
+  };
+
+  Map<String, Object?> toMap() => {
+    ...contentMap(),
+    if (editRevision != 0) 'editRevision': editRevision,
+    if (originalWorkout != null) 'originalWorkout': originalWorkout!.toMap(),
   };
 }
