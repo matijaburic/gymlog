@@ -65,12 +65,12 @@ void main() {
         id: 'synthetic-history',
         startedAt: date,
         completedAt: date,
-        notes: 'Povijesni uvoz: vrijeme je tehnička oznaka.',
+        notes: 'Povijesni uvoz: vrijeme je tehnička oznaka.\nUser session note',
         exercises: [
           WorkoutExercise(
             exerciseId: 'bench-press',
             exerciseName: 'Bench press',
-            notes: 'Izvor: synthetic bench',
+            notes: 'Bench user note\nIzvor: synthetic bench',
             sets: [
               for (final (index, reps) in <num?>[8, 8, 7.5, 0, null, 5].indexed)
                 WorkoutSet(id: 's$index', weightKg: 70, repetitions: reps),
@@ -95,7 +95,9 @@ void main() {
                   durationSeconds: 30,
                   restSeconds: 20,
                   cadenceRpm: 90.5,
-                  notes: index == 0 ? 'Izvor: synthetic interval' : null,
+                  notes: index == 0
+                      ? 'Izvor: synthetic interval\nInterval user note'
+                      : null,
                 ),
             ],
           ),
@@ -119,6 +121,9 @@ void main() {
       expect(find.textContaining('Povijesni uvoz:'), findsNothing);
       expect(find.textContaining('Izvor:'), findsNothing);
       expect(find.text('Synthetic user note'), findsOneWidget);
+      expect(find.text('User session note'), findsOneWidget);
+      expect(find.text('Bench user note'), findsOneWidget);
+      expect(find.textContaining('Interval user note'), findsOneWidget);
       final first = historyCell('Serija 1 · Težina: 70 kg');
       expect(first, findsOneWidget);
       expect(historyCell('Zajednička težina: 70 kg'), findsOneWidget);
@@ -161,6 +166,10 @@ void main() {
       expect(find.textContaining('Povijesni uvoz:'), findsOneWidget);
       expect(find.textContaining('Izvor: synthetic bench'), findsOneWidget);
       expect(find.textContaining('Izvor: synthetic interval'), findsOneWidget);
+      expect(
+        find.textContaining('Izvor: synthetic interval\nInterval user note'),
+        findsOneWidget,
+      );
       expect(
         (await LocalWorkoutRepository(
           store: store,
