@@ -327,10 +327,7 @@ class _CompactRow extends StatelessWidget {
               runSpacing: 8,
               children: [
                 for (final field in fields)
-                  SizedBox(
-                    width: scale > 1.3 ? 72 : fieldWidth,
-                    child: field,
-                  ),
+                  SizedBox(width: scale > 1.3 ? 72 : fieldWidth, child: field),
               ],
             );
           },
