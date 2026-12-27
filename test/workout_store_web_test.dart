@@ -12,6 +12,7 @@ import 'package:gymlog/features/workout/storage/workout_store.dart';
 import 'package:gymlog/features/workout/storage/workout_store_codec.dart';
 import 'package:gymlog/features/workout/storage/workout_store_web.dart';
 import 'package:gymlog/features/workout/workout_draft.dart';
+import 'package:gymlog/features/workout/workout_edit_intent.dart';
 import 'package:gymlog/features/workout/workout_repository.dart';
 import 'package:gymlog/features/workout/workout_session.dart';
 import 'package:web/web.dart';
@@ -144,6 +145,76 @@ void main() {
       ).loadHistory()).single.exercises.single.sets.single.repetitions,
       4.5,
     );
+  });
+
+  test('real IndexedDB preserves revision intent, original bytes, active draft and account scope across reopen', () async {
+    final session = _session('d' * 32, 7.5, advanced: true);
+    final a = createWorkoutStore(_scope);
+    final b = createWorkoutStore('synthetic-B');
+    final initial = (
+      payload: jsonEncode(session.toMap()),
+      state: WorkoutSyncState.confirmed,
+      issue: null as String?,
+    );
+    for (final store in [a, b]) {
+      expect(
+        await store.applyRecords({session.id: (expected: null, next: initial)}),
+        isTrue,
+      );
+    }
+    final repo = LocalWorkoutRepository(store: a);
+    await repo.start(await repo.loadDraft());
+    final active = await a.readDraft();
+    final originalEntry = session.exercises.single;
+    final draft = WorkoutDraft(
+      WorkoutSession(
+        id: session.id,
+        startedAt: session.startedAt,
+        exercises: [
+          WorkoutExercise(
+            exerciseId: originalEntry.exerciseId,
+            exerciseName: originalEntry.exerciseName,
+            sets: [
+              WorkoutSet.fromMap({
+                ...originalEntry.sets.single.toMap(),
+                'repetitions': 8.25,
+              }),
+            ],
+          ),
+        ],
+      ),
+    );
+    await repo.editCompleted(session, draft, sync: true, check: () {});
+    final reopened = createWorkoutStore(_scope);
+    final pending = (await reopened.readRecords())[session.id]!;
+    expect(pending.state, WorkoutSyncState.editPending);
+    final intent = WorkoutEditIntent.decode(
+      jsonDecode(pending.payload!) as Map<String, Object?>,
+    );
+    expect(intent.basePayload, initial.payload);
+    final revised = (await LocalWorkoutRepository(
+      store: reopened,
+    ).loadHistory()).single;
+    expect(revised.editRevision, 1);
+    expect(revised.originalWorkout!.toMap(), session.toMap());
+    expect(revised.exercises.single.sets.single.repetitions, 8.25);
+    expect(revised.exercises.single.sets.single.cadenceRpm, 95.5);
+    expect(await reopened.readDraft(), active);
+    expect(
+      await LocalWorkoutRepository(store: b)
+          .loadHistory()
+          .then((rows) => rows.single.toMap()),
+      session.toMap(),
+    );
+    expect(await _oldReaderError(5), 'VersionError');
+    // A stale local CAS cannot overwrite the durable edit intent.
+    expect(
+      await reopened.applyRecords({
+        session.id: (expected: initial, next: initial),
+      }),
+      isFalse,
+    );
+    expect((await reopened.readRecords())[session.id], pending);
   });
 
   test('real IndexedDB preserves deletion intent, marker and unrelated scope across reopen', () async {

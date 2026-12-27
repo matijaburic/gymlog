@@ -8,18 +8,23 @@ Future<List<WorkoutExercise>?> showExercisePicker(
   BuildContext context, {
   required List<Exercise> catalog,
   required List<WorkoutExercise> selected,
+  Widget Function(WidgetBuilder builder)? routeGuard,
 }) => showDialog<List<WorkoutExercise>>(
   context: context,
   builder: (context) {
-    final picker = _ExercisePicker(catalog: catalog, selected: selected);
-    if (MediaQuery.sizeOf(context).width < 640) {
-      return Dialog.fullscreen(child: picker);
+    Widget buildPicker(BuildContext context) {
+      final picker = _ExercisePicker(catalog: catalog, selected: selected);
+      if (MediaQuery.sizeOf(context).width < 640) {
+        return Dialog.fullscreen(child: picker);
+      }
+      return Dialog(
+        clipBehavior: Clip.antiAlias,
+        constraints: const BoxConstraints(maxWidth: 560, maxHeight: 740),
+        child: picker,
+      );
     }
-    return Dialog(
-      clipBehavior: Clip.antiAlias,
-      constraints: const BoxConstraints(maxWidth: 560, maxHeight: 740),
-      child: picker,
-    );
+
+    return routeGuard?.call(buildPicker) ?? buildPicker(context);
   },
 );
 

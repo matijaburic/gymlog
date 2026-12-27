@@ -417,71 +417,175 @@ void main() {
     );
   });
 
-  testWidgets(
-    'account switch while history edit is open hides old data and prevents cross-account save',
-    (tester) async {
-      final base = original();
-      final a = MemoryWorkoutStore()
-        ..completionState = WorkoutSyncState.confirmed
-        ..seed(base);
-      final b = MemoryWorkoutStore();
-      final local = MemoryWorkoutStore();
-      final auth = SwitchingAccounts();
-      final remote = EditRemote()..data['A'] = {base.id: base};
-      addTearDown(auth.identities.close);
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(430, 920);
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            backendBootstrapProvider.overrideWithValue((
-              configured: true,
-              backend: (
-                environment: 'emulator',
-                project: 'demo-gymlog',
-                accounts: auth,
-                workouts: remote,
+  test('lost original upload acknowledgment heals after another device edits the exact server original', () async {
+    final base = original();
+    final a = MemoryWorkoutStore()
+      ..completionState = WorkoutSyncState.pending
+      ..seed(base);
+    final b = MemoryWorkoutStore();
+    final authA = FakeAccounts()..uid = 'A';
+    final authB = FakeAccounts()..uid = 'A';
+    final remote = EditRemote()
+      ..fractionalEnabled = true
+      ..editingEnabled = true
+      ..failAfterCommit = true;
+    final first = syncFor(a, authA, remote);
+    await first.request(deliberate: true);
+    first.dispose();
+    expect((await a.readRecords())[base.id]!.state, WorkoutSyncState.pending);
+    expect(remote.data['A']![base.id]!.toMap(), base.toMap());
+    remote.failAfterCommit = false;
+    final second = syncFor(b, authB, remote);
+    addTearDown(second.dispose);
+    await second.request(reconcile: true, deliberate: true);
+    final repoB = LocalWorkoutRepository(store: b);
+    await repoB.editCompleted(
+      (await repoB.loadHistory()).single,
+      proposal(base, 8.25),
+      sync: true,
+      check: check,
+    );
+    await second.request(deliberate: true);
+    final revised = (await repoB.loadHistory()).single;
+    expect(revised.editRevision, 1);
+    expect(remote.edits, 1);
+    final restarted = syncFor(a, authA, remote);
+    addTearDown(restarted.dispose);
+    // No explicit reconciliation: the upload retry must request it itself.
+    await restarted.request(deliberate: true);
+    expect((await a.readRecords())[base.id]!.state, WorkoutSyncState.confirmed);
+    final repoA = LocalWorkoutRepository(store: a);
+    expect((await repoA.loadHistory()).single.toMap(), revised.toMap());
+    expect(
+      (await repoA.loadReferenceHistory()).single.toMap(),
+      revised.toMap(),
+    );
+    expect(remote.created, 1);
+    expect(remote.edits, 1);
+    // The identical ID alone is insufficient. A different original remains
+    // a true conflict and cannot overwrite the edited descendant.
+    final divergent = WorkoutSession(
+      id: base.id,
+      startedAt: base.startedAt,
+      completedAt: base.completedAt,
+      notes: 'Synthetic divergent original',
+      exercises: base.exercises,
+    );
+    final c = MemoryWorkoutStore()
+      ..completionState = WorkoutSyncState.pending
+      ..seed(divergent);
+    final third = syncFor(c, authA, remote);
+    addTearDown(third.dispose);
+    await third.request(deliberate: true);
+    final conflict = (await c.readRecords())[base.id]!;
+    expect(conflict.state, WorkoutSyncState.conflict);
+    expect(conflict.payload, jsonEncode(divergent.toMap()));
+    expect(
+      await LocalWorkoutRepository(store: c).loadReferenceHistory(),
+      isEmpty,
+    );
+    expect(remote.data['A']![base.id]!.toMap(), revised.toMap());
+  });
+
+  for (final route in ['editor', 'picker', 'removal', 'save']) {
+    testWidgets(
+      'account switch while $route is open hides old data and prevents cross-account save',
+      (tester) async {
+        final base = original();
+        final a = MemoryWorkoutStore()
+          ..completionState = WorkoutSyncState.confirmed
+          ..seed(base);
+        final b = MemoryWorkoutStore();
+        final local = MemoryWorkoutStore();
+        final auth = SwitchingAccounts();
+        final remote = EditRemote()..data['A'] = {base.id: base};
+        addTearDown(auth.identities.close);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(430, 920);
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              backendBootstrapProvider.overrideWithValue((
+                configured: true,
+                backend: (
+                  environment: 'emulator',
+                  project: 'demo-gymlog',
+                  accounts: auth,
+                  workouts: remote,
+                ),
+              )),
+              scopedStoreFactoryProvider.overrideWithValue(
+                (scope) =>
+                    scope == accountStorageKey('emulator', 'demo-gymlog', 'A')
+                    ? a
+                    : scope == accountStorageKey('emulator', 'demo-gymlog', 'B')
+                    ? b
+                    : local,
               ),
-            )),
-            scopedStoreFactoryProvider.overrideWithValue(
-              (scope) =>
-                  scope == accountStorageKey('emulator', 'demo-gymlog', 'A')
-                  ? a
-                  : scope == accountStorageKey('emulator', 'demo-gymlog', 'B')
-                  ? b
-                  : local,
+            ],
+            child: const GymLog(),
+          ),
+        );
+        auth.emit('A');
+        await tester.pumpAndSettle();
+        await tapVisible(
+          tester,
+          find.descendant(
+            of: find.byType(NavigationBar),
+            matching: find.text('Povijest'),
+          ),
+        );
+        await tapVisible(tester, find.byType(ExpansionTile));
+        await tapVisible(tester, find.text('Uredi trening'));
+        await tester.enterText(input('1'), '99');
+        await tester.pumpAndSettle();
+        if (route == 'picker') {
+          await tapVisible(tester, find.text('Uredi odabir vježbi'));
+          await tester.enterText(input('Pretraži vježbe'), 'Bench press');
+          await tester.pumpAndSettle();
+          expect(find.text('Potvrdi odabir (1)'), findsOneWidget);
+        } else if (route == 'removal') {
+          await tapVisible(
+            tester,
+            find.descendant(
+              of: find.byType(Dialog),
+              matching: find.text('Bench press'),
             ),
-          ],
-          child: const GymLog(),
-        ),
-      );
-      auth.emit('A');
-      await tester.pumpAndSettle();
-      await tapVisible(
-        tester,
-        find.descendant(
-          of: find.byType(NavigationBar),
-          matching: find.text('Povijest'),
-        ),
-      );
-      await tapVisible(tester, find.byType(ExpansionTile));
-      await tapVisible(tester, find.text('Uredi trening'));
-      await tester.enterText(input('1'), '99');
-      await tester.pumpAndSettle();
-      auth.emit('B');
-      await tester.pumpAndSettle();
-      expect(input('1'), findsNothing);
-      expect(find.text('Spremi trening'), findsNothing);
-      expect(
-        (await LocalWorkoutRepository(store: a).loadHistory()).single.toMap(),
-        base.toMap(),
-      );
-      expect(await b.readRecords(), isEmpty);
-      expect(await local.readRecords(), isEmpty);
-      expect(remote.edits, 0);
-    },
-  );
+          );
+          await tapVisible(tester, find.byTooltip('Ukloni vježbu Bench press'));
+          expect(find.text('Ukloniti vježbe?'), findsOneWidget);
+          expect(
+            find.textContaining('Iz ovih vježbi uklonit će se zapisi'),
+            findsOneWidget,
+          );
+        } else if (route == 'save') {
+          await tapVisible(tester, find.text('Spremi trening'));
+          expect(find.text('Spremi izmjene'), findsOneWidget);
+        }
+        auth.emit('B');
+        await tester.pumpAndSettle();
+        expect(input('1'), findsNothing);
+        expect(find.text('Spremi trening'), findsNothing);
+        expect(input('Pretraži vježbe'), findsNothing);
+        expect(find.textContaining('Potvrdi odabir'), findsNothing);
+        expect(find.text('Ukloniti vježbe?'), findsNothing);
+        expect(
+          find.textContaining('Iz ovih vježbi uklonit će se zapisi'),
+          findsNothing,
+        );
+        expect(find.text('Spremi izmjene'), findsNothing);
+        expect(find.text('Bench press'), findsNothing);
+        expect(
+          (await LocalWorkoutRepository(store: a).loadHistory()).single.toMap(),
+          base.toMap(),
+        );
+        expect(await b.readRecords(), isEmpty);
+        expect(await local.readRecords(), isEmpty);
+        expect(remote.edits, 0);
+      },
+    );
+  }
 
   testWidgets(
     'History opens isolated editor, cancel preserves data, save replaces same workout',

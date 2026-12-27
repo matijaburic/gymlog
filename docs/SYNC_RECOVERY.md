@@ -668,7 +668,12 @@ until a separately designed and approved future permission model.
   only for a locally pending original which has not uploaded. An identical
   revision is an idempotent acknowledgment. A remote missing confirmed row,
   mismatch or invalid remote row is a terminal conflict, never overwritten.
-  Normal upload remains create-only; the current measurement gates still
+  Normal upload remains create-only; a lost acknowledgment retry can meet a
+  newer edited descendant. Ordinary upload conflicts trigger recovery even
+  during an upload-only sync; the local conflict may be healed only by a
+  strictly validated schema-5 record whose immutable original exactly matches
+  the retained canonical unedited workout. Divergent originals, deletion
+  conflicts and edit conflicts remain terminal. The current measurement gates still
   apply. The schema 4 deletion transition can follow a valid schema 5 record.
 - Ship compatible readers first and upgrade every pilot device. Older cloud
   readers cannot interpret schema 5 and may retain their stored original;

@@ -120,6 +120,44 @@ Future<bool?> showCompletedWorkoutEditor(
   );
 }
 
+/// Each nested route must independently observe the captured account. A
+/// dialog lives on a separate Navigator route: masking only its parent editor
+/// would leave the old selection or confirmation visible above the new account.
+class _EditDialogGuard extends ConsumerStatefulWidget {
+  const _EditDialogGuard({required this.access, required this.builder});
+  final WorkoutAccess? access;
+  final WidgetBuilder builder;
+
+  @override
+  ConsumerState<_EditDialogGuard> createState() => _EditDialogGuardState();
+}
+
+class _EditDialogGuardState extends ConsumerState<_EditDialogGuard> {
+  bool _invalidated = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final access = ref.watch(workoutAccessProvider);
+    final transition = ref.watch(accountTransitionProvider);
+    _invalidated |=
+        !identical(access, widget.access) ||
+        (widget.access?.closed ?? false) ||
+        transition != null;
+    if (!_invalidated) return widget.builder(context);
+    // Remove the protected subtree immediately. Never unmask an old dialog,
+    // including after a same-UID reactivation or a cancelled account change.
+    return AlertDialog(
+      content: const Text('Pristup treningu više nije dostupan.'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Zatvori'),
+        ),
+      ],
+    );
+  }
+}
+
 class _CompletedWorkoutEditor extends ConsumerStatefulWidget {
   const _CompletedWorkoutEditor(this.scope);
   final _EditScope scope;
@@ -139,10 +177,13 @@ class _CompletedWorkoutEditorState
 
   Future<void> _pick(WorkoutDraft draft, WorkoutController controller) async {
     if (!_active) return;
+    final access = widget.scope.access;
     final selected = await showExercisePicker(
       context,
       catalog: ref.read(exerciseCatalogProvider),
       selected: draft.session.exercises,
+      routeGuard: (builder) =>
+          _EditDialogGuard(access: access, builder: builder),
     );
     if (!_active || selected == null) return;
     final ids = selected.map((e) => e.exerciseId).toSet();
@@ -153,30 +194,35 @@ class _CompletedWorkoutEditorState
     if (_active) await controller.replaceExercises(ids);
   }
 
-  Future<bool> _confirmRemoval(Iterable<WorkoutExercise> removed) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Ukloniti vježbe?'),
-          content: SingleChildScrollView(
-            child: Text(
-              'Iz ovih vježbi uklonit će se zapisi u novoj verziji treninga.\n\n'
-              '${removed.map((exercise) => exercise.exerciseName).join('\n')}',
+  Future<bool> _confirmRemoval(Iterable<WorkoutExercise> removed) async {
+    final access = widget.scope.access;
+    return await showDialog<bool>(
+          context: context,
+          builder: (_) => _EditDialogGuard(
+            access: access,
+            builder: (context) => AlertDialog(
+              title: const Text('Ukloniti vježbe?'),
+              content: SingleChildScrollView(
+                child: Text(
+                  'Iz ovih vježbi uklonit će se zapisi u novoj verziji treninga.\n\n'
+                  '${removed.map((exercise) => exercise.exerciseName).join('\n')}',
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('Odustani'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: const Text('Ukloni'),
+                ),
+              ],
             ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Odustani'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Ukloni'),
-            ),
-          ],
-        ),
-      ) ??
-      false;
+        ) ??
+        false;
+  }
 
   Future<void> _remove(
     WorkoutDraft draft,
@@ -198,23 +244,27 @@ class _CompletedWorkoutEditorState
           .finish(); // validation only; the repository is not called
       return;
     }
+    final access = widget.scope.access;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Spremiti izmjene treninga?'),
-        content: const Text(
-          'Datum treninga ostaje isti. Izmjene će se prikazati u povijesti i napretku.',
+      builder: (_) => _EditDialogGuard(
+        access: access,
+        builder: (context) => AlertDialog(
+          title: const Text('Spremiti izmjene treninga?'),
+          content: const Text(
+            'Datum treninga ostaje isti. Izmjene će se prikazati u povijesti i napretku.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Odustani'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Spremi izmjene'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Odustani'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Spremi izmjene'),
-          ),
-        ],
       ),
     );
     if (confirmed != true || !_active) return;

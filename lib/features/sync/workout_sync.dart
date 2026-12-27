@@ -188,7 +188,7 @@ class WorkoutSync {
           _emit();
           await _uploadDeletions();
           await _uploadEdits();
-          await _uploadPending();
+          await _uploadPending(reconciling: reconcile);
           if (reconcile) {
             await _reconcileHistory();
             _recovery =
@@ -402,7 +402,7 @@ class WorkoutSync {
     }
   }
 
-  Future<void> _uploadPending() async {
+  Future<void> _uploadPending({required bool reconciling}) async {
     final pending = _records.entries
         .where((entry) => entry.value.state == WorkoutSyncState.pending)
         .toList();
@@ -464,6 +464,13 @@ class WorkoutSync {
             ? _acceptDeletion(entry.key, row)
             : (payload: row.payload, state: status, issue: issue),
       );
+      if (outcome == UploadResult.conflict && !reconciling) {
+        // A retry can meet a valid edited descendant of its own lost-ack
+        // upload. Fetch the authoritative page even for an upload-only sync.
+        // Never repeat the original upload or write the remote descendant.
+        _requested = true;
+        _reconcile = true;
+      }
     }
   }
 
@@ -530,7 +537,38 @@ class WorkoutSync {
                 : 'remote-invalid',
           );
         } else if (old?.state == WorkoutSyncState.conflict) {
-          continue;
+          // Ordinary upload retries have no revision response body. Narrowly
+          // recover only a strictly valid edited descendant of the exact
+          // retained unedited workout. Deletion/edit conflicts, corrupted
+          // rows and genuinely divergent originals remain terminal.
+          if (old?.issue != 'different-content' ||
+              old?.payload == null ||
+              session.editRevision <= 0) {
+            continue;
+          }
+          try {
+            final local = decodeDeletionIntent(
+              old!.payload!,
+              uid: _access.uid!,
+              id: remote.id,
+            );
+            final verified = decodeWorkout(
+              encodeWorkout(session, _access.uid!),
+              uid: _access.uid!,
+              id: remote.id,
+            );
+            if (local.editRevision != 0 ||
+                !sameWorkoutLineage(local, verified)) {
+              continue;
+            }
+            next = (
+              payload: jsonEncode(verified.toMap()),
+              state: WorkoutSyncState.confirmed,
+              issue: null,
+            );
+          } catch (_) {
+            continue;
+          }
         } else if (old?.payload case final payload?) {
           WorkoutSession? local;
           var equivalent = false;
