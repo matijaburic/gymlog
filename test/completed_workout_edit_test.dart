@@ -1,6 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:gymlog/core/backend.dart';
+import 'package:gymlog/app/gym_log.dart';
 import 'package:gymlog/features/sync/account_controller.dart';
 import 'package:gymlog/features/sync/sync_backend.dart';
 import 'package:gymlog/features/sync/workout_sync.dart';
@@ -100,6 +104,16 @@ class EditRemote extends FakeRemote implements RemoteWorkoutEdits {
     );
     edits++;
     return (kind: EditResultKind.confirmed, remote: revised);
+  }
+}
+
+class SwitchingAccounts extends FakeAccounts {
+  final identities = StreamController<AccountIdentity?>.broadcast();
+  @override
+  Stream<AccountIdentity?> watchIdentity() => identities.stream;
+  void emit(String uid) {
+    this.uid = uid;
+    identities.add((uid: uid, email: '$uid@example.test', verified: true));
   }
 }
 
@@ -326,6 +340,148 @@ void main() {
     expect(remote.edits, 0);
     expect((await repo.loadHistory()).single.toMap(), base.toMap());
   });
+
+  test('editing more than four advanced intervals retains every untouched measurement and original order', () async {
+    final base = WorkoutSession(
+      id: 'c' * 32,
+      startedAt: _date,
+      completedAt: _date,
+      notes: 'Synthetic imported original',
+      exercises: [
+        WorkoutExercise(
+          exerciseId: 'air-bike',
+          exerciseName: 'Air bike',
+          notes: 'Synthetic source',
+          sets: [
+            for (var index = 0; index < 8; index++)
+              WorkoutSet(
+                id: 'interval-$index',
+                durationSeconds: 30 + index,
+                restSeconds: 10,
+                cadenceRpm: 75.5 + index,
+              ),
+          ],
+        ),
+        WorkoutExercise(
+          exerciseId: 'farmers-carry',
+          exerciseName: 'Farmer carry',
+          sets: const [
+            WorkoutSet(
+              id: 'carry',
+              weightKg: 48,
+              distanceMeters: 20.25,
+              carryKettlebellCount: 2,
+              carryLaterality: CarryLaterality.bilateral,
+              carryPosition: CarryPosition.overhead,
+            ),
+          ],
+        ),
+      ],
+    );
+    final store = MemoryWorkoutStore()..seed(base);
+    final repo = LocalWorkoutRepository(store: store);
+    final cardio = base.exercises.first;
+    final changed = WorkoutExercise(
+      exerciseId: cardio.exerciseId,
+      exerciseName: cardio.exerciseName,
+      notes: cardio.notes,
+      sets: [
+        WorkoutSet.fromMap({
+          ...cardio.sets.first.toMap(),
+          'durationSeconds': 33,
+        }),
+        ...cardio.sets.skip(1),
+      ],
+    );
+    final draft = WorkoutDraft(
+      WorkoutSession(
+        id: base.id,
+        startedAt: base.startedAt,
+        notes: base.notes,
+        exercises: [changed, base.exercises.last],
+      ),
+    );
+    await repo.editCompleted(base, draft, sync: false, check: check);
+    final updated = (await repo.loadHistory()).single;
+    expect(updated.exercises.first.sets.length, 8);
+    expect(updated.exercises.first.sets.first.durationSeconds, 33);
+    expect(
+      updated.exercises.first.sets.skip(1).map((set) => set.toMap()),
+      cardio.sets.skip(1).map((set) => set.toMap()),
+    );
+    expect(updated.exercises.last.toMap(), base.exercises.last.toMap());
+    expect(updated.originalWorkout!.toMap(), base.toMap());
+    expect(
+      decodeWorkout(encodeWorkout(updated, 'A'), uid: 'A', id: base.id).toMap(),
+      updated.toMap(),
+    );
+  });
+
+  testWidgets(
+    'account switch while history edit is open hides old data and prevents cross-account save',
+    (tester) async {
+      final base = original();
+      final a = MemoryWorkoutStore()
+        ..completionState = WorkoutSyncState.confirmed
+        ..seed(base);
+      final b = MemoryWorkoutStore();
+      final local = MemoryWorkoutStore();
+      final auth = SwitchingAccounts();
+      final remote = EditRemote()..data['A'] = {base.id: base};
+      addTearDown(auth.identities.close);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(430, 920);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            backendBootstrapProvider.overrideWithValue((
+              configured: true,
+              backend: (
+                environment: 'emulator',
+                project: 'demo-gymlog',
+                accounts: auth,
+                workouts: remote,
+              ),
+            )),
+            scopedStoreFactoryProvider.overrideWithValue(
+              (scope) =>
+                  scope == accountStorageKey('emulator', 'demo-gymlog', 'A')
+                  ? a
+                  : scope == accountStorageKey('emulator', 'demo-gymlog', 'B')
+                  ? b
+                  : local,
+            ),
+          ],
+          child: const GymLog(),
+        ),
+      );
+      auth.emit('A');
+      await tester.pumpAndSettle();
+      await tapVisible(
+        tester,
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Povijest'),
+        ),
+      );
+      await tapVisible(tester, find.byType(ExpansionTile));
+      await tapVisible(tester, find.text('Uredi trening'));
+      await tester.enterText(input('1'), '99');
+      await tester.pumpAndSettle();
+      auth.emit('B');
+      await tester.pumpAndSettle();
+      expect(input('1'), findsNothing);
+      expect(find.text('Spremi trening'), findsNothing);
+      expect(
+        (await LocalWorkoutRepository(store: a).loadHistory()).single.toMap(),
+        base.toMap(),
+      );
+      expect(await b.readRecords(), isEmpty);
+      expect(await local.readRecords(), isEmpty);
+      expect(remote.edits, 0);
+    },
+  );
 
   testWidgets(
     'History opens isolated editor, cancel preserves data, save replaces same workout',
