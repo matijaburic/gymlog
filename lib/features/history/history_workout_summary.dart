@@ -7,10 +7,22 @@ import '../workout/workout_measurement_labels.dart';
 import '../workout/workout_session.dart';
 
 // Importer-generated provenance stays available but does not clutter history.
-bool _sourceNote(String note) => note.split('\n').any((line) {
+bool _sourceLine(String line) {
   final value = line.trimLeft();
   return value.startsWith('Povijesni uvoz:') || value.startsWith('Izvor:');
-});
+}
+
+bool _sourceNote(String note) => note.split('\n').any(_sourceLine);
+
+String? _visibleNote(String? note) {
+  if (note == null || note.trim().isEmpty) return null;
+  if (!_sourceNote(note)) return note;
+  final visible = note
+      .split('\n')
+      .where((line) => !_sourceLine(line))
+      .join('\n');
+  return visible.trim().isEmpty ? null : visible.trim();
+}
 
 /// Read-only completed history. Never normalize or mutate a stored set.
 class HistoryWorkoutSummary extends StatelessWidget {
@@ -40,9 +52,7 @@ class HistoryWorkoutSummary extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (session.notes case final note?
-            when note.trim().isNotEmpty && !_sourceNote(note))
-          Text(note),
+        if (_visibleNote(session.notes) case final note?) Text(note),
         for (final exercise in session.exercises) ...[
           const Divider(),
           Semantics(
@@ -52,9 +62,7 @@ class HistoryWorkoutSummary extends StatelessWidget {
               style: Theme.of(context).textTheme.titleMedium,
             ),
           ),
-          if (exercise.notes case final note?
-              when note.trim().isNotEmpty && !_sourceNote(note))
-            Text(note),
+          if (_visibleNote(exercise.notes) case final note?) Text(note),
           const SizedBox(height: 8),
           _HistoryExerciseSets(sets: exercise.sets),
         ],
@@ -83,19 +91,21 @@ class _HistoryExerciseSets extends StatelessWidget {
   final List<WorkoutSet> sets;
 
   // Import provenance is folded; ordinary notes retain their existing visibility.
-  List<String> _extras(WorkoutSet set) =>
-      additionalMeasurementLabels(
-            set,
-            includeResistanceMode:
-                set.resistanceMode != ResistanceMode.externalWeight ||
-                set.weightKg == null,
-          )
-          .where(
-            (label) =>
-                !(label.startsWith('Bilješka: ') &&
-                    _sourceNote(set.notes ?? '')),
-          )
-          .toList();
+  List<String> _extras(WorkoutSet set) {
+    final visibleNote = _visibleNote(set.notes);
+    return [
+      for (final label in additionalMeasurementLabels(
+        set,
+        includeResistanceMode:
+            set.resistanceMode != ResistanceMode.externalWeight ||
+            set.weightKg == null,
+      ))
+        if (!label.startsWith('Bilješka: '))
+          label
+        else if (visibleNote != null)
+          'Bilješka: $visibleNote',
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
