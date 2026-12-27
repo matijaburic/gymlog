@@ -10,7 +10,7 @@ import '../sync/account_controller.dart';
 import '../sync/workout_sync.dart';
 import '../workout/storage/workout_store.dart';
 import '../workout/workout_controller.dart';
-import '../workout/workout_measurement_labels.dart';
+import 'history_workout_summary.dart';
 import '../workout/workout_session.dart';
 
 class HistoryScreen extends ConsumerStatefulWidget {
@@ -241,10 +241,6 @@ class _SessionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final completed = session.completedAt!.toLocal();
     final locale = MaterialLocalizations.of(context);
-    final time = locale.formatTimeOfDay(
-      TimeOfDay.fromDateTime(completed),
-      alwaysUse24HourFormat: true,
-    );
     return Card(
       color: Theme.of(context).colorScheme.surfaceContainer,
       margin: const EdgeInsets.only(bottom: 12),
@@ -252,29 +248,11 @@ class _SessionCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
         title: Text(locale.formatFullDate(completed)),
-        subtitle: Text(
-          status == null ? time : '$time · ${workoutSyncLabel(status!)}',
-        ),
+        subtitle: status == null ? null : Text(workoutSyncLabel(status!)),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (session.notes case final notes? when notes.isNotEmpty)
-            Text(notes),
-          for (final exercise in session.exercises) ...[
-            const Divider(),
-            Semantics(
-              header: true,
-              child: Text(
-                exercise.exerciseName,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-            ),
-            if (exercise.notes case final notes? when notes.isNotEmpty)
-              Text(notes),
-            if (exercise.sets.isEmpty) const Text('Nema zapisanih serija.'),
-            for (final (index, set) in exercise.sets.indexed)
-              _SetDetails(index, set),
-          ],
+          HistoryWorkoutSummary(session: session),
           const Divider(),
           Align(
             alignment: AlignmentDirectional.centerStart,
@@ -285,29 +263,6 @@ class _SessionCard extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _SetDetails extends StatelessWidget {
-  const _SetDetails(this.index, this.set);
-
-  final int index;
-  final WorkoutSet set;
-
-  @override
-  Widget build(BuildContext context) {
-    final details = <String>[
-      measurementLabel('Težina', set.weightKg, ' kg'),
-      measurementLabel('Ponavljanja', set.repetitions),
-      ...additionalMeasurementLabels(set),
-    ];
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [Text('Serija ${index + 1}'), Text(details.join(' · '))],
       ),
     );
   }

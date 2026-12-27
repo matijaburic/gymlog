@@ -617,7 +617,7 @@ history until upgraded; do not enable deletion for a pilot account before all
 its active readers are updated. No physical forensic erasure guarantee.
 No live rule, capability, release, or real workout deletion in this PR.
 
-## Consistent exercise card layout (issue #41, proposed)
+## Consistent exercise card layout (issue #41, merged)
 
 Owner Android feedback requires the exercise title/toggle on its own first
 row for every exercise, including short names, with compact primary fields
@@ -625,3 +625,17 @@ below. Keep four optional slots, modality-specific inputs, full-width aligned
 fields and accessible wrapping at larger text scales. The last completed
 exercise reference follows current inputs in both compact and expanded views.
 No changes to stored sets, draft metadata, history, account scope or Firebase.
+
+## Compact completed workout history (issue #43, proposed)
+
+Owner feedback: display only the recorded workout date in History, retaining
+sync status but not time of day. Match the editor's visual hierarchy: exercise
+headers and read-only ordered set tiles, using shared weight only where all
+recorded weights match, duration-specific slots for simple intervals and
+complete labelled actual measurements for mixed sets. Wrap responsively,
+preserve fractional and zero values distinctly from missing measurements,
+and show every recorded set without a four-slot cap. Technical import notes
+and original source lines remain intact and available in a collapsed notes
+section instead of cluttering normal history. Existing deletion behavior,
+account boundaries and stored data are unchanged. Completed-workout editing is
+tracked separately in issue #44.

@@ -15,6 +15,12 @@ Finder input(String label) => find.byWidgetPredicate(
   (widget) => widget is TextField && widget.decoration?.labelText == label,
 );
 
+Finder historyCell(String label) => find.byWidgetPredicate(
+  (widget) =>
+      widget is Semantics &&
+      (widget.properties.label?.startsWith(label) ?? false),
+);
+
 Future<void> tapVisible(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
   await tester.tap(finder);
@@ -50,6 +56,129 @@ void main() {
       ..addFont(rootBundle.load('assets/fonts/Manrope.ttf'));
     await font.load();
   });
+
+  testWidgets(
+    'History is date-only, compact and preserves every recorded set',
+    (tester) async {
+      final date = DateTime.utc(2026, 12, 21, 12);
+      final session = WorkoutSession(
+        id: 'synthetic-history',
+        startedAt: date,
+        completedAt: date,
+        notes: 'Povijesni uvoz: vrijeme je tehnička oznaka.\nUser session note',
+        exercises: [
+          WorkoutExercise(
+            exerciseId: 'bench-press',
+            exerciseName: 'Bench press',
+            notes: 'Bench user note\nIzvor: synthetic bench',
+            sets: [
+              for (final (index, reps) in <num?>[8, 8, 7.5, 0, null, 5].indexed)
+                WorkoutSet(id: 's$index', weightKg: 70, repetitions: reps),
+            ],
+          ),
+          WorkoutExercise(
+            exerciseId: 't-bar-row',
+            exerciseName: 'T-bar veslanje',
+            notes: 'Synthetic user note',
+            sets: const [
+              WorkoutSet(id: 'm1', weightKg: 45, repetitions: 8),
+              WorkoutSet(id: 'm2', weightKg: 50, repetitions: 9.5),
+            ],
+          ),
+          WorkoutExercise(
+            exerciseId: 'air-bike',
+            exerciseName: 'Air bike',
+            sets: [
+              for (var index = 0; index < 8; index++)
+                WorkoutSet(
+                  id: 'c$index',
+                  durationSeconds: 30,
+                  restSeconds: 20,
+                  cadenceRpm: 90.5,
+                  notes: index == 0
+                      ? 'Izvor: synthetic interval\nInterval user note'
+                      : null,
+                ),
+            ],
+          ),
+        ],
+      );
+      final store = MemoryWorkoutStore()..seed(session);
+      await openApp(tester, const Size(390, 844), store: store);
+      await tapVisible(
+        tester,
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Povijest'),
+        ),
+      );
+      final dateText = MaterialLocalizations.of(
+        tester.element(find.byType(ExpansionTile)),
+      ).formatFullDate(date.toLocal());
+      expect(find.text(dateText), findsOneWidget);
+      expect(find.textContaining(RegExp(r'\b\d{1,2}:\d{2}\b')), findsNothing);
+      await tapVisible(tester, find.text(dateText));
+      expect(find.textContaining('Povijesni uvoz:'), findsNothing);
+      expect(find.textContaining('Izvor:'), findsNothing);
+      expect(find.text('Synthetic user note'), findsOneWidget);
+      expect(find.text('User session note'), findsOneWidget);
+      expect(find.text('Bench user note'), findsOneWidget);
+      expect(find.textContaining('Interval user note'), findsOneWidget);
+      final first = historyCell('Serija 1 · Težina: 70 kg');
+      expect(first, findsOneWidget);
+      expect(historyCell('Zajednička težina: 70 kg'), findsOneWidget);
+      expect(
+        tester.getRect(find.text('Bench press')).bottom,
+        lessThanOrEqualTo(tester.getRect(first).top),
+      );
+      expect(
+        historyCell('Serija 3 · Težina: 70 kg · Ponavljanja: 7,5'),
+        findsOneWidget,
+      );
+      expect(
+        historyCell('Serija 4 · Težina: 70 kg · Ponavljanja: 0'),
+        findsOneWidget,
+      );
+      expect(
+        historyCell('Serija 5 · Težina: 70 kg · Ponavljanja: —'),
+        findsOneWidget,
+      );
+      expect(
+        historyCell('Serija 6 · Težina: 70 kg · Ponavljanja: 5'),
+        findsOneWidget,
+      );
+      expect(
+        historyCell('Serija 1 · Težina: 45 kg · Ponavljanja: 8'),
+        findsOneWidget,
+      );
+      expect(
+        historyCell('Serija 2 · Težina: 50 kg · Ponavljanja: 9,5'),
+        findsOneWidget,
+      );
+      expect(
+        historyCell(
+          'Serija 8 · Trajanje: 30 s · Odmor: 20 s · Kadenca: 90,5 o/min',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Izbriši trening'), findsOneWidget);
+      await tapVisible(tester, find.text('Bilješke i izvorni zapis'));
+      expect(find.textContaining('Povijesni uvoz:'), findsOneWidget);
+      expect(find.textContaining('Izvor: synthetic bench'), findsOneWidget);
+      expect(find.textContaining('Izvor: synthetic interval'), findsOneWidget);
+      expect(
+        find.textContaining('Izvor: synthetic interval\nInterval user note'),
+        findsOneWidget,
+      );
+      expect(
+        (await LocalWorkoutRepository(
+          store: store,
+        ).loadHistory()).single.toMap(),
+        session.toMap(),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('Croatian destinations navigate to empty screens and back', (
     tester,
@@ -398,7 +527,7 @@ void main() {
       await tapVisible(tester, find.text('Povijest'));
       await tapVisible(tester, find.byType(ExpansionTile));
       expect(find.text('Čučanj'), findsOneWidget);
-      expect(find.text('Težina: — · Ponavljanja: 0'), findsOneWidget);
+      expect(historyCell('Serija 1 · Ponavljanja: 0'), findsOneWidget);
 
       await tapVisible(tester, find.text('Trening'));
       await tapVisible(tester, find.text('Započni trening'));
@@ -478,8 +607,11 @@ void main() {
         await tapVisible(tester, find.text('Završi trening'));
         await tapVisible(tester, find.text('Povijest'));
         await tapVisible(tester, find.byType(ExpansionTile));
-        expect(find.text('Težina: 12,5 kg · Ponavljanja: 0'), findsOneWidget);
-        expect(find.text('Serija 2'), findsNothing);
+        expect(
+          historyCell('Serija 1 · Težina: 12,5 kg · Ponavljanja: 0'),
+          findsOneWidget,
+        );
+        expect(historyCell('Serija 2 ·'), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );
@@ -525,9 +657,18 @@ void main() {
       expect(result.map((set) => set.repetitions), [4.5, 7.25, 4]);
       await tapVisible(tester, find.text('Povijest'));
       await tapVisible(tester, find.byType(ExpansionTile));
-      expect(find.text('Težina: 20 kg · Ponavljanja: 4,5'), findsOneWidget);
-      expect(find.text('Težina: 20 kg · Ponavljanja: 7,25'), findsOneWidget);
-      expect(find.text('Težina: 20 kg · Ponavljanja: 4'), findsOneWidget);
+      expect(
+        historyCell('Serija 1 · Težina: 20 kg · Ponavljanja: 4,5'),
+        findsOneWidget,
+      );
+      expect(
+        historyCell('Serija 2 · Težina: 20 kg · Ponavljanja: 7,25'),
+        findsOneWidget,
+      );
+      expect(
+        historyCell('Serija 3 · Težina: 20 kg · Ponavljanja: 4'),
+        findsOneWidget,
+      );
       await tapVisible(tester, find.text('Trening'));
       await tapVisible(tester, find.text('Započni trening'));
       await tapVisible(tester, find.text('Dodaj vježbe'));
