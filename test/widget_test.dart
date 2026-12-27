@@ -441,7 +441,7 @@ void main() {
 
         final name = tester.getRect(find.text('Čučanj'));
         final firstField = tester.getRect(input('kg'));
-        expect(firstField.center.dy, closeTo(name.center.dy, 1));
+        expect(name.bottom, lessThanOrEqualTo(firstField.top));
         expect(name.height, lessThan(30));
         for (final label in ['kg', '1', '2', '3', '4']) {
           expect(
@@ -705,6 +705,10 @@ void main() {
     await openApp(tester, const Size(320, 844), store: store);
     await startExercise(tester, 'Bench press');
     expect(find.textContaining('Prošli trening'), findsOneWidget);
+    expect(
+      tester.getRect(find.textContaining('Prošli trening')).top,
+      greaterThanOrEqualTo(tester.getRect(input('4')).bottom),
+    );
     expect(find.text('1. 60 kg × 5,5 pon.'), findsOneWidget);
     expect(find.text('2. 60 kg × 8 pon.'), findsOneWidget);
     expect(find.text('3. 60 kg × 6 pon.'), findsOneWidget);
@@ -716,6 +720,10 @@ void main() {
     expect(find.textContaining('65 kg ×'), findsNothing);
     await tapVisible(tester, find.byTooltip('Prikaži serije · Bench press'));
     expect(find.text('1. 60 kg × 5,5 pon.'), findsOneWidget);
+    expect(
+      tester.getRect(find.textContaining('Prošli trening')).top,
+      greaterThanOrEqualTo(tester.getRect(find.text('Dodaj seriju')).bottom),
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -823,22 +831,38 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Long exercise name gets its own line on a narrow phone', (
-    tester,
-  ) async {
-    await openApp(tester, const Size(360, 760));
-    await startExercise(tester, 'Bugarski čučanj');
-    final title = tester.getRect(find.text('Bugarski čučanj'));
-    final first = tester.getRect(input('1'));
-    expect(title.bottom, lessThanOrEqualTo(first.top));
-    for (final label in ['kg', '1', '2', '3', '4']) {
-      expect(
-        tester.getRect(input(label)).center.dy,
-        closeTo(first.center.dy, 1),
-      );
-    }
-    expect(tester.takeException(), isNull);
-  });
+  for (final name in [
+    'Iskoraci',
+    'Bench press',
+    'Bugarski čučanj',
+    'Air bike',
+  ]) {
+    testWidgets('Consistent exercise header and field row for $name', (
+      tester,
+    ) async {
+      await openApp(tester, const Size(390, 844));
+      await startExercise(tester, name);
+      final title = tester.getRect(find.text(name));
+      final first = tester.getRect(input('1'));
+      expect(title.bottom, lessThanOrEqualTo(first.top));
+      if (name == 'Air bike') {
+        expect(input('kg'), findsNothing);
+        expect(find.text('Trajanje (s)'), findsOneWidget);
+      } else {
+        expect(
+          tester.getRect(input('kg')).center.dy,
+          closeTo(first.center.dy, 1),
+        );
+      }
+      for (final label in ['1', '2', '3', '4']) {
+        expect(
+          tester.getRect(input(label)).center.dy,
+          closeTo(first.center.dy, 1),
+        );
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('Cardio uses four second slots, eight intervals and prefill', (
     tester,

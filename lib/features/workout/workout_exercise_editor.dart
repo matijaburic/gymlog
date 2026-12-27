@@ -138,8 +138,6 @@ class _WorkoutExerciseEditorState extends State<WorkoutExerciseEditor> {
                         Text('Serije: ${exercise.sets.length}'),
                     ],
                   ),
-                if (widget.previousResult case final previous?)
-                  PreviousExerciseResultPanel(result: previous),
                 if (_expanded) ...[
                   if (profile.carry)
                     const Text(
@@ -207,6 +205,8 @@ class _WorkoutExerciseEditorState extends State<WorkoutExerciseEditor> {
                   const WorkoutValidationMessage(
                     'Otvori serije i ispravi označene unose.',
                   ),
+                if (widget.previousResult case final previous?)
+                  PreviousExerciseResultPanel(result: previous),
               ],
             ),
           ),
@@ -305,74 +305,31 @@ class _CompactRow extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        toggle,
         LayoutBuilder(
           builder: (context, constraints) {
             final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
             final fieldWidth = constraints.maxWidth >= 480 ? 64.0 : 44.0;
-            final fieldGap = constraints.maxWidth >= 480 ? 4.0 : 3.0;
-            double textWidth(String text, TextStyle? style) {
-              final painter = TextPainter(
-                text: TextSpan(text: text, style: style),
-                textDirection: Directionality.of(context),
-                textScaler: MediaQuery.textScalerOf(context),
-                maxLines: 1,
-              )..layout();
-              final width = painter.width;
-              painter.dispose();
-              return width;
-            }
-
-            final nameWidth = textWidth(
-              name,
-              Theme.of(context).textTheme.titleSmall,
-            );
-            final unitWidth = profile.primary.seconds
-                ? textWidth(
-                    'Trajanje (s)',
-                    Theme.of(context).textTheme.labelSmall,
-                  )
-                : 0.0;
-            final titleWidth =
-                (nameWidth > unitWidth ? nameWidth : unitWidth) + 19;
-            final requiredWidth =
-                titleWidth + fields.length * (fieldWidth + fieldGap);
-            if (constraints.maxWidth >= requiredWidth && scale <= 1.3) {
+            if (scale <= 1.3 &&
+                constraints.maxWidth >=
+                    fields.length * 44 + (fields.length - 1) * 4) {
               return Row(
                 children: [
-                  Expanded(child: toggle),
-                  for (final field in fields) ...[
-                    SizedBox(width: fieldGap),
-                    SizedBox(width: fieldWidth, child: field),
+                  for (final (index, field) in fields.indexed) ...[
+                    if (index > 0) const SizedBox(width: 4),
+                    Expanded(child: field),
                   ],
                 ],
               );
             }
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            return Wrap(
+              spacing: 4,
+              runSpacing: 8,
               children: [
-                toggle,
-                if (scale <= 1.3 &&
-                    constraints.maxWidth >=
-                        fields.length * 44 + (fields.length - 1) * 4)
-                  Row(
-                    children: [
-                      for (final (index, field) in fields.indexed) ...[
-                        if (index > 0) const SizedBox(width: 4),
-                        Expanded(child: field),
-                      ],
-                    ],
-                  )
-                else
-                  Wrap(
-                    spacing: 4,
-                    runSpacing: 8,
-                    children: [
-                      for (final field in fields)
-                        SizedBox(
-                          width: scale > 1.3 ? 72 : fieldWidth,
-                          child: field,
-                        ),
-                    ],
+                for (final field in fields)
+                  SizedBox(
+                    width: scale > 1.3 ? 72 : fieldWidth,
+                    child: field,
                   ),
               ],
             );
