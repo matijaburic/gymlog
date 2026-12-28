@@ -13,6 +13,7 @@ import '../trainer/trainer_roster.dart';
 import '../workout/storage/workout_store.dart';
 import '../workout/workout_controller.dart';
 import 'account_status.dart';
+import 'app_version.dart';
 import 'registration_role.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
@@ -443,6 +444,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             onChanged: ref.read(themeProvider.notifier).setDark,
           ),
         ),
+        const SizedBox(height: 16),
+        if (ref.watch(appVersionProvider).asData?.value case final actual?)
+          Text(
+            actual.label,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: colors.onSurfaceVariant),
+          ),
       ],
     );
   }
