@@ -22,7 +22,7 @@ class WorkoutScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final account = ref.watch(accountProvider);
-    final access = account.access;
+    final access = ref.watch(workoutAccessProvider);
     if (access != null) {
       return _ActiveWorkoutScreen(
         key: ObjectKey(access),

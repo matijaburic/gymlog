@@ -697,3 +697,16 @@ for exact rollout, revision handling, and subsequent scoped offline
 storage/consent design. Deploy rules and enable the gate only after owner
 approval and synthetic cross-account tests; pause the gate without deleting
 the private roster. Do not downgrade any existing workout reader.
+
+### Phase 6B candidate – coaching scope recovery
+
+Each unlinked coaching subject uses a distinct workout and health scope
+(see [TRAINER_CLIENTS.md](TRAINER_CLIENTS.md#phase-6b-candidate--unlinked-coaching-workspaces-51)).
+Open/reopen requires live admission, exact trainer role, active client,
+immutable unlinked subject ACL, and separate default-off coaching gate.
+Existing personal keys and wire rules remain intact. Private roster contacts
+and notes remain outside coaching history. Pending local records are not
+deleted if server access is revoked or the active account changes. Resume
+only after successful live authorization of that exact subject. Do not
+reuse prelinked cache for linked-client access until the explicit consent
+and revocation design is implemented and independently reviewed.

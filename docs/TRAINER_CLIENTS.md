@@ -71,3 +71,88 @@ real client details and contact data private. Stop new roster access by
 disabling the gate; never delete existing profiles or modify personal
 workouts on rollback. No new APK, release, rule deployment or actual client
 creation is authorized by this design.
+
+## Phase 6B candidate — unlinked coaching workspaces (#51)
+
+This is the next reviewable slice on the Phase 6A branch, not yet deployed.
+A trainer selects an active client from Klijenti, or explicitly returns to
+Moji treninzi. A persistent visible banner identifies the selected subject.
+The authenticated actor remains the trainer's actual UID. Changing subject
+drains the current draft using the existing transition barrier; a failed
+draft save blocks the switch instead of discarding it. Each selection is a
+new activation with its own local store, provider key and bound backend.
+The personal account access remains unchanged, and personal account
+sign-out drains the currently selected subject. Personal sync resumes when
+returning to the personal workspace.
+
+### Identity, storage and authorization
+
+- Subject identity is the tuple (trainer UID, private roster client ID)
+  and is not an Auth user. The stable roster client ID is preserved. Store
+  keys are JSON arrays `[environment, project, trainerUid, "coaching-v1",
+  clientId]`; health uses the existing disjoint `health-v1:` prefix.
+  These cannot collide with personal three-element account keys, local-only
+  keys, a different client, different actor, environment or project. No
+  local store schema upgrade or migration of existing personal rows.
+- Separate rollout flag `syncAccess/{uid}.coachingWorkspace` is default
+  off, in addition to verified email, admitted account, roster capability,
+  exact trainer role and active client. This flag controls the pilot slice,
+  not manual trainer-role approval. Opening a workspace runs a server-only
+  transaction reading those documents and creating a stable subject ACL
+  document only if absent.
+- Private contact and notes stay in
+  `trainerProfiles/{trainerUid}/clients/{clientId}`; shareable workout
+  and health history resides under
+  `trainerProfiles/{trainerUid}/coachingSubjects/{clientId}/workouts` and
+  `healthRecords`. The unlinked subject ACL includes schemaVersion=1,
+  trainerUid, clientId, state=unlinked, linkedUid=null, createdAt. It is
+  immutable within this slice, no listing, no delete and no client-controlled
+  link. Old trainer readers fail closed on a non-unlinked ACL. A subject
+  cannot exist through a client write unless the exact owned active roster
+  client exists and both pilot flags allow it. Archiving the roster client
+  pauses subject reads/writes; restoring reopens the unchanged history.
+- The scoped adapter binds subject path to the exact authenticated trainer
+  UID; no personal path fallback. Existing wire versions and validation
+  (fractional and advanced sets, edit/deletion tombstones, health units)
+  are reused under the new isolated paths. At this stage the wire ownerUid
+  is the original authenticated trainer/author, and the subject is in the
+  path, not encoded as a fake account. Later client linking must preserve
+  that original UID, explicitly model author and actor for mixed-author
+  history, and evolve the reader/ACL; do not rewrite old ownerUid, record IDs
+  or historical measurement bytes. The current reader must not interpret a
+  linked subject as an unlinked trainer workspace.
+- Rule creation/update branches dispatch by exact wire version to stay
+  within Firestore's expression limit; personal rules are untouched.
+  Physical document deletion remains forbidden. Strict archive/revocation
+  rules deny stale client writes. Subject permission errors invalidate only
+  that workspace, showing a generic unavailable state until the trainer
+  deliberately returns to personal or reopens an authorized client.
+
+### Offline and future linked subjects
+
+A trainer must open or reopen a coaching workspace online through the
+live authorization transaction. While an authorized unlinked workspace
+is open, local draft and pending workout/health intents survive network
+failure; sync retries within that subject. If the account refresh becomes
+offline/unavailable, the coaching activation is closed and must be
+explicitly re-opened online; personal local-only/offline behavior remains
+unchanged. Unsynced records remain durable in their own namespace. Revoking
+a remote flag and archiving immediately prevent subsequent server access;
+an already displayed unlinked local view is not a guarantee of instantaneous
+remote revocation. No online-only shared client data or invitations are
+introduced here. For subsequent linking, require a fresh authorized reader
+and an explicit shared-data access/retention policy, including earlier
+offline copies and existing unlinked pending writes. Do not promise
+retroactive erasure from a trainer's previously authorized device.
+
+### Verification and rollout
+
+Rules emulator: two trainers/two client IDs, equal workout IDs across
+personal and coaching paths, all actual measurements (fractional, advanced,
+health and KF1), exact edit/revision/tombstone semantics, no cross-trainer
+or collection-group access, archived/gated/linked-old-reader denial.
+Flutter: actual compact entry, subject switch, independent draft and
+prefill/history/health, loss of subject access without personal fallback,
+account switch. Review exact diff and validate Web and Android-compatible
+Flutter tests. No production rules, flags, signup, linking, real clients,
+signed APK or release without explicit approval.

@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../features/sync/account_controller.dart';
+import '../features/trainer/coaching_workspace_controls.dart';
 import 'destination.dart';
 import 'theme.dart';
 
@@ -50,6 +51,7 @@ class GymShell extends StatelessWidget {
                   ),
                   const SizedBox(height: 20),
                   const _LocalFallbackNotice(),
+                  const CoachingWorkspaceBanner(),
                   child,
                 ],
               ),

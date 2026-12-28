@@ -517,3 +517,117 @@ test('trainer self-selection and private client profile isolation, revision and 
     for (const uid of ['A', 'B', 'unverified']) await setGate(uid, false);
   }
 });
+
+test('coaching subjects require owned active client and separate gate; workout/health paths never alias personal records', async () => {
+  const a = clients.A;
+  const b = clients.B;
+  const ids = ['71'.repeat(16), '72'.repeat(16)];
+  const workoutId = '73'.repeat(16);
+  const healthId = '74'.repeat(16);
+  const fitnessId = '75'.repeat(16);
+  const role = uid => ({schemaVersion: 1, ownerUid: uid, role: 'trainer', createdAt: serverTimestamp()});
+  const roleDoc = (db, uid) => doc(db, 'trainerProfiles', uid);
+  const roster = (db, uid, id) => doc(roleDoc(db, uid), 'clients', id);
+  const subject = (db, uid, id) => doc(roleDoc(db, uid), 'coachingSubjects', id);
+  const session = (db, uid, id, sid = workoutId) => doc(subject(db, uid, id), 'workouts', sid);
+  const health = (db, uid, id, sid = healthId) => doc(subject(db, uid, id), 'healthRecords', sid);
+  const client = (uid, id) => ({schemaVersion: 1, trainerUid: uid, id, name: 'Synthetic client', contact: null,
+    notes: null, archived: false, revision: 0, createdAt: serverTimestamp(), updatedAt: serverTimestamp()});
+  const acl = (uid, id, extra = {}) => ({schemaVersion: 1, trainerUid: uid, clientId: id,
+    state: 'unlinked', linkedUid: null, createdAt: serverTimestamp(), ...extra});
+  const gate = async (uid, enabled) => env.withSecurityRulesDisabled(async admin => {
+    await setDoc(doc(admin.firestore(), 'syncAccess', uid), {
+      enabled: true, trainerRoster: true, coachingWorkspace: enabled,
+      fractionalRepetitions: true, advancedMeasurements: true, healthRecords: true,
+      workoutEditing: true, workoutDeletion: true,
+    });
+  });
+  const body = uid => ({schemaVersion:1,ownerUid:uid,id:healthId,kind:'body',
+    date:'2025-01-03',notes:null,weightKg:82.5,bodyFatPercent:16.5,muscleMass:null,
+    muscleUnit:null,visceralFat:null,visceralUnit:null,waistCm:null,serverCreatedAt:serverTimestamp()});
+  const fitness = uid => ({schemaVersion:1,ownerUid:uid,id:fitnessId,kind:'fitness',
+    date:'2025-01-03',notes:null,testName:'KF1',maxSpeedKmh:12.5,vo2Max:42,
+    vo2Unit:'ml/kg/min',vo2Source:'measured',durationSeconds:75,serverCreatedAt:serverTimestamp()});
+  try {
+    await gate('A', false);
+    await gate('B', true);
+    await assertSucceeds(setDoc(roleDoc(a,'A'), role('A')));
+    await assertSucceeds(setDoc(roleDoc(b,'B'), role('B')));
+    for (const id of ids) await assertSucceeds(setDoc(roster(a,'A',id),client('A',id)));
+    await assertSucceeds(setDoc(roster(b,'B',ids[0]),client('B',ids[0])));
+    await assertFails(getDoc(subject(a,'A',ids[0])));
+    await assertFails(setDoc(subject(a,'A',ids[0]),acl('A',ids[0])));
+    await gate('A', true);
+    await assertSucceeds(getDoc(subject(a,'A',ids[0])));
+    await assertFails(setDoc(session(a,'A',ids[0]),workout('A',workoutId)));
+    await assertFails(setDoc(subject(a,'A','76'.repeat(16)),acl('A','76'.repeat(16))));
+    await assertFails(setDoc(subject(b,'A',ids[0]),acl('A',ids[0])));
+    await assertFails(setDoc(subject(a,'A',ids[0]),acl('A',ids[0],{linkedUid:'B'})));
+    for (const id of ids) await assertSucceeds(setDoc(subject(a,'A',id),acl('A',id)));
+    await assertSucceeds(setDoc(subject(b,'B',ids[0]),acl('B',ids[0])));
+    const xa = workout('A',workoutId,{schemaVersion:2});
+    xa.exercises[0].sets[0].repetitions=5.5;
+    await assertSucceeds(setDoc(session(a,'A',ids[0]), xa));
+    const xb = workout('A',workoutId,{schemaVersion:3});
+    xb.exercises[0].sets[0].durationSeconds=75;
+    await assertSucceeds(setDoc(session(a,'A',ids[1]), xb));
+    await assertSucceeds(setDoc(session(b,'B',ids[0]), workout('B',workoutId)));
+    assert.equal((await getDoc(session(a,'A',ids[0]))).data().exercises[0].sets[0].repetitions,5.5);
+    assert.equal((await getDoc(session(a,'A',ids[1]))).data().exercises[0].sets[0].durationSeconds,75);
+    assert.equal((await getDoc(completed(a,'A',workoutId))).exists(),false);
+    await assertSucceeds(setDoc(completed(a,'A',workoutId),workout('A',workoutId)));
+    await assertFails(getDoc(session(b,'A',ids[0])));
+    await assertFails(setDoc(session(b,'A',ids[0],'77'.repeat(16)),workout('A','77'.repeat(16))));
+    await assertFails(getDocs(query(collection(subject(b,'A',ids[0]),'workouts'),limit(50))));
+    await assertFails(getDocs(query(collectionGroup(a,'workouts'),limit(50))));
+    await assertFails(setDoc(session(a,'A',ids[0],'77'.repeat(16)),workout('B','77'.repeat(16))));
+    const {serverCreatedAt,...original}=(await getDoc(session(a,'A',ids[0]))).data();
+    const edit={schemaVersion:5,ownerUid:'A',id:workoutId,completedAtMs:original.completedAtMs,
+      revision:1,current:{...original,notes:'Synthetic coaching edit'},original,serverCreatedAt,serverEditedAt:serverTimestamp()};
+    await assertSucceeds(setDoc(session(a,'A',ids[0]),edit));
+    await assertSucceeds(setDoc(session(a,'A',ids[0]),{schemaVersion:4,ownerUid:'A',id:workoutId,completedAtMs:original.completedAtMs,serverDeletedAt:serverTimestamp()}));
+    assert.equal((await getDoc(completed(a,'A',workoutId))).data().schemaVersion,1);
+    await assertFails(setDoc(session(a,'A',ids[0]),xa));
+    await assertSucceeds(setDoc(health(a,'A',ids[0]),body('A')));
+    await assertSucceeds(setDoc(health(a,'A',ids[0],fitnessId),fitness('A')));
+    assert.equal((await getDoc(health(a,'A',ids[1]))).exists(),false);
+    await assertFails(getDoc(health(b,'A',ids[0])));
+    await assertFails(setDoc(health(a,'A',ids[1]),body('B')));
+    await assertFails(updateDoc(subject(a,'A',ids[0]),{state:'linked',linkedUid:'B'}));
+    await assertFails(deleteDoc(subject(a,'A',ids[0])));
+    await assertSucceeds(updateDoc(roster(a,'A',ids[0]),{archived:true,revision:1,updatedAt:serverTimestamp()}));
+    await assertFails(getDoc(session(a,'A',ids[0])));
+    await assertFails(setDoc(session(a,'A',ids[0],'77'.repeat(16)),workout('A','77'.repeat(16))));
+    await assertSucceeds(getDoc(session(a,'A',ids[1])));
+    await assertSucceeds(updateDoc(roster(a,'A',ids[0]),{archived:false,revision:2,updatedAt:serverTimestamp()}));
+    await assertSucceeds(getDoc(health(a,'A',ids[0])));
+    await gate('A', false);
+    await assertFails(getDoc(session(a,'A',ids[0])));
+    await assertSucceeds(getDoc(completed(a,'A',workoutId)));
+    await gate('A', true);
+    // Future linked subjects are deliberately unreadable by the old trainer reader.
+    await env.withSecurityRulesDisabled(async admin => {
+      await updateDoc(subject(admin.firestore(),'A',ids[0]),{state:'linked',linkedUid:'B'});
+    });
+    await assertFails(getDoc(subject(a,'A',ids[0])));
+    await assertFails(getDoc(health(a,'A',ids[0])));
+    await assertFails(getDoc(health(b,'A',ids[0])));
+  } finally {
+    await env.withSecurityRulesDisabled(async admin => {
+      const db=admin.firestore();
+      for (const uid of ['A','B']) {
+        for (const id of ids) {
+          await deleteDoc(session(db,uid,id));
+          await deleteDoc(health(db,uid,id));
+          await deleteDoc(health(db,uid,id,fitnessId));
+          await deleteDoc(subject(db,uid,id));
+          await deleteDoc(roster(db,uid,id));
+        }
+        await deleteDoc(roleDoc(db,uid));
+      }
+      await deleteDoc(completed(db,'A',workoutId));
+    });
+    await setAdmission('A',true);
+    await setAdmission('B',true);
+  }
+});

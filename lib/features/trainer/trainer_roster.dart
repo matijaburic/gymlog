@@ -122,11 +122,13 @@ class TrainerRoster {
   const TrainerRoster({
     required this.available,
     required this.trainer,
+    this.coachingAvailable = false,
     this.clients = const [],
   });
 
   final bool available;
   final bool trainer;
+  final bool coachingAvailable;
   final List<ClientProfile> clients;
 }
 

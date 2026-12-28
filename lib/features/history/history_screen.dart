@@ -129,7 +129,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   @override
   Widget build(BuildContext context) {
     final account = ref.watch(accountProvider);
-    final access = account.access;
+    final access = ref.watch(workoutAccessProvider);
     if (access == null && ref.watch(backendBootstrapProvider).configured) {
       return WorkoutAccountGate(status: account.status);
     }

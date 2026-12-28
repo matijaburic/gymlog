@@ -106,6 +106,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final account = ref.watch(accountProvider);
+    final activeAccess = ref.watch(workoutAccessProvider);
     final busy = _busy || ref.watch(accountTransitionProvider) != null;
     final displayName = ref.watch(displayNameProvider).asData?.value;
     final controller = ref.read(accountProvider.notifier);
@@ -117,7 +118,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 source.currentUid == null));
     final colors = Theme.of(context).colorScheme;
     final liveSync = ref.watch(syncViewProvider).asData?.value;
-    final sync = identical(account.access, liveSync?.access) ? liveSync : null;
+    final sync = identical(activeAccess, liveSync?.access) ? liveSync : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -159,7 +160,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         if (source.currentUid != null) return;
                         final email = _email.text.trim();
                         final password = _password.text;
-                        await _changeAccount(source, account.access, (_) {
+                        await _changeAccount(source, activeAccess, (_) {
                           _password.clear();
                           return source.signIn(email, password);
                         });
@@ -236,7 +237,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     : () => _act(
                         () => _changeAccount(
                           source,
-                          account.access,
+                          activeAccess,
                           controller.signOut,
                         ),
                       ),

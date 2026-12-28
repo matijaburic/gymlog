@@ -328,3 +328,14 @@ recovery, new account registration and secure consent-based linking.
 The existing personal experience must remain unchanged. No production
 changes or APK are authorized with the candidate. See the
 [design and rollout plan](TRAINER_CLIENTS.md).
+
+### Phase 6B — coaching workspaces (candidate, #51)
+
+[Issue #51](https://github.com/matijaburic/gymlog/issues/51): select an
+unregistered client, reuse the adaptive workout editor, previous workout,
+history, progress, body measurements and fitness tests under a separate
+coaching subject and scoped sync. Existing personal storage stays intact.
+Requires review, synthetic isolation/runtime tests and separately approved
+rollout. Registration and consent-based linking remain subsequent work.
+[Issue #50](https://github.com/matijaburic/gymlog/issues/50) tracks the
+actual installed version/build number for the next planned APK.
