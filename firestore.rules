@@ -164,6 +164,61 @@ service cloud.firestore {
         && ((d.kind == 'body' && bodyFields(d)) || (d.kind == 'fitness' && fitnessFields(d)));
     }
 
+    // Role choice never grants access to other accounts. This is a separate
+    // opt-in pilot capability, default-off until reviewed readers are ready.
+    function rosterEnabled(uid) {
+      return admitted(uid)
+        && get(/databases/$(database)/documents/syncAccess/$(uid)).data.get('trainerRoster', false) == true;
+    }
+
+    function trainerOwner(uid) {
+      let role = get(/databases/$(database)/documents/trainerProfiles/$(uid)).data;
+      return rosterEnabled(uid)
+        && role.schemaVersion == 1 && role.ownerUid == uid && role.role == 'trainer';
+    }
+
+    function validClient(uid, clientId) {
+      let d = request.resource.data;
+      let fields = ['schemaVersion', 'trainerUid', 'id', 'name', 'contact', 'notes',
+        'archived', 'revision', 'createdAt', 'updatedAt'];
+      return d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+        && d.schemaVersion is int && d.schemaVersion == 1
+        && d.trainerUid == uid && d.id == clientId && clientId.matches('^[0-9a-f]{32}$')
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 120
+        && d.name.matches('^.*[^\\s].*$')
+        && optionalText(d.contact, 200) && optionalText(d.notes, 2000)
+        && (d.contact == null || d.contact.size() > 0)
+        && (d.notes == null || d.notes.size() > 0)
+        && d.archived is bool && d.revision is int
+        && d.revision >= 0 && d.revision <= 9007199254740991
+        && d.createdAt is timestamp && d.updatedAt == request.time;
+    }
+
+    match /trainerProfiles/{uid} {
+      allow get: if rosterEnabled(uid);
+      allow create: if rosterEnabled(uid)
+        && request.resource.data.keys().hasAll(['schemaVersion', 'ownerUid', 'role', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['schemaVersion', 'ownerUid', 'role', 'createdAt'])
+        && request.resource.data.schemaVersion is int && request.resource.data.schemaVersion == 1
+        && request.resource.data.ownerUid == uid && request.resource.data.role == 'trainer'
+        && request.resource.data.createdAt == request.time;
+
+      match /clients/{clientId} {
+        allow get: if trainerOwner(uid);
+        allow list: if trainerOwner(uid) && request.query.limit <= 50;
+        allow create: if trainerOwner(uid) && validClient(uid, clientId)
+          && !request.resource.data.archived && request.resource.data.revision == 0
+          && request.resource.data.createdAt == request.time;
+        allow update: if trainerOwner(uid) && validClient(uid, clientId)
+          && resource.data.schemaVersion == 1
+          && resource.data.trainerUid == uid && resource.data.id == clientId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && resource.data.revision is int
+          && request.resource.data.revision == resource.data.revision + 1;
+        // No physical delete, account link, child access, or collection-group grant.
+      }
+    }
+
     match /users/{uid}/healthRecords/{recordId} {
       allow get: if healthEnabled(uid);
       allow list: if healthEnabled(uid) && request.query.limit <= 50;

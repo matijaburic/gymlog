@@ -317,3 +317,14 @@ on its standalone head. Owner approved merge of both PRs and signed APK +14;
 combined validation and focused independent integration review precede merge.
 Rule deployment and pilot editing capability enablement require separate
 approval. No edits to imported real workouts in validation.
+
+## Phase 6 — trainer and client management (issue #47)
+
+[Issue #47](https://github.com/matijaburic/gymlog/issues/47) was opened
+2026-12-28. The owner approved self-selected trainer roles. The first
+candidate ([issue #48](https://github.com/matijaburic/gymlog/issues/48)) is private roster and role opt-in for admitted accounts
+(default-off rollout), followed by scoped workout/health storage and
+recovery, new account registration and secure consent-based linking.
+The existing personal experience must remain unchanged. No production
+changes or APK are authorized with the candidate. See the
+[design and rollout plan](TRAINER_CLIENTS.md).

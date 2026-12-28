@@ -9,6 +9,7 @@ import '../../core/backend.dart';
 import '../workout/workout_session.dart';
 import '../health/health_record.dart';
 import '../health/health_sync.dart';
+import '../trainer/trainer_roster.dart';
 import 'sync_backend.dart';
 import 'workout_wire.dart';
 
@@ -109,7 +110,7 @@ FirebaseOptions _configuredOptions() {
   );
 }
 
-class _FirebaseAccounts implements AccountSource {
+class _FirebaseAccounts implements AccountSource, TrainerRosterSource {
   _FirebaseAccounts(this._auth, this._firestore);
 
   final FirebaseAuth _auth;
@@ -157,6 +158,167 @@ class _FirebaseAccounts implements AccountSource {
       throw const BackendFailure(BackendFailureKind.network);
     }
     return access.data()?['enabled'] == true;
+  });
+
+  DocumentReference<Map<String, dynamic>> _trainer(String uid) =>
+      _firestore.collection('trainerProfiles').doc(uid);
+
+  CollectionReference<Map<String, dynamic>> _clients(String uid) =>
+      _trainer(uid).collection('clients');
+
+  bool _validTrainer(
+    DocumentSnapshot<Map<String, dynamic>> snapshot,
+    String uid,
+  ) {
+    final data = snapshot.data();
+    return data != null &&
+        data.length == 4 &&
+        data['schemaVersion'] is int &&
+        data['schemaVersion'] == 1 &&
+        data['ownerUid'] == uid &&
+        data['role'] == 'trainer' &&
+        data['createdAt'] is Timestamp;
+  }
+
+  ClientProfile _readClient(
+    DocumentSnapshot<Map<String, dynamic>> snapshot,
+    String uid,
+  ) {
+    final data = <String, Object?>{...?snapshot.data()};
+    if (data.remove('createdAt') is! Timestamp ||
+        data.remove('updatedAt') is! Timestamp) {
+      throw const FormatException('Missing client timestamps');
+    }
+    return ClientProfile.fromWire(data, uid: uid, id: snapshot.id);
+  }
+
+  @override
+  Future<TrainerRoster> readRoster(String uid, void Function() check) =>
+      _call(() async {
+        check();
+        _user(uid);
+        final gate = await _firestore
+            .collection('syncAccess')
+            .doc(uid)
+            .get(_server);
+        check();
+        if (gate.metadata.isFromCache || gate.metadata.hasPendingWrites) {
+          throw const BackendFailure(BackendFailureKind.network);
+        }
+        if (gate.data()?['enabled'] != true) {
+          throw const BackendFailure(BackendFailureKind.access);
+        }
+        if (gate.data()?['trainerRoster'] != true) {
+          return const TrainerRoster(available: false, trainer: false);
+        }
+        final role = await _trainer(uid).get(_server);
+        check();
+        _user(uid);
+        if (role.metadata.isFromCache || role.metadata.hasPendingWrites) {
+          throw const BackendFailure(BackendFailureKind.network);
+        }
+        if (!role.exists) {
+          return const TrainerRoster(available: true, trainer: false);
+        }
+        if (!_validTrainer(role, uid)) {
+          throw const FormatException('Invalid trainer profile');
+        }
+        final profiles = <ClientProfile>[];
+        DocumentSnapshot<Map<String, dynamic>>? cursor;
+        while (true) {
+          check();
+          Query<Map<String, dynamic>> query = _clients(uid)
+              .orderBy(FieldPath.documentId)
+              .limit(_pageSize);
+          if (cursor != null) query = query.startAfterDocument(cursor);
+          final page = await query.get(_server);
+          check();
+          _user(uid);
+          if (page.metadata.isFromCache || page.metadata.hasPendingWrites) {
+            throw const BackendFailure(BackendFailureKind.network);
+          }
+          profiles.addAll(page.docs.map((doc) => _readClient(doc, uid)));
+          if (page.docs.length < _pageSize) break;
+          cursor = page.docs.last;
+        }
+        profiles.sort((a, b) {
+          final name = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+          return name == 0 ? a.id.compareTo(b.id) : name;
+        });
+        return TrainerRoster(
+          available: true,
+          trainer: true,
+          clients: List.unmodifiable(profiles),
+        );
+      });
+
+  @override
+  Future<void> enableTrainer(String uid, void Function() check) =>
+      _call(() async {
+        check();
+        _user(uid);
+        final doc = _trainer(uid);
+        await _firestore.runTransaction((transaction) async {
+          check();
+          _user(uid);
+          final existing = await transaction.get(doc);
+          check();
+          if (existing.exists) {
+            if (!_validTrainer(existing, uid)) {
+              throw const FormatException('Invalid trainer profile');
+            }
+            return;
+          }
+          transaction.set(doc, {
+            'schemaVersion': 1,
+            'ownerUid': uid,
+            'role': 'trainer',
+            'createdAt': FieldValue.serverTimestamp(),
+          });
+        }, timeout: _deadline);
+        check();
+      });
+
+  @override
+  Future<bool> saveClient(
+    String uid,
+    ClientProfile? base,
+    ClientProfile proposed,
+    void Function() check,
+  ) => _call(() async {
+    check();
+    _user(uid);
+    if (base == null
+        ? proposed.revision != 0 || proposed.archived
+        : base.id != proposed.id || proposed.revision != base.revision + 1) {
+      throw const FormatException('Invalid client revision');
+    }
+    final doc = _clients(uid).doc(proposed.id);
+    final confirmed = await _firestore.runTransaction((transaction) async {
+      check();
+      _user(uid);
+      final existing = await transaction.get(doc);
+      check();
+      if (existing.exists) {
+        final remote = _readClient(existing, uid);
+        // A lost acknowledgement can be retried without creating a duplicate.
+        if (remote.sameAs(proposed)) return true;
+        if (base == null || !remote.sameAs(base)) return false;
+      } else if (base != null) {
+        return false;
+      }
+      check();
+      transaction.set(doc, {
+        ...proposed.toWire(uid),
+        'createdAt': existing.exists
+            ? existing.data()!['createdAt']
+            : FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      return true;
+    }, timeout: _deadline);
+    check();
+    return confirmed;
   });
 
   @override

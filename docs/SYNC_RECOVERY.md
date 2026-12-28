@@ -684,3 +684,16 @@ until a separately designed and approved future permission model.
   acknowledgment but blocks further writes. Do not remove historical original
   snapshots or downgrade a local reader. No live rule deployment, account flag,
   owner-data modification or release is authorized by this proposed feature.
+
+## Phase 6 private trainer roster (proposed issue #47)
+
+Trainer self-selection and client roster are a separate online-only pilot
+candidate. Existing verified-owner admission and local workout recovery
+remain unchanged. The new `syncAccess/{uid}.trainerRoster` capability
+defaults to absent/false. Role and client documents use distinct private
+paths; no account linking, personal workouts or health records are shared
+by this slice. See [the trainer/client architecture](TRAINER_CLIENTS.md)
+for exact rollout, revision handling, and subsequent scoped offline
+storage/consent design. Deploy rules and enable the gate only after owner
+approval and synthetic cross-account tests; pause the gate without deleting
+the private roster. Do not downgrade any existing workout reader.

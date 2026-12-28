@@ -6,6 +6,8 @@ import '../../core/backend.dart';
 import '../../shared/empty_panel.dart';
 import '../sync/account_controller.dart';
 import '../sync/workout_sync.dart';
+import '../trainer/trainer_panel.dart';
+import '../trainer/trainer_roster.dart';
 import '../workout/storage/workout_store.dart';
 import '../workout/workout_controller.dart';
 import 'account_status.dart';
@@ -196,6 +198,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             child: const Text('Pošalji poveznicu za potvrdu'),
           ),
         ],
+        if (account.status == AccountStatus.authorized &&
+            account.access != null &&
+            source is TrainerRosterSource)
+          TrainerPanel(
+            key: ObjectKey(account.access),
+            access: account.access!,
+            source: source as TrainerRosterSource,
+          ),
         if (sync != null) _SyncDetails(sync: sync),
         if (source != null && source.currentUid != null)
           Wrap(
