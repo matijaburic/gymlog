@@ -8,6 +8,7 @@ import '../workout/workout_repository.dart';
 import '../workout/workout_controller.dart';
 import 'trainer_roster.dart';
 import 'coaching_workspace_controls.dart';
+import '../profile/registration_role.dart';
 
 typedef RosterRequest = ({WorkoutAccess access, bool includeClients});
 
@@ -33,12 +34,41 @@ final trainerRosterProvider = FutureProvider.autoDispose
       }
 
       check();
-      final roster = await (source as TrainerRosterSource).readRoster(
+      final rosterSource = source as TrainerRosterSource;
+      var roster = await rosterSource.readRoster(
         access.uid!,
         check,
         includeClients: request.includeClients,
       );
       check();
+      final backend = ref.read(backendBootstrapProvider).backend;
+      if (backend == null || !roster.available) return roster;
+      final preferences = ref.read(registrationRoleStoreProvider);
+      final key = registrationRoleKey(
+        backend.environment,
+        backend.project,
+        access.uid!,
+      );
+      final pending = await preferences.pending(key);
+      check();
+      if (pending == RegistrationRole.trainer && !roster.trainer) {
+        // The user explicitly selected trainer at registration. This
+        // preference only requests the same strict, gated self-role write
+        // that the ordinary manual opt-in uses; it is not an access grant.
+        await rosterSource.enableTrainer(access.uid!, check);
+        check();
+        roster = await rosterSource.readRoster(
+          access.uid!,
+          check,
+          includeClients: request.includeClients,
+        );
+        check();
+      }
+      if (pending != null &&
+          (pending == RegistrationRole.personal || roster.trainer)) {
+        await preferences.clear(key);
+        check();
+      }
       return roster;
     });
 

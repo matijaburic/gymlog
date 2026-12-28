@@ -11,6 +11,7 @@ import '../health/health_record.dart';
 import '../health/health_sync.dart';
 import '../trainer/trainer_roster.dart';
 import '../trainer/coaching_subject.dart';
+import '../profile/registration_role.dart';
 import 'sync_backend.dart';
 import 'workout_wire.dart';
 
@@ -112,7 +113,11 @@ FirebaseOptions _configuredOptions() {
 }
 
 class _FirebaseAccounts
-    implements AccountSource, TrainerRosterSource, CoachingWorkspaceSource {
+    implements
+        AccountSource,
+        TrainerRosterSource,
+        CoachingWorkspaceSource,
+        AccountRegistrationSource {
   _FirebaseAccounts(this._auth, this._firestore);
 
   final FirebaseAuth _auth;
@@ -424,6 +429,38 @@ class _FirebaseAccounts
     check();
     return confirmed;
   });
+
+  @override
+  Future<RegistrationResult> createAccount(
+    String email,
+    String password,
+  ) async {
+    // Registration is allowed only from a signed-out state. An existing
+    // session must never be replaced by a form that belongs to another user.
+    final uid = await _call(() async {
+      if (_auth.currentUser != null) {
+        throw const BackendFailure(BackendFailureKind.session);
+      }
+      final credential = await _auth.createUserWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
+      final created = credential.user;
+      if (created == null || _auth.currentUser?.uid != created.uid) {
+        throw const BackendFailure(BackendFailureKind.session);
+      }
+      return created.uid;
+    });
+    var sent = false;
+    try {
+      await _call(() => _user(uid).sendEmailVerification());
+      sent = true;
+    } on BackendFailure {
+      // Auth creation succeeded. Do not retry creation or pretend the
+      // email was sent; the unverified Profile offers a deliberate resend.
+    }
+    return (uid: uid, verificationSent: sent);
+  }
 
   @override
   Future<void> signIn(String email, String password) => _call(() async {

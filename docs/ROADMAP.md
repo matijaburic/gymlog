@@ -339,3 +339,10 @@ Requires review, synthetic isolation/runtime tests and separately approved
 rollout. Registration and consent-based linking remain subsequent work.
 [Issue #50](https://github.com/matijaburic/gymlog/issues/50) tracks the
 actual installed version/build number for the next planned APK.
+
+### Phase 6C — verified signup (candidate, #53)
+
+Offer personal/trainer choice during email/password account creation. Preserve
+existing pilot admission, verified email and self-role security. Remember the
+request only for the returned UID; no access is granted by the form itself.
+Consent linking remains a separate slice.
