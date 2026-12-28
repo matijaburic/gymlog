@@ -41,8 +41,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     Future<void> Function() action, {
     String? success,
     String? Function()? successMessage,
+    String? Function(BackendFailure)? failureMessage,
   }) async {
     if (_busy) return;
+    final source = ref.read(accountProvider.notifier).source;
+    final startingUid = source?.currentUid;
     setState(() {
       _busy = true;
       _message = null;
@@ -50,11 +53,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     String? message;
     try {
       await action();
-      message = successMessage?.call() ?? success;
+      message =
+          successMessage?.call() ??
+          (source?.currentUid == startingUid ? success : null);
     } on BackendFailure catch (error) {
-      message = error.kind == BackendFailureKind.network
-          ? 'Nema veze s poslužiteljem. Pokušaj ponovno.'
-          : 'Radnja nije uspjela. Provjeri podatke i pokušaj ponovno.';
+      if (source?.currentUid == startingUid) {
+        message =
+            failureMessage?.call(error) ??
+            (error.kind == BackendFailureKind.network
+                ? 'Nema veze s poslužiteljem. Pokušaj ponovno.'
+                : 'Radnja nije uspjela. Provjeri podatke i pokušaj ponovno.');
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -156,6 +165,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           ref.invalidate(trainerRosterProvider);
         }
       }),
+      failureMessage: (error) =>
+          error.kind == BackendFailureKind.network ||
+              error.kind == BackendFailureKind.session
+          ? 'Izrada računa nije potvrđena. Pokušaj prijavu ili obnovu lozinke prije ponovne registracije.'
+          : null,
       successMessage: () {
         final result = created;
         if (result == null || source.currentUid != result.uid) return null;
@@ -173,12 +187,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       // Clear credentials and any unsubmitted role whenever identity changes.
       if (previous?.email != next.email ||
           previous?.access?.uid != next.access?.uid) {
+        _email.clear();
         _password.clear();
         _confirmPassword.clear();
         if (mounted) {
           setState(() {
             _registration = false;
             _role = RegistrationRole.personal;
+            _message = null;
           });
         }
       }
@@ -276,6 +292,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   ? null
                   : () => setState(() {
                       _registration = false;
+                      _password.clear();
                       _confirmPassword.clear();
                       _message = null;
                     }),

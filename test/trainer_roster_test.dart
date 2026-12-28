@@ -246,6 +246,14 @@ void main() {
       await tapVisible(tester, find.text('Profil'));
       await tapVisible(tester, find.text('Registriraj se'));
       await tester.enterText(input('Adresa e-pošte'), 'new@example.test');
+      await tester.enterText(input('Lozinka'), 'cancelled-secret');
+      await tester.enterText(input('Ponovi lozinku'), 'cancelled-secret');
+      await tapVisible(tester, find.text('Već imam račun'));
+      expect(
+        tester.widget<TextField>(input('Lozinka')).controller!.text,
+        isEmpty,
+      );
+      await tapVisible(tester, find.text('Registriraj se'));
       await tester.enterText(input('Lozinka'), 'synthetic-password');
       await tester.enterText(input('Ponovi lozinku'), 'synthetic-password');
       await tapVisible(tester, find.text('Osobni račun'));
@@ -277,6 +285,103 @@ void main() {
       expect(auth.roles, {'new'});
       expect(prefs.values[key], isNull);
       expect(find.text('Klijenti'), findsOneWidget);
+      await tapVisible(tester, find.text('Odjavi se'));
+      expect(
+        tester.widget<TextField>(input('Adresa e-pošte')).controller!.text,
+        isEmpty,
+      );
+      expect(
+        tester.widget<TextField>(input('Lozinka')).controller!.text,
+        isEmpty,
+      );
+      expect(
+        find.text('Račun je izrađen. Provjeri poveznicu za potvrdu e-pošte.'),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Delayed creation holds transition and lost acknowledgement never infers trainer UID',
+    (tester) async {
+      final auth = _RosterAccounts()
+        ..holdCreation = Completer<void>()
+        ..lostCreationAck = true;
+      final prefs = MemoryRegistrationRoleStore();
+      addTearDown(auth.identities.close);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      final stores = <String, MemoryWorkoutStore>{};
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            registrationRoleStoreProvider.overrideWithValue(prefs),
+            backendBootstrapProvider.overrideWithValue((
+              configured: true,
+              backend: (
+                environment: 'emulator',
+                project: 'demo-gymlog',
+                accounts: auth,
+                workouts: FakeRemote(),
+              ),
+            )),
+            scopedStoreFactoryProvider.overrideWithValue(
+              (key) => stores.putIfAbsent(key, MemoryWorkoutStore.new),
+            ),
+            workoutRepositoryProvider.overrideWithValue(
+              LocalWorkoutRepository(store: MemoryWorkoutStore()),
+            ),
+          ],
+          child: const GymLog(),
+        ),
+      );
+      auth.identities.add(null);
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.text('Profil'));
+      await tapVisible(tester, find.text('Nastavi lokalno'));
+      await tapVisible(tester, find.text('Registriraj se'));
+      await tester.enterText(input('Adresa e-pošte'), 'late@example.test');
+      await tester.enterText(input('Lozinka'), 'synthetic-password');
+      await tester.enterText(input('Ponovi lozinku'), 'synthetic-password');
+      await tapVisible(tester, find.text('Osobni račun'));
+      await tapVisible(tester, find.text('Trener').last);
+      await tapVisible(tester, find.text('Izradi račun'));
+      expect(auth.signups, 1);
+      await tester.pump(const Duration(seconds: 20));
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(GymLog)),
+      );
+      expect(container.read(accountTransitionProvider), isNotNull);
+      expect(auth.currentUid, isNull);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Izradi račun'),
+            )
+            .onPressed,
+        isNull,
+      );
+      auth.holdCreation!.complete();
+      await tester.pumpAndSettle();
+      expect(container.read(accountTransitionProvider), isNull);
+      expect(auth.currentUid, 'new');
+      expect(prefs.values, isEmpty);
+      expect(auth.roles, isEmpty);
+      expect(find.text('Pošalji poveznicu za potvrdu'), findsOneWidget);
+      auth.activate('B');
+      await tester.pumpAndSettle();
+      expect(auth.roles, isEmpty);
+      await tapVisible(tester, find.text('Odjavi se'));
+      expect(
+        tester.widget<TextField>(input('Adresa e-pošte')).controller!.text,
+        isEmpty,
+      );
+      expect(
+        tester.widget<TextField>(input('Lozinka')).controller!.text,
+        isEmpty,
+      );
       expect(tester.takeException(), isNull);
     },
   );
@@ -290,15 +395,25 @@ class _RosterAccounts extends FakeAccounts
   bool admitted = true;
   bool verificationSent = true;
   int signups = 0;
+  Completer<void>? holdCreation;
+  bool lostCreationAck = false;
+  @override
+  Future<void> signOut() async {
+    uid = null;
+    identities.add(null);
+  }
+
   @override
   Future<RegistrationResult> createAccount(
     String email,
     String password,
   ) async {
     signups++;
+    await holdCreation?.future;
     uid = 'new';
     verified = false;
     identities.add((uid: 'new', email: email, verified: false));
+    if (lostCreationAck) throw const BackendFailure(BackendFailureKind.network);
     return (uid: 'new', verificationSent: verificationSent);
   }
 

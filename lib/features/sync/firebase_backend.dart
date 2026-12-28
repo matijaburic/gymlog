@@ -437,6 +437,9 @@ class _FirebaseAccounts
   ) async {
     // Registration is allowed only from a signed-out state. An existing
     // session must never be replaced by a form that belongs to another user.
+    // The creation future can change authentication state. Unlike an
+    // ordinary read, never time it out and release the transition barrier
+    // while the actual Firebase operation may still be running.
     final uid = await _call(() async {
       if (_auth.currentUser != null) {
         throw const BackendFailure(BackendFailureKind.session);
@@ -450,7 +453,7 @@ class _FirebaseAccounts
         throw const BackendFailure(BackendFailureKind.session);
       }
       return created.uid;
-    });
+    }, bounded: false);
     var sent = false;
     try {
       await _call(() => _user(uid).sendEmailVerification());
@@ -814,9 +817,10 @@ class _FirestoreWorkouts
   }
 }
 
-Future<T> _call<T>(Future<T> Function() action) async {
+Future<T> _call<T>(Future<T> Function() action, {bool bounded = true}) async {
   try {
-    return await action().timeout(_deadline);
+    final pending = action();
+    return await (bounded ? pending.timeout(_deadline) : pending);
   } on TimeoutException {
     throw const BackendFailure(BackendFailureKind.network);
   } on FirebaseException catch (error) {
