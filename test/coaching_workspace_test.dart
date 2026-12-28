@@ -19,6 +19,10 @@ import 'package:material_ui/material_ui.dart';
 
 import 'health_records_test.dart' show TestHealthRemote;
 import 'support/memory_workout_store.dart';
+import 'support/memory_registration_role_store.dart';
+
+import 'package:gymlog/features/profile/registration_role.dart';
+
 import 'widget_test.dart' show input, tapVisible;
 import 'workout_sync_test.dart' show FakeAccounts, FakeRemote;
 
@@ -475,6 +479,9 @@ Future<void> _open(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        registrationRoleStoreProvider.overrideWithValue(
+          MemoryRegistrationRoleStore(),
+        ),
         backendBootstrapProvider.overrideWithValue((
           configured: true,
           backend: (

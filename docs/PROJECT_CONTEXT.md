@@ -688,3 +688,13 @@ drafts, measurement paths and wire versions remain unchanged. See
 [trainer/client architecture](TRAINER_CLIENTS.md#phase-6b-candidate--unlinked-coaching-workspaces-51)
 for the storage and privacy boundaries, offline/revocation caveats,
 compatibility and rollout. No production changes.
+
+### Phase 6C candidate — registration (#53)
+
+Profile offers account creation with optional selection of trainer role.
+Email verification and existing pilot admission remain mandatory for cloud
+data, and the trainer capability still gates the ordinary self-role write.
+The requested role preference is exact-UID scoped, not an authorization
+claim. Registration uses the existing draft-drain account transition;
+verification failure offers resend instead of trying to create the account
+again. No production auth settings or rules are changed by this candidate.

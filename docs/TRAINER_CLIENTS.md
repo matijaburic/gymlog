@@ -169,3 +169,22 @@ trainer sees an account-scoped generic save warning on every tab, even
 after selecting personal workouts. Other signed-in actors see no such
 warning. Retry uses only the original local store. Reopening the exact
 subject performs its local drain before fetching live server authorization.
+
+## Phase 6C candidate – verified registration (#53)
+
+Email/password account creation in Profile offers personal or trainer role
+selection. Auth creates the account and verification is sent for that exact
+UID; if sending fails, the account exists and the user may deliberately
+resend verification. A device-local preference stores only the requested
+role, keyed by environment, project and returned UID (not email). No raw
+passwords or contact details are persisted by this preference. Creation uses
+the existing deliberate account transition and waits for accepted local
+draft writes; local-only history is not copied into a new account implicitly.
+
+This slice does not change any Firestore rules or admission. A new account
+must still verify email and be admitted to the closed pilot. Selecting
+trainer simply requests the existing gated self-role operation when that
+exact account has trainerRoster access; the role is never a grant of access
+to other accounts. If the device preference is unavailable, the ordinary
+manual opt-in remains available. No account is created in production for
+testing. Separate consent-based linking comes next.
