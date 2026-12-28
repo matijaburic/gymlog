@@ -47,11 +47,29 @@ final workoutSyncProvider = Provider<WorkoutSync?>((ref) {
   final backend = ref.watch(backendBootstrapProvider).backend;
   if (access == null || access.uid == null || backend == null) return null;
   final controller = ref.read(accountProvider.notifier);
+  final subject = access.coaching;
+  final remote = subject == null ? null : access.scopedRemote;
+  if (subject != null && remote == null) return null;
+  final scopedBackend = remote == null
+      ? backend
+      : (
+          environment: backend.environment,
+          project: backend.project,
+          accounts: backend.accounts,
+          workouts: remote,
+        );
   final sync = WorkoutSync(
     access,
-    backend,
-    authorizationFailed: (kind) =>
-        controller.onSyncAuthorizationFailure(access, kind),
+    scopedBackend,
+    authorizationFailed: (kind) async {
+      if (subject != null) {
+        if (ref.mounted) {
+          ref.read(coachingWorkspaceProvider.notifier).revoke(access);
+        }
+      } else {
+        await controller.onSyncAuthorizationFailure(access, kind);
+      }
+    },
   );
   ref.onDispose(sync.dispose);
   unawaited(sync.request(reconcile: true));

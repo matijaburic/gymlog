@@ -653,3 +653,69 @@ cloud rules and `workoutEditing` remain off pending separate owner approval.
 The owner approved merge of PR #46 and signed APK +14 after integrated
 validation and independent review; no Firebase rule deployment or capability
 enablement is included in that approval.
+
+## Phase 6 — trainer and client profiles (issue #47, proposed)
+
+The owner approved self-selecting a trainer role on 2026-12-28. Trainers
+retain their existing personal workspace and can create private coaching
+profiles without requiring the client to register. Account identity, workout
+ownership and coaching subjects must stay distinct. A later registration
+must be able to link the original client profile with explicit consent and
+without duplicating or losing records. The existing verified-email pilot
+admission remains distinct from role selection. Opening public registration,
+production rule deployment and rollout remain separate approvals.
+
+The first focused candidate adds online-only self-selection for eligible
+existing accounts and a private roster with stable random IDs, name,
+optional contact and notes, editing, search, archive and restore. It does
+not yet register new Auth accounts, link accounts, or log coached workouts.
+Use a separate default-off owner pilot capability for rollout; this is not
+administrator approval of the role itself. No personal workout schema or
+local database changes. Subsequent implementation must introduce explicit
+client context for editor, previous results, history, progress and health
+records, then consent-based invitation and revocation without changing
+existing personal ownership. See [the trainer design](TRAINER_CLIENTS.md).
+
+### Phase 6B candidate — client-scoped coaching (#51)
+
+The candidate introduces an explicit selected-client workspace, isolated
+local keys and a subject-bound Firebase adapter. The signed-in trainer UID
+remains the actor and original record author. A new immutable unlinked
+subject authorization document verifies the exact active roster client;
+the separate coachingWorkspace rollout capability is default off. No
+client account link, signup, or shared access yet. Personal history,
+drafts, measurement paths and wire versions remain unchanged. See
+[trainer/client architecture](TRAINER_CLIENTS.md#phase-6b-candidate--unlinked-coaching-workspaces-51)
+for the storage and privacy boundaries, offline/revocation caveats,
+compatibility and rollout. No production changes.
+
+### Phase 6C candidate — registration (#53)
+
+Profile offers account creation with optional selection of trainer role.
+Email verification and existing pilot admission remain mandatory for cloud
+data, and the trainer capability still gates the ordinary self-role write.
+The requested role preference is exact-UID scoped, not an authorization
+claim. Registration uses the existing draft-drain account transition;
+verification failure offers resend instead of trying to create the account
+again. No production auth settings or rules are changed by this candidate.
+
+### Phase 6D candidate — existing client account linking (#54)
+
+Linking is explicit client consent through an expiring cryptographic code,
+an atomic three-document claim and a default-off coachingLink capability.
+The subject identity, original trainer attribution and all actual exercise/
+health values remain stable. Trained-client history has separate read-only
+server-backed navigation in Profile; the trainer continues the same
+subject-scoped editor while authorized. Explicit revoke stops prospective
+trainer access and retains the linked client's authorized synced history.
+No public self-admission, shared offline cache, automatic matching or mixed
+author writes. See TRAINER_CLIENTS.md for rollout and limitations.
+
+### Installed version display (#50)
+
+Profile reports the actual installed Android package versionName and
+versionCode through a read-only PackageManager channel. Web reports the
+running bundle's Flutter-injected build name and number, including CLI
+release overrides rather than hard-coding the manifest version or fetching
+a potentially newer deployment's version.json. Failure hides the footer;
+no estimated build number, dependency, network or signing changes.

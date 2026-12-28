@@ -24,14 +24,23 @@ final healthServiceProvider = Provider.autoDispose
       }
 
       check();
+      final subject = access?.coaching;
       final store = HealthStore(
         factory(
-          healthStorageKey(backend?.environment, backend?.project, access?.uid),
+          subject != null
+              ? 'health-v1:${subject.scopeKey(backend!.environment, backend.project)}'
+              : healthStorageKey(
+                  backend?.environment,
+                  backend?.project,
+                  access?.uid,
+                ),
         ),
         signedIn: access?.uid != null,
         check: check,
       );
-      final candidate = backend?.workouts;
+      final candidate = subject == null
+          ? backend?.workouts
+          : access?.scopedRemote;
       final account = ref.read(accountProvider.notifier);
       final sync = access?.uid != null && candidate is RemoteHealthRecords
           ? HealthSync(
@@ -39,8 +48,15 @@ final healthServiceProvider = Provider.autoDispose
               access!.uid!,
               candidate as RemoteHealthRecords,
               check: check,
-              onAuthorizationFailure: (kind) =>
-                  account.onSyncAuthorizationFailure(access, kind),
+              onAuthorizationFailure: (kind) async {
+                if (subject != null) {
+                  if (ref.mounted) {
+                    ref.read(coachingWorkspaceProvider.notifier).revoke(access);
+                  }
+                } else {
+                  await account.onSyncAuthorizationFailure(access, kind);
+                }
+              },
             )
           : null;
       return HealthService(store, sync);

@@ -16,11 +16,13 @@ import {
   limit,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   startAfter,
   Timestamp,
   updateDoc,
+  writeBatch,
 } from 'firebase/firestore';
 import assert from 'node:assert/strict';
 
@@ -421,4 +423,371 @@ test('completed workout editing is independently gated, monotonic, provenance-pr
   await assertFails(setDoc(target, edit(3)));
   await assertFails(deleteDoc(target));
   await setAdmission('A', true);
+});
+
+test('trainer self-selection and private client profile isolation, revision and rollout', async () => {
+  const role = uid => ({schemaVersion: 1, ownerUid: uid, role: 'trainer', createdAt: serverTimestamp()});
+  const roleDoc = (db, uid) => doc(db, 'trainerProfiles', uid);
+  const clientDoc = (db, uid, id = first) => doc(db, 'trainerProfiles', uid, 'clients', id);
+  const client = (uid, id = first, extra = {}) => ({
+    schemaVersion: 1, trainerUid: uid, id, name: 'Synthetic client',
+    contact: null, notes: null, archived: false, revision: 0,
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(), ...extra
+  });
+  const a = clients.A;
+  const b = clients.B;
+  const setGate = async (uid, enabled) => env.withSecurityRulesDisabled(async admin => {
+    await setDoc(doc(admin.firestore(), 'syncAccess', uid), {enabled: true, trainerRoster: enabled}, {merge: true});
+  });
+  try {
+    await assertFails(setDoc(roleDoc(a, 'A'), role('A')));
+    await setGate('A', true);
+    await setGate('B', true);
+    await setGate('unverified', true);
+    await assertFails(setDoc(roleDoc(clients.unverified, 'unverified'), role('unverified')));
+    await assertFails(setDoc(roleDoc(a, 'B'), role('B')));
+    await assertFails(setDoc(roleDoc(a, 'A'), role('B')));
+    await assertFails(setDoc(roleDoc(a, 'A'), {...role('A'), admin: true}));
+    await assertFails(setDoc(clientDoc(a, 'A'), client('A')));
+    await assertSucceeds(setDoc(roleDoc(a, 'A'), role('A')));
+    await assertSucceeds(setDoc(roleDoc(b, 'B'), role('B')));
+    await assertFails(getDoc(roleDoc(b, 'A')));
+    await assertFails(getDocs(collection(a, 'trainerProfiles')));
+    await assertFails(updateDoc(roleDoc(a, 'A'), {role: 'administrator'}));
+    await assertSucceeds(setDoc(clientDoc(a, 'A'), client('A')));
+    await assertSucceeds(setDoc(clientDoc(b, 'B'), client('B')));
+    await assertFails(setDoc(clientDoc(a, 'B', second), client('B', second)));
+    await assertFails(setDoc(clientDoc(a, 'A', second), client('A', second, {linkedUid: 'B'})));
+    await assertFails(setDoc(clientDoc(a, 'A', second), client('A', second, {name: ''})));
+    await assertFails(setDoc(clientDoc(a, 'A', second), client('A', second, {name: '   '})));
+    // Rules must never admit a row the strict Flutter decoder cannot read.
+    for (const [field, values] of Object.entries({
+      name: [' Synthetic client ', '\u00a0Name', 'Name\u3000', '\ud83d\ude00'.repeat(121)],
+      contact: ['   ', '\u2003', 'Contact\t', '\ufeffContact'],
+      notes: [' Example ', '\nNotes', 'Notes\u2028', '\u0085'],
+    })) {
+      for (const value of values) {
+        await assertFails(setDoc(clientDoc(a, 'A', second), client('A', second, {[field]: value})));
+      }
+    }
+    await assertSucceeds(setDoc(clientDoc(a, 'A', second), client('A', second, {
+      name: 'Željko Čćđšž',
+      contact: 'Kontakt 123',
+      notes: 'Prvi red\nDrugi red',
+    })));
+    const valid = await assertSucceeds(getDoc(clientDoc(a, 'A', second)));
+    assert.equal(valid.data().notes, 'Prvi red\nDrugi red');
+    // Firestore string.size() counts UTF-16 units (supplementary characters
+    // consume two), the same contract as the Dart model.
+    await assertSucceeds(updateDoc(clientDoc(a, 'A', second), {
+      name: '😀'.repeat(60), revision: 1, updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(clientDoc(a, 'A', second), {
+      name: '😀'.repeat(61), revision: 2, updatedAt: serverTimestamp(),
+    }));
+    await assertFails(getDoc(clientDoc(b, 'A')));
+    await assertFails(getDoc(clientDoc(clients.unsigned, 'A')));
+    await assertFails(getDocs(query(collection(b, 'trainerProfiles', 'A', 'clients'), limit(50))));
+    await assertFails(getDocs(collection(a, 'trainerProfiles', 'A', 'clients')));
+    await assertFails(getDocs(query(collectionGroup(a, 'clients'), limit(50))));
+    const list = await assertSucceeds(getDocs(query(collection(a, 'trainerProfiles', 'A', 'clients'), limit(50))));
+    assert.equal(list.size, 2);
+    await assertFails(updateDoc(clientDoc(a, 'A'), {name: 'Without revision', updatedAt: serverTimestamp()}));
+    await assertSucceeds(updateDoc(clientDoc(a, 'A'), {name: 'Renamed', revision: 1, updatedAt: serverTimestamp()}));
+    await assertFails(updateDoc(clientDoc(a, 'A'), {notes: 'Stale', revision: 1, updatedAt: serverTimestamp()}));
+    await assertFails(updateDoc(clientDoc(a, 'A'), {trainerUid: 'B', revision: 2, updatedAt: serverTimestamp()}));
+    await assertSucceeds(updateDoc(clientDoc(a, 'A'), {archived: true, revision: 2, updatedAt: serverTimestamp()}));
+    await assertFails(deleteDoc(clientDoc(a, 'A')));
+    await assertFails(deleteDoc(roleDoc(a, 'A')));
+    await setGate('A', false);
+    await assertFails(getDoc(clientDoc(a, 'A')));
+    await assertFails(updateDoc(clientDoc(a, 'A'), {archived: false, revision: 3, updatedAt: serverTimestamp()}));
+    await setGate('A', true);
+    await assertSucceeds(updateDoc(clientDoc(a, 'A'), {archived: false, revision: 3, updatedAt: serverTimestamp()}));
+    const workoutId = 'f0'.repeat(16);
+    await assertSucceeds(setDoc(completed(a, 'A', workoutId), workout('A', workoutId)));
+    await assertFails(getDoc(completed(b, 'A', workoutId)));
+  } finally {
+    await env.withSecurityRulesDisabled(async admin => {
+      for (const uid of ['A', 'B']) {
+        await deleteDoc(clientDoc(admin.firestore(), uid));
+        await deleteDoc(clientDoc(admin.firestore(), uid, second));
+        await deleteDoc(roleDoc(admin.firestore(), uid));
+      }
+      await deleteDoc(completed(admin.firestore(), 'A', 'f0'.repeat(16)));
+    });
+    for (const uid of ['A', 'B', 'unverified']) await setGate(uid, false);
+  }
+});
+
+test('coaching subjects require owned active client and separate gate; workout/health paths never alias personal records', async () => {
+  const a = clients.A;
+  const b = clients.B;
+  const ids = ['71'.repeat(16), '72'.repeat(16)];
+  const workoutId = '73'.repeat(16);
+  const healthId = '74'.repeat(16);
+  const fitnessId = '75'.repeat(16);
+  const role = uid => ({schemaVersion: 1, ownerUid: uid, role: 'trainer', createdAt: serverTimestamp()});
+  const roleDoc = (db, uid) => doc(db, 'trainerProfiles', uid);
+  const roster = (db, uid, id) => doc(roleDoc(db, uid), 'clients', id);
+  const subject = (db, uid, id) => doc(roleDoc(db, uid), 'coachingSubjects', id);
+  const session = (db, uid, id, sid = workoutId) => doc(subject(db, uid, id), 'workouts', sid);
+  const health = (db, uid, id, sid = healthId) => doc(subject(db, uid, id), 'healthRecords', sid);
+  const client = (uid, id) => ({schemaVersion: 1, trainerUid: uid, id, name: 'Synthetic client', contact: null,
+    notes: null, archived: false, revision: 0, createdAt: serverTimestamp(), updatedAt: serverTimestamp()});
+  const acl = (uid, id, extra = {}) => ({schemaVersion: 1, trainerUid: uid, clientId: id,
+    state: 'unlinked', linkedUid: null, createdAt: serverTimestamp(), ...extra});
+  const gate = async (uid, enabled) => env.withSecurityRulesDisabled(async admin => {
+    await setDoc(doc(admin.firestore(), 'syncAccess', uid), {
+      enabled: true, trainerRoster: true, coachingWorkspace: enabled,
+      fractionalRepetitions: true, advancedMeasurements: true, healthRecords: true,
+      workoutEditing: true, workoutDeletion: true,
+    });
+  });
+  const body = uid => ({schemaVersion:1,ownerUid:uid,id:healthId,kind:'body',
+    date:'2025-01-03',notes:null,weightKg:82.5,bodyFatPercent:16.5,muscleMass:null,
+    muscleUnit:null,visceralFat:null,visceralUnit:null,waistCm:null,serverCreatedAt:serverTimestamp()});
+  const fitness = uid => ({schemaVersion:1,ownerUid:uid,id:fitnessId,kind:'fitness',
+    date:'2025-01-03',notes:null,testName:'KF1',maxSpeedKmh:12.5,vo2Max:42,
+    vo2Unit:'ml/kg/min',vo2Source:'measured',durationSeconds:75,serverCreatedAt:serverTimestamp()});
+  try {
+    await gate('A', false);
+    await gate('B', true);
+    await assertSucceeds(setDoc(roleDoc(a,'A'), role('A')));
+    await assertSucceeds(setDoc(roleDoc(b,'B'), role('B')));
+    for (const id of ids) await assertSucceeds(setDoc(roster(a,'A',id),client('A',id)));
+    await assertSucceeds(setDoc(roster(b,'B',ids[0]),client('B',ids[0])));
+    await assertFails(getDoc(subject(a,'A',ids[0])));
+    await assertFails(setDoc(subject(a,'A',ids[0]),acl('A',ids[0])));
+    await gate('A', true);
+    await assertSucceeds(getDoc(subject(a,'A',ids[0])));
+    await assertFails(setDoc(session(a,'A',ids[0]),workout('A',workoutId)));
+    await assertFails(setDoc(subject(a,'A','76'.repeat(16)),acl('A','76'.repeat(16))));
+    await assertFails(setDoc(subject(b,'A',ids[0]),acl('A',ids[0])));
+    await assertFails(setDoc(subject(a,'A',ids[0]),acl('A',ids[0],{linkedUid:'B'})));
+    for (const id of ids) await assertSucceeds(setDoc(subject(a,'A',id),acl('A',id)));
+    await assertSucceeds(setDoc(subject(b,'B',ids[0]),acl('B',ids[0])));
+    const xa = workout('A',workoutId,{schemaVersion:2});
+    xa.exercises[0].sets[0].repetitions=5.5;
+    await assertSucceeds(setDoc(session(a,'A',ids[0]), xa));
+    const xb = workout('A',workoutId,{schemaVersion:3});
+    xb.exercises[0].sets[0].durationSeconds=75;
+    await assertSucceeds(setDoc(session(a,'A',ids[1]), xb));
+    await assertSucceeds(setDoc(session(b,'B',ids[0]), workout('B',workoutId)));
+    assert.equal((await getDoc(session(a,'A',ids[0]))).data().exercises[0].sets[0].repetitions,5.5);
+    assert.equal((await getDoc(session(a,'A',ids[1]))).data().exercises[0].sets[0].durationSeconds,75);
+    assert.equal((await getDoc(completed(a,'A',workoutId))).exists(),false);
+    await assertSucceeds(setDoc(completed(a,'A',workoutId),workout('A',workoutId)));
+    await assertFails(getDoc(session(b,'A',ids[0])));
+    await assertFails(setDoc(session(b,'A',ids[0],'77'.repeat(16)),workout('A','77'.repeat(16))));
+    await assertFails(getDocs(query(collection(subject(b,'A',ids[0]),'workouts'),limit(50))));
+    await assertFails(getDocs(query(collectionGroup(a,'workouts'),limit(50))));
+    await assertFails(setDoc(session(a,'A',ids[0],'77'.repeat(16)),workout('B','77'.repeat(16))));
+    const {serverCreatedAt,...original}=(await getDoc(session(a,'A',ids[0]))).data();
+    const edit={schemaVersion:5,ownerUid:'A',id:workoutId,completedAtMs:original.completedAtMs,
+      revision:1,current:{...original,notes:'Synthetic coaching edit'},original,serverCreatedAt,serverEditedAt:serverTimestamp()};
+    await assertSucceeds(setDoc(session(a,'A',ids[0]),edit));
+    const editedId='78'.repeat(16);
+    const importedOriginal={...original,id:editedId};
+    const importedEdit={...edit,id:editedId,original:importedOriginal,
+      current:{...importedOriginal,notes:'Already-edited offline workout'},
+      serverCreatedAt:serverTimestamp(),serverEditedAt:serverTimestamp()};
+    await assertSucceeds(setDoc(session(a,'A',ids[0],editedId),importedEdit));
+    const edit2={...edit,revision:2,current:{...edit.current,notes:'Second revision'},serverEditedAt:serverTimestamp()};
+    await assertFails(setDoc(session(a,'A',ids[0]),{...edit2,original:{...original,notes:'Changed provenance'}}));
+    await assertSucceeds(setDoc(session(a,'A',ids[0]),edit2));
+    await assertFails(setDoc(session(a,'A',ids[0]),{...edit,serverEditedAt:serverTimestamp()}));
+    await assertSucceeds(setDoc(session(a,'A',ids[0]),{schemaVersion:4,ownerUid:'A',id:workoutId,completedAtMs:original.completedAtMs,serverDeletedAt:serverTimestamp()}));
+    assert.equal((await getDoc(completed(a,'A',workoutId))).data().schemaVersion,1);
+    await assertFails(setDoc(session(a,'A',ids[0]),xa));
+    await assertSucceeds(setDoc(health(a,'A',ids[0]),body('A')));
+    await assertSucceeds(setDoc(health(a,'A',ids[0],fitnessId),fitness('A')));
+    assert.equal((await getDoc(health(a,'A',ids[1]))).exists(),false);
+    await assertFails(getDoc(health(b,'A',ids[0])));
+    await assertFails(setDoc(health(a,'A',ids[1]),body('B')));
+    await assertFails(updateDoc(subject(a,'A',ids[0]),{state:'linked',linkedUid:'B'}));
+    await assertFails(deleteDoc(subject(a,'A',ids[0])));
+    await assertSucceeds(updateDoc(roster(a,'A',ids[0]),{archived:true,revision:1,updatedAt:serverTimestamp()}));
+    await assertFails(getDoc(session(a,'A',ids[0])));
+    await assertFails(setDoc(session(a,'A',ids[0],'77'.repeat(16)),workout('A','77'.repeat(16))));
+    await assertSucceeds(getDoc(session(a,'A',ids[1])));
+    await assertSucceeds(updateDoc(roster(a,'A',ids[0]),{archived:false,revision:2,updatedAt:serverTimestamp()}));
+    await assertSucceeds(getDoc(health(a,'A',ids[0])));
+    await gate('A', false);
+    await assertFails(getDoc(session(a,'A',ids[0])));
+    await assertSucceeds(getDoc(completed(a,'A',workoutId)));
+    await gate('A', true);
+    // Future linked subjects are deliberately unreadable by the old trainer reader.
+    await env.withSecurityRulesDisabled(async admin => {
+      await updateDoc(subject(admin.firestore(),'A',ids[0]),{state:'linked',linkedUid:'B'});
+    });
+    await assertFails(getDoc(subject(a,'A',ids[0])));
+    await assertFails(getDoc(health(a,'A',ids[0])));
+    await assertFails(getDoc(health(b,'A',ids[0])));
+  } finally {
+    await env.withSecurityRulesDisabled(async admin => {
+      const db=admin.firestore();
+      for (const uid of ['A','B']) {
+        for (const id of ids) {
+          await deleteDoc(session(db,uid,id));
+          await deleteDoc(session(db,uid,id,'78'.repeat(16)));
+          await deleteDoc(health(db,uid,id));
+          await deleteDoc(health(db,uid,id,fitnessId));
+          await deleteDoc(subject(db,uid,id));
+          await deleteDoc(roster(db,uid,id));
+        }
+        await deleteDoc(roleDoc(db,uid));
+      }
+      await deleteDoc(completed(db,'A',workoutId));
+    });
+    await setAdmission('A',true);
+    await setAdmission('B',true);
+  }
+});
+
+
+test('explicit consent atomically links exact subject, isolates personal data, and revokes future trainer access', async () => {
+  const a=clients.A, b=clients.B;
+  const c=env.authenticatedContext('C',{email:'C@example.test',email_verified:true}).firestore();
+  const id='81'.repeat(16), other='82'.repeat(16);
+  const token='83'.repeat(16), alternate='84'.repeat(16), expired='85'.repeat(16), cancelled='86'.repeat(16);
+  const sid='87'.repeat(16), additional='88'.repeat(16), editedId='8a'.repeat(16), healthId='8b'.repeat(16);
+
+  const role=(db,uid)=>doc(db,'trainerProfiles',uid);
+  const roster=(db,uid,cid)=>doc(role(db,uid),'clients',cid);
+  const subject=(db,uid,cid)=>doc(role(db,uid),'coachingSubjects',cid);
+  const invite=(db,t)=>doc(db,'coachingInvites',t);
+  const member=(db,uid,t)=>doc(db,'users',uid,'coachingMemberships',t);
+  const session=(db,uid,cid,wid=sid)=>doc(subject(db,uid,cid),'workouts',wid);
+  const health=(db,uid,cid)=>doc(subject(db,uid,cid),'healthRecords',healthId);
+  const body={schemaVersion:1,ownerUid:'A',id:healthId,kind:'body',
+    date:'2025-01-03',notes:null,weightKg:82.5,bodyFatPercent:16.5,muscleMass:null,
+    muscleUnit:null,visceralFat:null,visceralUnit:null,waistCm:null,serverCreatedAt:serverTimestamp()};
+
+  const gate=async(uid,link)=>env.withSecurityRulesDisabled(async ctx=>{
+    await setDoc(doc(ctx.firestore(),'syncAccess',uid),{enabled:true,trainerRoster:true,coachingWorkspace:true,
+      coachingLink:link, fractionalRepetitions:true, advancedMeasurements:true,healthRecords:true,
+      workoutEditing:true,workoutDeletion:true});
+  });
+  const start=(cid)=>({schemaVersion:1,trainerUid:'A',clientId:cid,state:'open',
+    createdAt:serverTimestamp(),expiresAt:Timestamp.fromMillis(Date.now()+3600000),claimedUid:null,claimedAt:null});
+  const claim=(db,uid,t,cid=id,opts={})=>{
+    const batch=writeBatch(db);
+    if(!opts.skipInvite) batch.update(invite(db,t),{state:'claimed',claimedUid:uid,claimedAt:serverTimestamp()});
+    if(!opts.skipSubject) batch.update(subject(db,'A',cid),{schemaVersion:2,state:'linked',linkedUid:uid,
+      inviteId:t,linkedAt:serverTimestamp(),revokedAt:null});
+    if(!opts.skipMember) batch.set(member(db,uid,t),{schemaVersion:1,clientUid:uid,trainerUid:'A',
+      clientId:cid,inviteId:t,linkedAt:serverTimestamp()});
+    return batch.commit();
+  };
+  try {
+    await gate('A',false); await gate('B',false); await gate('C',true);
+    await assertSucceeds(setDoc(role(a,'A'),{schemaVersion:1,ownerUid:'A',role:'trainer',createdAt:serverTimestamp()}));
+    for(const cid of [id,other]) {
+      await assertSucceeds(setDoc(roster(a,'A',cid),{schemaVersion:1,trainerUid:'A',id:cid,name:'Synthetic only',contact:'PRIVATE',notes:'PRIVATE',archived:false,revision:0,createdAt:serverTimestamp(),updatedAt:serverTimestamp()}));
+      await assertSucceeds(setDoc(subject(a,'A',cid),{schemaVersion:1,trainerUid:'A',clientId:cid,state:'unlinked',linkedUid:null,createdAt:serverTimestamp()}));
+    }
+    await assertSucceeds(setDoc(session(a,'A',id),workout('A',sid)));
+    await assertSucceeds(setDoc(health(a,'A',id),body));
+    await assertFails(getDoc(health(b,'A',id)));
+    await assertSucceeds(setDoc(completed(b,'B',sid),workout('B',sid)));
+    await assertFails(setDoc(invite(a,token),start(id)));
+    await gate('A',true);
+    for(const t of [token,alternate,cancelled]) await assertSucceeds(setDoc(invite(a,t),start(id)));
+    await assertFails(getDoc(invite(b,token)));
+    await gate('B',true);
+    await assertSucceeds(getDoc(invite(b,token)));
+    await assertFails(getDocs(query(collection(b,'coachingInvites'),limit(50))));
+    await assertFails(getDoc(subject(b,'A',id)));
+    await assertFails(getDoc(roster(b,'A',id)));
+    await assertFails(getDoc(session(b,'A',id)));
+    await assertFails(getDoc(completed(a,'B',sid)));
+    await assertSucceeds(updateDoc(invite(a,cancelled),{state:'cancelled'}));
+    await assertFails(getDoc(invite(b,cancelled)));
+    await assertFails(claim(b,'B',cancelled));
+    await env.withSecurityRulesDisabled(async ctx=>setDoc(invite(ctx.firestore(),expired),
+      {...start(id),createdAt:Timestamp.fromMillis(Date.now()-7200000),expiresAt:Timestamp.fromMillis(Date.now()-3600000)}));
+    await assertFails(getDoc(invite(b,expired)));
+    await assertFails(claim(b,'B',expired));
+    await assertFails(claim(b,'B',token,id,{skipInvite:true}));
+    await assertFails(claim(b,'B',token,id,{skipSubject:true}));
+    await assertFails(claim(b,'B',token,id,{skipMember:true}));
+    await assertFails(claim(c,'B',token));
+    await assertFails(claim(a,'A',token));
+    await assertFails(claim(b,'B',token,other));
+    await assertSucceeds(runTransaction(b,async tx=>{
+      const existing=await tx.get(member(b,'B',token));
+      assert.equal(existing.exists(),false);
+      const inv=(await tx.get(invite(b,token))).data();
+      assert.equal(inv.clientId,id);
+      tx.update(invite(b,token),{state:'claimed',claimedUid:'B',claimedAt:serverTimestamp()});
+      tx.update(subject(b,'A',id),{schemaVersion:2,state:'linked',linkedUid:'B',inviteId:token,
+        linkedAt:serverTimestamp(),revokedAt:null});
+      tx.set(member(b,'B',token),{schemaVersion:1,clientUid:'B',trainerUid:'A',clientId:id,inviteId:token,linkedAt:serverTimestamp()});
+    }));
+    await assertFails(getDoc(invite(c,alternate)));
+    await assertSucceeds(getDoc(health(b,'A',id)));
+    await assertFails(getDoc(health(c,'A',id)));
+    await assertFails(setDoc(health(b,'A',other),body));
+    await gate('B',false);
+    await assertFails(getDoc(health(b,'A',id)));
+    await assertFails(getDoc(session(b,'A',id)));
+    await gate('B',true);
+    await gate('A',false);
+    await assertFails(getDoc(session(a,'A',id)));
+    await assertSucceeds(getDoc(session(b,'A',id)));
+    await gate('A',true);
+
+    assert.equal((await getDoc(member(b,'B',token))).data().clientId,id);
+    assert.equal((await getDoc(subject(b,'A',id))).data().linkedUid,'B');
+    assert.equal((await getDoc(session(b,'A',id))).data().ownerUid,'A');
+    assert.equal((await getDoc(completed(b,'B',sid))).data().ownerUid,'B');
+    await assertFails(getDoc(member(c,'B',token)));
+    await assertFails(getDoc(session(c,'A',id)));
+    await assertFails(getDoc(session(b,'A',other)));
+    await assertFails(getDoc(roster(b,'A',id)));
+    await assertFails(getDocs(query(collectionGroup(b,'workouts'),limit(50))));
+    await assertFails(claim(c,'C',alternate));
+    await assertFails(claim(b,'B',token));
+    await assertFails(setDoc(session(b,'A',id,additional),workout('A',additional)));
+    await assertSucceeds(setDoc(session(a,'A',id,additional),workout('A',additional)));
+    await assertSucceeds(getDoc(session(b,'A',id,additional)));
+    const {serverCreatedAt,...original}=(await getDoc(session(a,'A',id,additional))).data();
+    const edit={schemaVersion:5,ownerUid:'A',id:additional,completedAtMs:original.completedAtMs,
+      revision:1,current:{...original,notes:'Linked edit'},original,serverCreatedAt,serverEditedAt:serverTimestamp()};
+    await assertSucceeds(setDoc(session(a,'A',id,additional),edit));
+    await assertSucceeds(setDoc(session(a,'A',id,additional),{...edit,revision:2,
+      current:{...edit.current,notes:'Linked revision 2'},serverEditedAt:serverTimestamp()}));
+    const editedOriginal={...original,id:editedId};
+    await assertSucceeds(setDoc(session(a,'A',id,editedId),{...edit,id:editedId,original:editedOriginal,
+      current:{...editedOriginal,notes:'Linked offline edit'},serverCreatedAt:serverTimestamp(),serverEditedAt:serverTimestamp()}));
+    assert.equal((await getDoc(session(b,'A',id,additional))).data().revision,2);
+    assert.equal((await getDoc(session(b,'A',id,editedId))).data().original.id,editedId);
+
+    await assertSucceeds(updateDoc(subject(b,'A',id),{state:'revoked',revokedAt:serverTimestamp()}));
+    await assertFails(getDoc(session(a,'A',id)));
+    assert.equal((await getDoc(subject(a,'A',id))).data().state,'revoked');
+    await assertFails(setDoc(session(a,'A',id,'89'.repeat(16)),workout('A','89'.repeat(16))));
+    await assertSucceeds(getDoc(session(b,'A',id)));
+    await assertSucceeds(getDoc(health(b,'A',id)));
+    await assertFails(getDoc(health(a,'A',id)));
+    assert.equal((await getDoc(subject(b,'A',id))).data().state,'revoked');
+    await assertFails(updateDoc(subject(b,'A',id),{state:'linked',revokedAt:null}));
+    await assertFails(claim(c,'C',alternate));
+  } finally {
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const db=ctx.firestore();
+      for(const cid of [id,other]) {
+        for(const wid of [sid,additional,editedId,'89'.repeat(16)]) await deleteDoc(session(db,'A',cid,wid));
+        await deleteDoc(health(db,'A',cid));
+        await deleteDoc(subject(db,'A',cid)); await deleteDoc(roster(db,'A',cid));
+      }
+      for(const t of [token,alternate,expired,cancelled]) {
+        await deleteDoc(invite(db,t)); for(const uid of ['A','B','C']) await deleteDoc(member(db,uid,t));
+      }
+      await deleteDoc(role(db,'A')); await deleteDoc(completed(db,'B',sid));
+      await deleteDoc(doc(db,'syncAccess','C'));
+    });
+    await setAdmission('A',true); await setAdmission('B',true);
+  }
 });

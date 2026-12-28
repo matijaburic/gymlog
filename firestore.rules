@@ -164,6 +164,289 @@ service cloud.firestore {
         && ((d.kind == 'body' && bodyFields(d)) || (d.kind == 'fitness' && fitnessFields(d)));
     }
 
+    // Role choice never grants access to other accounts. This is a separate
+    // opt-in pilot capability, default-off until reviewed readers are ready.
+    function rosterEnabled(uid) {
+      return admitted(uid)
+        && get(/databases/$(database)/documents/syncAccess/$(uid)).data.get('trainerRoster', false) == true;
+    }
+
+    function trainerOwner(uid) {
+      let role = get(/databases/$(database)/documents/trainerProfiles/$(uid)).data;
+      return rosterEnabled(uid)
+        && role.schemaVersion == 1 && role.ownerUid == uid && role.role == 'trainer';
+    }
+
+    // Match Dart String.trim() boundaries: Unicode White_Space and BOM.
+    // Dot-all preserves legitimate multiline notes. Optional fields are null
+    // or canonical nonempty text; never whitespace-only padding.
+    function canonicalClientText(s, max) {
+      return s is string && s.size() > 0 && s.size() <= max
+        && s.matches('(?s)^[^\\x{0009}-\\x{000D}\\x{0020}\\x{0085}\\x{00A0}\\x{1680}\\x{2000}-\\x{200A}\\x{2028}\\x{2029}\\x{202F}\\x{205F}\\x{3000}\\x{FEFF}](?:.*[^\\x{0009}-\\x{000D}\\x{0020}\\x{0085}\\x{00A0}\\x{1680}\\x{2000}-\\x{200A}\\x{2028}\\x{2029}\\x{202F}\\x{205F}\\x{3000}\\x{FEFF}])?$');
+    }
+
+    function validClient(uid, clientId) {
+      let d = request.resource.data;
+      let fields = ['schemaVersion', 'trainerUid', 'id', 'name', 'contact', 'notes',
+        'archived', 'revision', 'createdAt', 'updatedAt'];
+      return d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+        && d.schemaVersion is int && d.schemaVersion == 1
+        && d.trainerUid == uid && d.id == clientId && clientId.matches('^[0-9a-f]{32}$')
+        && canonicalClientText(d.name, 120)
+        && (d.contact == null || canonicalClientText(d.contact, 200))
+        && (d.notes == null || canonicalClientText(d.notes, 2000))
+        && d.archived is bool && d.revision is int
+        && d.revision >= 0 && d.revision <= 9007199254740991
+        && d.createdAt is timestamp && d.updatedAt == request.time;
+    }
+
+    function coachingTrainerActive(uid, clientId) {
+      let access = get(/databases/$(database)/documents/syncAccess/$(uid)).data;
+      let role = get(/databases/$(database)/documents/trainerProfiles/$(uid)).data;
+      let client = get(/databases/$(database)/documents/trainerProfiles/$(uid)/clients/$(clientId)).data;
+      return access.enabled == true
+        && access.get('trainerRoster', false) == true
+        && access.get('coachingWorkspace', false) == true
+        && role.schemaVersion == 1 && role.ownerUid == uid && role.role == 'trainer'
+        && client.schemaVersion == 1 && client.trainerUid == uid
+        && client.id == clientId && client.archived == false;
+    }
+
+    function coachingClientActive(uid, clientId) {
+      return verifiedOwner(uid) && coachingTrainerActive(uid, clientId);
+    }
+
+    function validUnlinkedSubject(d, uid, clientId) {
+      let keys = ['schemaVersion', 'trainerUid', 'clientId', 'state', 'linkedUid', 'createdAt'];
+      return d.keys().hasAll(keys) && d.keys().hasOnly(keys)
+        && d.schemaVersion is int && d.schemaVersion == 1
+        && d.trainerUid == uid && d.clientId == clientId
+        && clientId.matches('^[0-9a-f]{32}$')
+        && d.state == 'unlinked' && d.linkedUid == null && d.createdAt is timestamp;
+    }
+
+    function linkGate(uid) {
+      let access = get(/databases/$(database)/documents/syncAccess/$(uid)).data;
+      return access.enabled == true && access.get('coachingLink', false) == true;
+    }
+
+    function linkActor(uid) {
+      return verifiedOwner(uid) && linkGate(uid);
+    }
+
+    function subjectPath(uid, clientId) {
+      return /databases/$(database)/documents/trainerProfiles/$(uid)/coachingSubjects/$(clientId);
+    }
+
+    function invitePath(token) {
+      return /databases/$(database)/documents/coachingInvites/$(token);
+    }
+
+    function membershipPath(uid, token) {
+      return /databases/$(database)/documents/users/$(uid)/coachingMemberships/$(token);
+    }
+
+    function validLinkedSubject(d, uid, clientId) {
+      let keys = ['schemaVersion', 'trainerUid', 'clientId', 'state', 'linkedUid',
+        'createdAt', 'inviteId', 'linkedAt', 'revokedAt'];
+      return d.keys().hasAll(keys) && d.keys().hasOnly(keys)
+        && d.schemaVersion is int && d.schemaVersion == 2
+        && d.trainerUid == uid && d.clientId == clientId
+        && clientId.matches('^[0-9a-f]{32}$')
+        && d.linkedUid is string && d.linkedUid != uid
+        && d.inviteId is string && d.inviteId.matches('^[0-9a-f]{32}$')
+        && d.createdAt is timestamp && d.linkedAt is timestamp
+        && ((d.state == 'linked' && d.revokedAt == null)
+          || (d.state == 'revoked' && d.revokedAt is timestamp));
+    }
+
+    function coachMayReadSubject(d, uid, clientId) {
+      return d.schemaVersion == 1
+        ? validUnlinkedSubject(d, uid, clientId)
+        : linkGate(uid) && validLinkedSubject(d, uid, clientId) && d.state == 'linked';
+    }
+
+    function coachingAllowed(uid, clientId) {
+      let subject = get(subjectPath(uid, clientId)).data;
+      return coachingClientActive(uid, clientId)
+        && coachMayReadSubject(subject, uid, clientId);
+    }
+
+    function linkedClientReader(d, uid, clientId) {
+      return request.auth != null && linkActor(request.auth.uid)
+        && validLinkedSubject(d, uid, clientId) && d.linkedUid == request.auth.uid;
+    }
+
+    function linkedClientRead(uid, clientId) {
+      return linkedClientReader(get(subjectPath(uid, clientId)).data, uid, clientId);
+    }
+
+    function validInvitation(d, token) {
+      let fields = ['schemaVersion','trainerUid','clientId','state','createdAt',
+        'expiresAt','claimedUid','claimedAt'];
+      return token.matches('^[0-9a-f]{32}$') && d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+        && d.schemaVersion is int && d.schemaVersion == 1
+        && d.trainerUid is string && d.clientId is string
+        && d.clientId.matches('^[0-9a-f]{32}$')
+        && d.createdAt is timestamp && d.expiresAt is timestamp
+        && d.expiresAt > d.createdAt
+        && ((d.state in ['open','cancelled'] && d.claimedUid == null && d.claimedAt == null)
+          || (d.state == 'claimed' && d.claimedUid is string && d.claimedUid != d.trainerUid
+            && d.claimedAt is timestamp));
+    }
+
+    function openInvitation(d, token) {
+      return validInvitation(d, token) && d.state == 'open' && d.expiresAt > request.time
+        && linkGate(d.trainerUid) && coachingTrainerActive(d.trainerUid, d.clientId)
+        && validUnlinkedSubject(get(subjectPath(d.trainerUid,d.clientId)).data,d.trainerUid,d.clientId);
+    }
+
+    function validMembership(m, uid, token, trainer, clientId) {
+      let keys = ['schemaVersion','clientUid','trainerUid','clientId','inviteId','linkedAt'];
+      return m.keys().hasAll(keys) && m.keys().hasOnly(keys)
+        && m.schemaVersion is int && m.schemaVersion == 1
+        && m.clientUid == uid && m.trainerUid == trainer && m.clientId == clientId
+        && m.inviteId == token && m.linkedAt == request.time;
+    }
+
+    // Every one of the three atomic claim writes validates the same
+    // authoritative before/after relationship and the exact authenticated
+    // claimant. No partial claim, arbitrary UID or replay can succeed.
+    function claimConsistent(token, trainer, clientId, claimant) {
+      let beforeInvite = get(invitePath(token)).data;
+      let afterInvite = getAfter(invitePath(token)).data;
+      let beforeSubject = get(subjectPath(trainer, clientId)).data;
+      let afterSubject = getAfter(subjectPath(trainer, clientId)).data;
+      let member = getAfter(membershipPath(claimant, token)).data;
+      return claimant != trainer && linkActor(claimant)
+        && openInvitation(beforeInvite, token)
+        && beforeInvite.trainerUid == trainer && beforeInvite.clientId == clientId
+        && validUnlinkedSubject(beforeSubject, trainer, clientId)
+        && afterInvite.diff(beforeInvite).affectedKeys().hasOnly(['state','claimedUid','claimedAt'])
+        && afterInvite.state == 'claimed' && afterInvite.claimedUid == claimant
+        && afterInvite.claimedAt == request.time
+        && validLinkedSubject(afterSubject, trainer, clientId)
+        && afterSubject.state == 'linked' && afterSubject.linkedUid == claimant
+        && afterSubject.inviteId == token && afterSubject.linkedAt == request.time
+        && afterSubject.createdAt == beforeSubject.createdAt
+        && !exists(membershipPath(claimant, token))
+        && validMembership(member, claimant, token, trainer, clientId);
+    }
+
+    match /coachingInvites/{token} {
+      // Possession of a cryptographically random token allows preview only
+      // while open, not listing, reading roster notes, or reading workouts.
+      allow get: if (resource != null && validInvitation(resource.data, token)
+          && linkActor(resource.data.trainerUid))
+        || (request.auth != null && resource != null && linkActor(request.auth.uid)
+          && request.auth.uid != resource.data.trainerUid
+          && openInvitation(resource.data, token));
+      allow create: if validInvitation(request.resource.data, token)
+        && linkActor(request.resource.data.trainerUid)
+        && coachingTrainerActive(request.resource.data.trainerUid, request.resource.data.clientId)
+        && validUnlinkedSubject(get(subjectPath(request.resource.data.trainerUid, request.resource.data.clientId)).data,
+          request.resource.data.trainerUid, request.resource.data.clientId)
+        && request.resource.data.state == 'open' && request.resource.data.createdAt == request.time
+        && request.resource.data.expiresAt <= request.time + duration.value(24, 'h');
+      allow update: if (linkActor(resource.data.trainerUid)
+          && validInvitation(resource.data, token) && resource.data.state == 'open'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state'])
+          && request.resource.data.state == 'cancelled')
+        || (request.auth != null && claimConsistent(token, resource.data.trainerUid,
+          resource.data.clientId, request.auth.uid));
+    }
+
+    match /users/{uid}/coachingMemberships/{token} {
+      allow get: if linkActor(uid);
+      allow list: if linkActor(uid) && request.query.limit <= 50;
+      allow create: if token.matches('^[0-9a-f]{32}$')
+        && claimConsistent(token, request.resource.data.trainerUid, request.resource.data.clientId, uid);
+      // Immutable receipt; no write, delete or collection-group access.
+    }
+
+    match /trainerProfiles/{uid} {
+      allow get: if rosterEnabled(uid);
+      allow create: if rosterEnabled(uid)
+        && request.resource.data.keys().hasAll(['schemaVersion', 'ownerUid', 'role', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['schemaVersion', 'ownerUid', 'role', 'createdAt'])
+        && request.resource.data.schemaVersion is int && request.resource.data.schemaVersion == 1
+        && request.resource.data.ownerUid == uid && request.resource.data.role == 'trainer'
+        && request.resource.data.createdAt == request.time;
+
+      match /clients/{clientId} {
+        allow get: if trainerOwner(uid);
+        allow list: if trainerOwner(uid) && request.query.limit <= 50;
+        allow create: if trainerOwner(uid) && validClient(uid, clientId)
+          && !request.resource.data.archived && request.resource.data.revision == 0
+          && request.resource.data.createdAt == request.time;
+        allow update: if trainerOwner(uid) && validClient(uid, clientId)
+          && resource.data.schemaVersion == 1
+          && resource.data.trainerUid == uid && resource.data.id == clientId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && resource.data.revision is int
+          && request.resource.data.revision == resource.data.revision + 1;
+        // No physical delete, account link, child access, or collection-group grant.
+      }
+
+      // Immutable subject authorization record. The roster retains private
+      // contact/notes. Future linking must explicitly replace this ACL in a
+      // separately reviewed consent transaction; old readers fail closed.
+      match /coachingSubjects/{clientId} {
+        allow get: if (coachingClientActive(uid, clientId)
+          && (resource == null || coachMayReadSubject(resource.data, uid, clientId)
+            || (linkGate(uid) && validLinkedSubject(resource.data,uid,clientId)
+              && resource.data.state == 'revoked')))
+          || (resource != null && linkedClientReader(resource.data, uid, clientId));
+        allow create: if coachingClientActive(uid, clientId)
+          && validUnlinkedSubject(request.resource.data, uid, clientId)
+          && request.resource.data.createdAt == request.time;
+        allow update: if (request.auth != null && request.resource.data.schemaVersion == 2
+          && claimConsistent(request.resource.data.inviteId, uid, clientId, request.auth.uid))
+          || (linkedClientReader(resource.data, uid, clientId)
+            && resource.data.state == 'linked'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state','revokedAt'])
+            && request.resource.data.state == 'revoked'
+            && request.resource.data.revokedAt == request.time);
+
+        match /workouts/{sessionId} {
+          allow get: if coachingAllowed(uid, clientId) || linkedClientRead(uid, clientId);
+          allow list: if (coachingAllowed(uid, clientId) || linkedClientRead(uid, clientId)) && request.query.limit <= 50;
+          // Route exact wire versions before evaluating their validators.
+          // This avoids spending the Rules expression budget on irrelevant
+          // edit/deletion branches for the same operation.
+          allow create: if coachingAllowed(uid, clientId)
+            && (request.resource.data.schemaVersion in [1, 2, 3]
+              ? validWorkout(uid, sessionId)
+              : (request.resource.data.schemaVersion == 4
+                ? deletionEnabled(uid) && validDeletion(uid, sessionId)
+                : request.resource.data.schemaVersion == 5
+                  && editingEnabled(uid) && validEdit(uid, sessionId)
+                  && request.resource.data.revision == 1
+                  && request.resource.data.serverCreatedAt == request.time
+                  && gatedMeasurementVersion(uid, request.resource.data.original.schemaVersion)));
+          allow update: if coachingAllowed(uid, clientId)
+            && (request.resource.data.schemaVersion == 4
+              ? deletionEnabled(uid) && validDeletion(uid, sessionId)
+                && resource.data.schemaVersion in [1, 2, 3, 5]
+                && resource.data.ownerUid == uid && resource.data.id == sessionId
+                && resource.data.completedAtMs == request.resource.data.completedAtMs
+              : request.resource.data.schemaVersion == 5
+                && editingEnabled(uid) && validEdit(uid, sessionId)
+                && editSuccessor(uid, sessionId));
+        }
+
+        match /healthRecords/{recordId} {
+          allow get: if (coachingAllowed(uid, clientId) && healthEnabled(uid))
+            || (linkedClientRead(uid, clientId) && healthEnabled(request.auth.uid));
+          allow list: if ((coachingAllowed(uid, clientId) && healthEnabled(uid))
+            || (linkedClientRead(uid, clientId) && healthEnabled(request.auth.uid)))
+            && request.query.limit <= 50;
+          allow create: if coachingAllowed(uid, clientId) && healthEnabled(uid)
+            && validHealth(uid, recordId);
+        }
+      }
+    }
+
     match /users/{uid}/healthRecords/{recordId} {
       allow get: if healthEnabled(uid);
       allow list: if healthEnabled(uid) && request.query.limit <= 50;

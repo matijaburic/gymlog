@@ -1,0 +1,645 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gymlog/app/gym_log.dart';
+import 'package:gymlog/core/backend.dart';
+import 'package:gymlog/features/health/health_record.dart';
+import 'package:gymlog/features/health/health_store.dart';
+import 'package:gymlog/features/health/health_sync.dart';
+import 'package:gymlog/features/progress/progress_chart.dart';
+import 'package:gymlog/features/sync/account_controller.dart';
+import 'package:gymlog/features/sync/sync_backend.dart';
+import 'package:gymlog/features/sync/workout_sync.dart';
+import 'package:gymlog/features/trainer/coaching_subject.dart';
+import 'package:gymlog/features/trainer/trainer_roster.dart';
+import 'package:gymlog/features/workout/storage/workout_store.dart';
+import 'package:gymlog/features/workout/workout_repository.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'health_records_test.dart' show TestHealthRemote;
+import 'support/memory_workout_store.dart';
+import 'support/memory_registration_role_store.dart';
+
+import 'package:gymlog/features/profile/registration_role.dart';
+
+import 'widget_test.dart' show input, tapVisible;
+import 'workout_sync_test.dart' show FakeAccounts, FakeRemote;
+
+const _env = 'emulator';
+const _project = 'demo-gymlog';
+final _a = ClientProfile(id: 'a' * 32, name: 'Synthetic client A');
+final _b = ClientProfile(id: 'b' * 32, name: 'Synthetic client B');
+
+void main() {
+  test('coaching storage keys cannot collide with personal or other actors/clients', () {
+    final subject = CoachingSubject(
+      trainerUid: 'trainer',
+      clientId: _a.id,
+      name: _a.name,
+    );
+    final second = CoachingSubject(
+      trainerUid: 'trainer',
+      clientId: _b.id,
+      name: _b.name,
+    );
+    final otherTrainer = CoachingSubject(
+      trainerUid: 'other',
+      clientId: _a.id,
+      name: _a.name,
+    );
+    final keys = {
+      accountStorageKey(_env, _project, 'trainer'),
+      subject.scopeKey(_env, _project),
+      second.scopeKey(_env, _project),
+      otherTrainer.scopeKey(_env, _project),
+      subject.scopeKey('firebase', _project),
+      subject.scopeKey(_env, 'other-project'),
+      healthStorageKey(_env, _project, 'trainer'),
+      'health-v1:${subject.scopeKey(_env, _project)}',
+    };
+    expect(keys.length, 8);
+    expect(
+      () => CoachingSubject(
+        trainerUid: 'trainer',
+        clientId: '../personal',
+        name: 'Synthetic',
+      ),
+      throwsFormatException,
+    );
+  });
+
+  testWidgets(
+    'Real editor, previous workout, health and personal draft remain subject isolated',
+    (tester) async {
+      final auth = _Auth();
+      final personal = _Remote();
+      final stores = <String, MemoryWorkoutStore>{};
+      await _open(tester, auth, personal, stores);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(GymLog)),
+      );
+      await _nav(tester, 'Trening');
+      await _startBench(tester);
+      await tester.enterText(input('kg'), '40');
+      await tester.enterText(input('1'), '6');
+      await tester.pumpAndSettle();
+      final personalKey = accountStorageKey(_env, _project, 'A');
+      final originalDraft = await stores[personalKey]!.readDraft();
+
+      await _choose(tester, _a);
+      expect(find.text('Klijent: ${_a.name}'), findsOneWidget);
+      expect(find.text('Započni trening'), findsOneWidget);
+      final accessA = container.read(workoutAccessProvider)!;
+      final keyA = accessA.coaching!.scopeKey(_env, _project);
+      expect(accessA.uid, 'A'); // Auth actor never becomes a client ID.
+      await _startBench(tester);
+      await tester.enterText(input('kg'), '65');
+      await tester.enterText(input('1'), '5,5');
+      await tester.enterText(input('2'), '7');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.text('Završi trening'));
+      final historyA = await LocalWorkoutRepository(store: stores[keyA])
+          .loadHistory();
+      expect(
+        historyA.single.exercises.single.sets.map((set) => set.repetitions),
+        [5.5, 7],
+      );
+      expect(historyA.single.exercises.single.sets.first.weightKg, 65);
+      expect(
+        auth.remotes[_a.id]!.data['A']!.values.single!.id,
+        historyA.single.id,
+      );
+      expect(personal.data['A']?.isNotEmpty ?? false, isFalse);
+      expect(await stores[personalKey]!.readDraft(), originalDraft);
+
+      await _nav(tester, 'Napredak');
+      await tapVisible(tester, find.text('Odaberi vježbu'));
+      await tester.enterText(input('Pretraži vježbe'), 'Bench press');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.byKey(const ValueKey('bench-press')));
+      expect(find.text('65 kg · 12,5 pon. ukupno'), findsOneWidget);
+      final chart = tester.widget<ProgressChart>(
+        find.byWidgetPredicate((w) => w is ProgressChart && w.repetitions),
+      );
+      expect(chart.points.single.totalRepetitions, 12.5);
+      await tapVisible(tester, find.text('Mjerenja'));
+      await tapVisible(tester, find.text('Dodaj mjerenje'));
+      await tester.enterText(input('Tjelesna težina (kg)'), '82,5');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.text('Spremi zapis'));
+      expect(
+        auth.remotes[_a.id]!.health.data['A']!.values.single!.number(
+          'weightKg',
+        ),
+        82.5,
+      );
+      expect(stores.containsKey('health-v1:$keyA'), isTrue);
+      expect(personal.health.data['A'], isNull);
+
+      await tapVisible(
+        tester,
+        find.byKey(const ValueKey('coaching-return-personal')),
+      );
+      await _nav(tester, 'Trening');
+      expect(tester.widget<TextField>(input('kg')).controller!.text, '40');
+      expect(tester.widget<TextField>(input('1')).controller!.text, '6');
+      expect(accessA.closed, isTrue);
+
+      await _choose(tester, _b);
+      expect(find.text('Klijent: ${_b.name}'), findsOneWidget);
+      final accessB = container.read(workoutAccessProvider)!;
+      final keyB = accessB.coaching!.scopeKey(_env, _project);
+      expect(keyB, isNot(keyA));
+      await _startBench(tester);
+      expect(tester.widget<TextField>(input('kg')).controller!.text, isEmpty);
+      expect(tester.widget<TextField>(input('1')).controller!.text, isEmpty);
+      await tester.enterText(input('kg'), '55');
+      await tester.enterText(input('1'), '9');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.text('Završi trening'));
+      final historyB = await LocalWorkoutRepository(store: stores[keyB])
+          .loadHistory();
+      expect(historyB.single.exercises.single.sets.single.repetitions, 9);
+      expect(
+        auth.remotes[_b.id]!.data['A']!.values.single!.id,
+        historyB.single.id,
+      );
+      await _nav(tester, 'Napredak');
+      await tapVisible(tester, find.text('Mjerenja'));
+      expect(find.text('Zadnje mjerenje: 82,5 kg'), findsNothing);
+      expect(auth.remotes[_b.id]!.health.data['A'], isNull);
+
+      // A fresh device has an empty coaching data store. Reopening the exact
+      // subject recovers its remote workout (not B's or personal data).
+      stores.remove(keyA);
+      stores.remove('health-v1:$keyA');
+      await _choose(tester, _a);
+      expect(accessB.closed, isTrue);
+      expect(find.text('Klijent: ${_a.name}'), findsOneWidget);
+      await _startBench(tester);
+      expect(tester.widget<TextField>(input('kg')).controller!.text, '65');
+      expect(tester.widget<TextField>(input('1')).controller!.text, '5,5');
+      expect(tester.widget<TextField>(input('2')).controller!.text, '7');
+      await _nav(tester, 'Napredak');
+      await tapVisible(tester, find.text('Mjerenja'));
+      expect(find.text('Zadnje mjerenje: 82,5 kg'), findsOneWidget);
+      await _nav(tester, 'Trening');
+      final activeA = container.read(workoutAccessProvider)!;
+      auth.emit('B');
+      await tester.pumpAndSettle();
+      expect(activeA.closed, isTrue);
+      expect(find.text('Klijent: ${_a.name}'), findsNothing);
+      expect(input('kg'), findsNothing);
+      expect(container.read(coachingWorkspaceProvider), isNull);
+      expect(await stores[personalKey]!.readDraft(), originalDraft);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Failed subject authorization hides only the coaching scope, never silently falls back',
+    (tester) async {
+      final auth = _Auth();
+      final personal = _Remote();
+      final stores = <String, MemoryWorkoutStore>{};
+      await _open(tester, auth, personal, stores);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(GymLog)),
+      );
+      final own = container.read(personalWorkoutAccessProvider)!;
+      await _choose(tester, _a);
+      final access = container.read(workoutAccessProvider)!;
+      auth.remotes[_a.id]!.denied = true;
+      final sync = container.read(workoutSyncProvider)!;
+      await sync.request(reconcile: true, deliberate: true);
+      await tester.pumpAndSettle();
+      expect(access.closed, isTrue);
+      expect(container.read(workoutAccessProvider), isNull);
+      expect(container.read(personalWorkoutAccessProvider), same(own));
+      expect(own.closed, isFalse);
+      expect(
+        find.text('Klijentski radni prostor nije dostupan'),
+        findsOneWidget,
+      );
+      await tapVisible(
+        tester,
+        find.byKey(const ValueKey('coaching-return-personal')),
+      );
+      expect(container.read(workoutAccessProvider), same(own));
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'A delayed coaching authorization cannot open under another account',
+    (tester) async {
+      final auth = _Auth();
+      final personal = _Remote();
+      final stores = <String, MemoryWorkoutStore>{};
+      await _open(tester, auth, personal, stores);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(GymLog)),
+      );
+      auth.holdOpen = Completer<void>();
+      await _choose(tester, _a);
+      expect(auth.openCalls, 1);
+      auth.emit('B');
+      await tester.pumpAndSettle();
+      auth.holdOpen!.complete();
+      await tester.pumpAndSettle();
+      expect(container.read(coachingWorkspaceProvider), isNull);
+      expect(container.read(workoutAccessProvider)?.uid, 'B');
+      expect(auth.remotes, isEmpty);
+      expect(find.text('Klijent: ${_a.name}'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'Client draft stays durable when admission refresh cannot reach server',
+    (tester) async {
+      final auth = _Auth();
+      final personal = _Remote();
+      final stores = <String, MemoryWorkoutStore>{};
+      await _open(tester, auth, personal, stores);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(GymLog)),
+      );
+      await _choose(tester, _a);
+      final selected = container.read(workoutAccessProvider)!;
+      final key = selected.coaching!.scopeKey(_env, _project);
+      await _startBench(tester);
+      final held = Completer<void>();
+      stores[key]!.holdWrites = held;
+      await tester.enterText(input('kg'), '62,5');
+      await tester.pump(); // First captured snapshot is blocked in storage.
+      await tester.enterText(input('1'), '8,5');
+      await tester.pump(); // Newer accepted snapshot waits behind it.
+      auth.offline = true;
+      await container.read(accountProvider.notifier).refresh(deliberate: true);
+      await tester.pumpAndSettle();
+      expect(container.read(accountProvider).status, AccountStatus.offline);
+      expect(selected.closed, isTrue);
+      expect(container.read(workoutAccessProvider), isNull);
+      expect(
+        find.text('Klijentski radni prostor nije dostupan'),
+        findsOneWidget,
+      );
+      await tapVisible(
+        tester,
+        find.byKey(const ValueKey('coaching-return-personal')),
+      );
+      expect(container.read(workoutAccessProvider)?.coaching, isNull);
+      expect(container.read(workoutAccessProvider)?.uid, 'A');
+      auth.offline = false;
+      await container.read(accountProvider.notifier).refresh(deliberate: true);
+      await tester.pumpAndSettle();
+      await _choose(tester, _a);
+      // The new activation must not read the previous partial committed
+      // draft while its retired controller still has an outstanding write.
+      expect(container.read(workoutAccessProvider)?.coaching, isNull);
+      held.complete();
+      await tester.pumpAndSettle();
+      expect(container.read(workoutAccessProvider)?.coaching?.clientId, _a.id);
+      expect(tester.widget<TextField>(input('kg')).controller!.text, '62,5');
+      expect(tester.widget<TextField>(input('1')).controller!.text, '8,5');
+      final draft = await stores[key]!.readDraft();
+      await _nav(tester, 'Profil');
+      await tapVisible(tester, find.text('Odjavi se'));
+      expect(container.read(coachingWorkspaceProvider), isNull);
+      expect(container.read(workoutAccessProvider), isNull);
+      expect(find.text('Klijent: ${_a.name}'), findsNothing);
+      expect(await stores[key]!.readDraft(), draft);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'Retired storage failure remains visible only to its actor and retries original draft',
+    (tester) async {
+      final auth = _Auth();
+      final stores = <String, MemoryWorkoutStore>{};
+      await _open(tester, auth, _Remote(), stores);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(GymLog)),
+      );
+      await _choose(tester, _a);
+      final key = container.read(workoutAccessProvider)!.coachingKey!;
+      final local = stores[key]!;
+      await _startBench(tester);
+      final held = Completer<void>();
+      local.holdWrites = held;
+      await tester.enterText(input('kg'), '62,5');
+      await tester.pump();
+      await tester.enterText(input('1'), '8,5');
+      await tester.pump();
+      auth.offline = true;
+      await container.read(accountProvider.notifier).refresh(deliberate: true);
+      await tester.pumpAndSettle();
+      await tapVisible(
+        tester,
+        find.byKey(const ValueKey('coaching-return-personal')),
+      );
+      expect(container.read(workoutAccessProvider)?.coaching, isNull);
+      expect(
+        find.text('Spremaju se zadnji unosi klijentskog treninga.'),
+        findsOneWidget,
+      );
+      local.failWrites = true;
+      held.complete();
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Neki unosi klijentskog treninga nisu spremljeni.'),
+        findsOneWidget,
+      );
+      auth.offline = false;
+      auth.emit('B');
+      await tester.pumpAndSettle();
+      expect(container.read(workoutAccessProvider)?.uid, 'B');
+      expect(
+        find.text('Neki unosi klijentskog treninga nisu spremljeni.'),
+        findsNothing,
+      );
+      auth.emit('A');
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Neki unosi klijentskog treninga nisu spremljeni.'),
+        findsOneWidget,
+      );
+      final calls = auth.openCalls;
+      local.failWrites = false;
+      await tapVisible(tester, find.text('Pokušaj ponovno spremiti unose'));
+      expect(
+        find.text('Neki unosi klijentskog treninga nisu spremljeni.'),
+        findsNothing,
+      );
+      expect(auth.openCalls, calls);
+      final draft = (await LocalWorkoutRepository(
+        store: local,
+      ).loadDraft()).draft!;
+      expect(
+        draft.compactInputs[draft.session.exercises.single.exerciseId]?.weight,
+        '62,5',
+      );
+      expect(draft.session.exercises.single.sets.single.repetitions, 8.5);
+      expect(container.read(workoutAccessProvider)?.coaching, isNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Reopening waits for retired draft before fresh live subject authorization',
+    (tester) async {
+      final auth = _Auth();
+      final stores = <String, MemoryWorkoutStore>{};
+      await _open(tester, auth, _Remote(), stores);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(GymLog)),
+      );
+      await _choose(tester, _a);
+      final key = container.read(workoutAccessProvider)!.coachingKey!;
+      await _startBench(tester);
+      final held = Completer<void>();
+      stores[key]!.holdWrites = held;
+      await tester.enterText(input('1'), '8,5');
+      await tester.pump();
+      auth.offline = true;
+      await container.read(accountProvider.notifier).refresh(deliberate: true);
+      await tester.pumpAndSettle();
+      await tapVisible(
+        tester,
+        find.byKey(const ValueKey('coaching-return-personal')),
+      );
+      auth.offline = false;
+      await container.read(accountProvider.notifier).refresh(deliberate: true);
+      await tester.pumpAndSettle();
+      final calls = auth.openCalls;
+      await _choose(tester, _a);
+      expect(
+        auth.openCalls,
+        calls,
+        reason: 'Authorization must not start before pending local drain',
+      );
+      auth.deniedSubjects.add(_a.id);
+      held.complete();
+      await tester.pumpAndSettle();
+      expect(auth.openCalls, calls + 1);
+      expect(container.read(workoutAccessProvider)?.coaching, isNull);
+      expect(find.text('Klijent: ${_a.name}'), findsNothing);
+      final draft = (await LocalWorkoutRepository(
+        store: stores[key]!,
+      ).loadDraft()).draft!;
+      expect(draft.session.exercises.single.sets.single.repetitions, 8.5);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Denied reopen revokes exact active subject, not a different client',
+    (tester) async {
+      final auth = _Auth();
+      final personal = _Remote();
+      final stores = <String, MemoryWorkoutStore>{};
+      await _open(tester, auth, personal, stores);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(GymLog)),
+      );
+      await _choose(tester, _a);
+      final access = container.read(workoutAccessProvider)!;
+      auth.deniedSubjects.add(_b.id);
+      await _choose(tester, _b);
+      expect(container.read(workoutAccessProvider), same(access));
+      expect(access.closed, isFalse);
+      auth.deniedSubjects.add(_a.id);
+      await _choose(tester, _a);
+      expect(access.closed, isTrue);
+      expect(container.read(workoutAccessProvider), isNull);
+      expect(
+        find.text('Klijentski radni prostor nije dostupan'),
+        findsOneWidget,
+      );
+      await tapVisible(
+        tester,
+        find.byKey(const ValueKey('coaching-return-personal')),
+      );
+      expect(container.read(workoutAccessProvider)?.coaching, isNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+Future<void> _open(
+  WidgetTester tester,
+  _Auth auth,
+  _Remote remote,
+  Map<String, MemoryWorkoutStore> stores,
+) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(390, 844);
+  addTearDown(tester.view.reset);
+  addTearDown(auth.events.close);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        registrationRoleStoreProvider.overrideWithValue(
+          MemoryRegistrationRoleStore(),
+        ),
+        backendBootstrapProvider.overrideWithValue((
+          configured: true,
+          backend: (
+            environment: _env,
+            project: _project,
+            accounts: auth,
+            workouts: remote,
+          ),
+        )),
+        scopedStoreFactoryProvider.overrideWithValue(
+          (key) => stores.putIfAbsent(
+            key,
+            () =>
+                MemoryWorkoutStore()
+                  ..completionState = WorkoutSyncState.pending,
+          ),
+        ),
+      ],
+      child: const GymLog(),
+    ),
+  );
+  auth.emit('A');
+  await tester.pumpAndSettle();
+}
+
+Future<void> _nav(WidgetTester tester, String label) => tapVisible(
+  tester,
+  find.descendant(of: find.byType(NavigationBar), matching: find.text(label)),
+);
+
+Future<void> _choose(WidgetTester tester, ClientProfile profile) async {
+  await _nav(tester, 'Profil');
+  if (find.text(profile.name).evaluate().isEmpty) {
+    await tapVisible(tester, find.text('Klijenti'));
+  }
+  final row = find.widgetWithText(ListTile, profile.name);
+  await tapVisible(
+    tester,
+    find.descendant(
+      of: row,
+      matching: find.byTooltip('Otvori treninge klijenta'),
+    ),
+  );
+}
+
+Future<void> _startBench(WidgetTester tester) async {
+  await tapVisible(tester, find.text('Započni trening'));
+  await tapVisible(tester, find.text('Dodaj vježbe'));
+  await tester.enterText(input('Pretraži vježbe'), 'Bench press');
+  await tester.pumpAndSettle();
+  await tapVisible(
+    tester,
+    find.widgetWithText(CheckboxListTile, 'Bench press'),
+  );
+  await tapVisible(tester, find.text('Potvrdi odabir (1)'));
+}
+
+class _Auth extends FakeAccounts
+    implements TrainerRosterSource, CoachingWorkspaceSource {
+  final events = StreamController<AccountIdentity?>.broadcast();
+  final remotes = <String, _Remote>{};
+  Completer<void>? holdOpen;
+  int openCalls = 0;
+  bool offline = false;
+  final deniedSubjects = <String>{};
+
+  @override
+  Future<AccountIdentity> refreshIdentity(String uid) async {
+    if (offline) throw const BackendFailure(BackendFailureKind.network);
+    return super.refreshIdentity(uid);
+  }
+
+  @override
+  Stream<AccountIdentity?> watchIdentity() => events.stream;
+  @override
+  Future<void> signOut() async => emit(null);
+  void emit(String? value) {
+    uid = value;
+    events.add(
+      value == null
+          ? null
+          : (uid: value, email: '$value@example.test', verified: true),
+    );
+  }
+
+  @override
+  Future<TrainerRoster> readRoster(
+    String uid,
+    void Function() check, {
+    required bool includeClients,
+  }) async {
+    check();
+    return TrainerRoster(
+      available: true,
+      trainer: uid == 'A',
+      coachingAvailable: uid == 'A',
+      clients: uid == 'A' && includeClients ? [_a, _b] : [],
+    );
+  }
+
+  @override
+  Future<void> enableTrainer(String uid, void Function() check) async {
+    check();
+  }
+
+  @override
+  Future<bool> saveClient(
+    String uid,
+    ClientProfile? base,
+    ClientProfile proposed,
+    void Function() check,
+  ) async => false;
+  @override
+  Future<OpenCoachingSubject> openCoachingSubject(
+    String trainerUid,
+    String clientId,
+    void Function() check,
+  ) async {
+    check();
+    openCalls++;
+    await holdOpen?.future;
+    check();
+    if (trainerUid != 'A' ||
+        deniedSubjects.contains(clientId) ||
+        (clientId != _a.id && clientId != _b.id)) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    final profile = clientId == _a.id ? _a : _b;
+    return (
+      subject: CoachingSubject(
+        trainerUid: trainerUid,
+        clientId: clientId,
+        name: profile.name,
+      ),
+      remote: remotes.putIfAbsent(clientId, _Remote.new),
+    );
+  }
+}
+
+class _Remote extends FakeRemote implements RemoteHealthRecords {
+  _Remote() {
+    fractionalEnabled = true;
+    advancedEnabled = true;
+  }
+  final health = TestHealthRemote()..enabled = true;
+  @override
+  Future<bool> healthCapability(String uid, void Function() check) =>
+      health.healthCapability(uid, check);
+  @override
+  Future<HealthPage> healthPage(
+    String uid,
+    Object? cursor,
+    void Function() check,
+  ) => health.healthPage(uid, cursor, check);
+  @override
+  Future<UploadResult> uploadHealth(
+    String uid,
+    HealthRecord record,
+    void Function() check,
+  ) => health.uploadHealth(uid, record, check);
+}

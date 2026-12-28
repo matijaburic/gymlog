@@ -6,9 +6,15 @@ import '../../core/backend.dart';
 import '../../shared/empty_panel.dart';
 import '../sync/account_controller.dart';
 import '../sync/workout_sync.dart';
+import '../trainer/trainer_panel.dart';
+import '../trainer/coaching_link.dart';
+import '../trainer/coaching_link_panel.dart';
+import '../trainer/trainer_roster.dart';
 import '../workout/storage/workout_store.dart';
 import '../workout/workout_controller.dart';
 import 'account_status.dart';
+import 'app_version.dart';
+import 'registration_role.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
@@ -20,6 +26,9 @@ class ProfileScreen extends ConsumerStatefulWidget {
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
+  final _confirmPassword = TextEditingController();
+  bool _registration = false;
+  RegistrationRole _role = RegistrationRole.personal;
   bool _busy = false;
   String? _message;
 
@@ -27,11 +36,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   void dispose() {
     _email.dispose();
     _password.dispose();
+    _confirmPassword.dispose();
     super.dispose();
   }
 
-  Future<void> _act(Future<void> Function() action, {String? success}) async {
+  Future<void> _act(
+    Future<void> Function() action, {
+    String? success,
+    String? Function()? successMessage,
+    String? Function(BackendFailure)? failureMessage,
+  }) async {
     if (_busy) return;
+    final source = ref.read(accountProvider.notifier).source;
+    final startingUid = source?.currentUid;
     setState(() {
       _busy = true;
       _message = null;
@@ -39,11 +56,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     String? message;
     try {
       await action();
-      message = success;
+      message =
+          successMessage?.call() ??
+          (source?.currentUid == startingUid ? success : null);
     } on BackendFailure catch (error) {
-      message = error.kind == BackendFailureKind.network
-          ? 'Nema veze s poslužiteljem. Pokušaj ponovno.'
-          : 'Radnja nije uspjela. Provjeri podatke i pokušaj ponovno.';
+      if (source?.currentUid == startingUid) {
+        message =
+            failureMessage?.call(error) ??
+            (error.kind == BackendFailureKind.network
+                ? 'Nema veze s poslužiteljem. Pokušaj ponovno.'
+                : 'Radnja nije uspjela. Provjeri podatke i pokušaj ponovno.');
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -101,9 +124,86 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         .run(access, workout, proceed);
   }
 
+  Future<void> _register(
+    AccountSource source,
+    AccountRegistrationSource registration,
+    WorkoutAccess? access,
+  ) async {
+    final email = _email.text.trim();
+    final password = _password.text;
+    final role = _role;
+    if (email.isEmpty ||
+        !email.contains('@') ||
+        password.length < 6 ||
+        password != _confirmPassword.text) {
+      setState(() {
+        _message =
+            'Unesi valjanu e-poštu i ponovi lozinku od najmanje 6 znakova.';
+      });
+      return;
+    }
+    final backend = ref.read(backendBootstrapProvider).backend;
+    if (backend == null) return;
+    final preferences = ref.read(registrationRoleStoreProvider);
+    RegistrationResult? created;
+    await _act(
+      () => _changeAccount(source, access, (_) async {
+        if (source.currentUid != null) return;
+        if (mounted) {
+          _password.clear();
+          _confirmPassword.clear();
+        }
+        final result = await registration.createAccount(email, password);
+        if (source.currentUid != result.uid) return;
+        // Only a successful creation response supplies the new account UID.
+        // Never attach a role choice to an arbitrary subsequent identity.
+        await preferences.remember(
+          registrationRoleKey(backend.environment, backend.project, result.uid),
+          role,
+        );
+        if (source.currentUid != result.uid) return;
+        created = result;
+        if (mounted) {
+          setState(() => _registration = false);
+          ref.invalidate(trainerRosterProvider);
+        }
+      }),
+      failureMessage: (error) =>
+          error.kind == BackendFailureKind.network ||
+              error.kind == BackendFailureKind.session
+          ? 'Izrada računa nije potvrđena. Pokušaj prijavu ili obnovu lozinke prije ponovne registracije.'
+          : null,
+      successMessage: () {
+        final result = created;
+        if (result == null || source.currentUid != result.uid) return null;
+        return result.verificationSent
+            ? 'Račun je izrađen. Provjeri poveznicu za potvrdu e-pošte.'
+            : 'Račun je izrađen. Pošalji poveznicu za potvrdu iz profila.';
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final account = ref.watch(accountProvider);
+    ref.listen(accountProvider, (previous, next) {
+      // Clear credentials and any unsubmitted role whenever identity changes.
+      if (previous?.email != next.email ||
+          previous?.access?.uid != next.access?.uid) {
+        _email.clear();
+        _password.clear();
+        _confirmPassword.clear();
+        if (mounted) {
+          setState(() {
+            _registration = false;
+            _role = RegistrationRole.personal;
+            _message = null;
+          });
+        }
+      }
+    });
+
+    final activeAccess = ref.watch(workoutAccessProvider);
     final busy = _busy || ref.watch(accountTransitionProvider) != null;
     final displayName = ref.watch(displayNameProvider).asData?.value;
     final controller = ref.read(accountProvider.notifier);
@@ -115,7 +215,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 source.currentUid == null));
     final colors = Theme.of(context).colorScheme;
     final liveSync = ref.watch(syncViewProvider).asData?.value;
-    final sync = identical(account.access, liveSync?.access) ? liveSync : null;
+    final sync = identical(activeAccess, liveSync?.access) ? liveSync : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -142,44 +242,115 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           TextField(
             controller: _password,
             obscureText: true,
-            autofillHints: const [AutofillHints.password],
+            autofillHints: _registration
+                ? const [AutofillHints.newPassword]
+                : const [AutofillHints.password],
             decoration: const InputDecoration(labelText: 'Lozinka'),
           ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              FilledButton(
-                onPressed: busy
-                    ? null
-                    : () => _act(() async {
-                        if (source.currentUid != null) return;
-                        final email = _email.text.trim();
-                        final password = _password.text;
-                        await _changeAccount(source, account.access, (_) {
-                          _password.clear();
-                          return source.signIn(email, password);
-                        });
-                      }),
-                child: const Text('Prijavi se'),
-              ),
-              TextButton(
-                onPressed: busy
-                    ? null
-                    : () => _act(
-                        () => source.resetPassword(_email.text.trim()),
-                        success: 'Ako račun postoji, upute stižu e-poštom.',
-                      ),
-                child: const Text('Obnovi lozinku'),
-              ),
-              if (account.access == null)
-                TextButton(
-                  onPressed: busy ? null : controller.useLocalOnly,
-                  child: const Text('Nastavi lokalno'),
+          if (_registration && source is AccountRegistrationSource) ...[
+            const SizedBox(height: 8),
+            TextField(
+              controller: _confirmPassword,
+              obscureText: true,
+              autofillHints: const [AutofillHints.newPassword],
+              decoration: const InputDecoration(labelText: 'Ponovi lozinku'),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<RegistrationRole>(
+              initialValue: _role,
+              decoration: const InputDecoration(labelText: 'Vrsta računa'),
+              items: const [
+                DropdownMenuItem(
+                  value: RegistrationRole.personal,
+                  child: Text('Osobni račun'),
                 ),
-            ],
-          ),
+                DropdownMenuItem(
+                  value: RegistrationRole.trainer,
+                  child: Text('Trener'),
+                ),
+              ],
+              onChanged: busy
+                  ? null
+                  : (value) {
+                      if (value != null) setState(() => _role = value);
+                    },
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Potvrdi e-poštu nakon registracije. Pristup zatvorenom pilotu i dalje se odobrava zasebno.',
+            ),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () => _register(
+                      source,
+                      source as AccountRegistrationSource,
+                      activeAccess,
+                    ),
+              child: const Text('Izradi račun'),
+            ),
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () => setState(() {
+                      _registration = false;
+                      _password.clear();
+                      _confirmPassword.clear();
+                      _message = null;
+                    }),
+              child: const Text('Već imam račun'),
+            ),
+          ] else ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton(
+                  onPressed: busy
+                      ? null
+                      : () => _act(() async {
+                          if (source.currentUid != null) return;
+                          final email = _email.text.trim();
+                          final password = _password.text;
+                          await _changeAccount(source, activeAccess, (_) {
+                            _password.clear();
+                            return source.signIn(email, password);
+                          });
+                        }),
+                  child: const Text('Prijavi se'),
+                ),
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () => _act(
+                          () => source.resetPassword(_email.text.trim()),
+                          success: 'Ako račun postoji, upute stižu e-poštom.',
+                        ),
+                  child: const Text('Obnovi lozinku'),
+                ),
+                if (source is AccountRegistrationSource)
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => setState(() {
+                            _registration = true;
+                            _password.clear();
+                            _confirmPassword.clear();
+                            _role = RegistrationRole.personal;
+                            _message = null;
+                          }),
+                    child: const Text('Registriraj se'),
+                  ),
+                if (account.access == null)
+                  TextButton(
+                    onPressed: busy ? null : controller.useLocalOnly,
+                    child: const Text('Nastavi lokalno'),
+                  ),
+              ],
+            ),
+          ],
         ],
         if (account.status == AccountStatus.unverified) ...[
           const SizedBox(height: 12),
@@ -196,6 +367,22 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             child: const Text('Pošalji poveznicu za potvrdu'),
           ),
         ],
+        if (account.status == AccountStatus.authorized &&
+            account.access != null &&
+            source is TrainerRosterSource)
+          TrainerPanel(
+            key: ObjectKey(account.access),
+            access: account.access!,
+            source: source as TrainerRosterSource,
+          ),
+        if (account.status == AccountStatus.authorized &&
+            account.access != null &&
+            source is CoachingLinkSource)
+          CoachingLinkPanel(
+            key: ValueKey(('coaching-link', account.access)),
+            access: account.access!,
+            source: source as CoachingLinkSource,
+          ),
         if (sync != null) _SyncDetails(sync: sync),
         if (source != null && source.currentUid != null)
           Wrap(
@@ -226,7 +413,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     : () => _act(
                         () => _changeAccount(
                           source,
-                          account.access,
+                          activeAccess,
                           controller.signOut,
                         ),
                       ),
@@ -257,6 +444,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             onChanged: ref.read(themeProvider.notifier).setDark,
           ),
         ),
+        const SizedBox(height: 16),
+        if (ref.watch(appVersionProvider).asData?.value case final actual?)
+          Text(
+            actual.label,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: colors.onSurfaceVariant),
+          ),
       ],
     );
   }

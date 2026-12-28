@@ -317,3 +317,41 @@ on its standalone head. Owner approved merge of both PRs and signed APK +14;
 combined validation and focused independent integration review precede merge.
 Rule deployment and pilot editing capability enablement require separate
 approval. No edits to imported real workouts in validation.
+
+## Phase 6 — trainer and client management (issue #47)
+
+[Issue #47](https://github.com/matijaburic/gymlog/issues/47) was opened
+2026-12-28. The owner approved self-selected trainer roles. The first
+candidate ([issue #48](https://github.com/matijaburic/gymlog/issues/48)) is private roster and role opt-in for admitted accounts
+(default-off rollout), followed by scoped workout/health storage and
+recovery, new account registration and secure consent-based linking.
+The existing personal experience must remain unchanged. No production
+changes or APK are authorized with the candidate. See the
+[design and rollout plan](TRAINER_CLIENTS.md).
+
+### Phase 6B — coaching workspaces (candidate, #51)
+
+[Issue #51](https://github.com/matijaburic/gymlog/issues/51): select an
+unregistered client, reuse the adaptive workout editor, previous workout,
+history, progress, body measurements and fitness tests under a separate
+coaching subject and scoped sync. Existing personal storage stays intact.
+Requires review, synthetic isolation/runtime tests and separately approved
+rollout. Registration and consent-based linking remain subsequent work.
+[Issue #50](https://github.com/matijaburic/gymlog/issues/50) tracks the
+actual installed version/build number for the next planned APK.
+
+### Phase 6C — verified signup (candidate, #53)
+
+Offer personal/trainer choice during email/password account creation. Preserve
+existing pilot admission, verified email and self-role security. Remember the
+request only for the returned UID; no access is granted by the form itself.
+Consent linking remains a separate slice.
+
+### Phase 6D — optional account connection (candidate, #54)
+
+Link an existing unregistered coaching subject by an explicitly accepted,
+expiring one-use code; retain its identity and recorded history. Client
+reads are server-only, trainer retains scoped logging while authorized,
+and personal account stores remain isolated. Pilot admission and link
+capability remain administrator-controlled. Revocation and synthetic
+multi-account tests precede integration and separately approved rollout.

@@ -684,3 +684,61 @@ until a separately designed and approved future permission model.
   acknowledgment but blocks further writes. Do not remove historical original
   snapshots or downgrade a local reader. No live rule deployment, account flag,
   owner-data modification or release is authorized by this proposed feature.
+
+## Phase 6 private trainer roster (proposed issue #47)
+
+Trainer self-selection and client roster are a separate online-only pilot
+candidate. Existing verified-owner admission and local workout recovery
+remain unchanged. The new `syncAccess/{uid}.trainerRoster` capability
+defaults to absent/false. Role and client documents use distinct private
+paths; no account linking, personal workouts or health records are shared
+by this slice. See [the trainer/client architecture](TRAINER_CLIENTS.md)
+for exact rollout, revision handling, and subsequent scoped offline
+storage/consent design. Deploy rules and enable the gate only after owner
+approval and synthetic cross-account tests; pause the gate without deleting
+the private roster. Do not downgrade any existing workout reader.
+
+### Phase 6B candidate – coaching scope recovery
+
+Each unlinked coaching subject uses a distinct workout and health scope
+(see [TRAINER_CLIENTS.md](TRAINER_CLIENTS.md#phase-6b-candidate--unlinked-coaching-workspaces-51)).
+Open/reopen requires live admission, exact trainer role, active client,
+immutable unlinked subject ACL, and separate default-off coaching gate.
+Existing personal keys and wire rules remain intact. Private roster contacts
+and notes remain outside coaching history. Pending local records are not
+deleted if server access is revoked or the active account changes. Resume
+only after successful live authorization of that exact subject. Do not
+reuse prelinked cache for linked-client access until the explicit consent
+and revocation design is implemented and independently reviewed.
+
+When admission refresh or a server denial closes an already active workspace,
+visibility and remote access stop immediately, but the retired controller
+drains only previously accepted local draft snapshots to its original scoped
+store. Reopening that same scope waits for the drain; a failed write blocks
+reopen rather than discarding accepted input. A denial of a different client
+cannot revoke the current subject.
+
+Pending and failed retired saves are tracked independently of the visible
+workspace. All tabs show a generic warning to the original signed-in
+actor only, including after returning to personal workouts. Retry drains
+only that actor's original local stores and never reauthorizes remote access
+or displays a retired subject. Reopening derives the exact scope key and
+settles its local writes **before** the live authorization transaction, so
+a permission change during storage waiting cannot activate stale access.
+
+### Phase 6D candidate — linked subject compatibility and recovery
+
+Linking changes only the stable subject ACL to schema 2 and adds atomic
+invitation/receipt metadata; no workout IDs, local trainer storage keys or
+original authors are migrated. Existing trainer drafts and completed
+pending writes remain in the same scope. The compatible trainer reader
+requires fresh linked authorization; old readers fail closed on reopening.
+A client never imports shared history into their own personal repository.
+Read only from the server with the exact current account and link, and
+clear shared in-memory presentation when it is not authorized. The
+client's explicit revoke keeps synced authorized history readable for that
+client but denies subsequent trainer reads and writes. Pending unuploaded
+trainer records remain locally protected rather than being silently lost;
+no offline shared-client caching or retroactive deletion of earlier
+trainer offline copies is promised. Enable only reviewed compatible readers
+and default-off coachingLink flags after owner approval.
