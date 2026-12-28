@@ -725,3 +725,20 @@ only that actor's original local stores and never reauthorizes remote access
 or displays a retired subject. Reopening derives the exact scope key and
 settles its local writes **before** the live authorization transaction, so
 a permission change during storage waiting cannot activate stale access.
+
+### Phase 6D candidate — linked subject compatibility and recovery
+
+Linking changes only the stable subject ACL to schema 2 and adds atomic
+invitation/receipt metadata; no workout IDs, local trainer storage keys or
+original authors are migrated. Existing trainer drafts and completed
+pending writes remain in the same scope. The compatible trainer reader
+requires fresh linked authorization; old readers fail closed on reopening.
+A client never imports shared history into their own personal repository.
+Read only from the server with the exact current account and link, and
+clear shared in-memory presentation when it is not authorized. The
+client's explicit revoke keeps synced authorized history readable for that
+client but denies subsequent trainer reads and writes. Pending unuploaded
+trainer records remain locally protected rather than being silently lost;
+no offline shared-client caching or retroactive deletion of earlier
+trainer offline copies is promised. Enable only reviewed compatible readers
+and default-off coachingLink flags after owner approval.

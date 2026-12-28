@@ -698,3 +698,15 @@ The requested role preference is exact-UID scoped, not an authorization
 claim. Registration uses the existing draft-drain account transition;
 verification failure offers resend instead of trying to create the account
 again. No production auth settings or rules are changed by this candidate.
+
+### Phase 6D candidate — existing client account linking (#54)
+
+Linking is explicit client consent through an expiring cryptographic code,
+an atomic three-document claim and a default-off coachingLink capability.
+The subject identity, original trainer attribution and all actual exercise/
+health values remain stable. Trained-client history has separate read-only
+server-backed navigation in Profile; the trainer continues the same
+subject-scoped editor while authorized. Explicit revoke stops prospective
+trainer access and retains the linked client's authorized synced history.
+No public self-admission, shared offline cache, automatic matching or mixed
+author writes. See TRAINER_CLIENTS.md for rollout and limitations.

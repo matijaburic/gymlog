@@ -346,3 +346,12 @@ Offer personal/trainer choice during email/password account creation. Preserve
 existing pilot admission, verified email and self-role security. Remember the
 request only for the returned UID; no access is granted by the form itself.
 Consent linking remains a separate slice.
+
+### Phase 6D — optional account connection (candidate, #54)
+
+Link an existing unregistered coaching subject by an explicitly accepted,
+expiring one-use code; retain its identity and recorded history. Client
+reads are server-only, trainer retains scoped logging while authorized,
+and personal account stores remain isolated. Pilot admission and link
+capability remain administrator-controlled. Revocation and synthetic
+multi-account tests precede integration and separately approved rollout.
