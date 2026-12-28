@@ -675,3 +675,16 @@ local database changes. Subsequent implementation must introduce explicit
 client context for editor, previous results, history, progress and health
 records, then consent-based invitation and revocation without changing
 existing personal ownership. See [the trainer design](TRAINER_CLIENTS.md).
+
+### Phase 6B candidate — client-scoped coaching (#51)
+
+The candidate introduces an explicit selected-client workspace, isolated
+local keys and a subject-bound Firebase adapter. The signed-in trainer UID
+remains the actor and original record author. A new immutable unlinked
+subject authorization document verifies the exact active roster client;
+the separate coachingWorkspace rollout capability is default off. No
+client account link, signup, or shared access yet. Personal history,
+drafts, measurement paths and wire versions remain unchanged. See
+[trainer/client architecture](TRAINER_CLIENTS.md#phase-6b-candidate--unlinked-coaching-workspaces-51)
+for the storage and privacy boundaries, offline/revocation caveats,
+compatibility and rollout. No production changes.

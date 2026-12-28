@@ -8,6 +8,7 @@ import '../workout/storage/workout_store.dart';
 import '../workout/storage/workout_store_native.dart'
     if (dart.library.js_interop) '../workout/storage/workout_store_web.dart';
 import 'sync_backend.dart';
+import '../trainer/coaching_subject.dart';
 
 final backendBootstrapProvider = Provider<BackendBootstrap>(
   (ref) => (configured: false, backend: null),
@@ -21,9 +22,49 @@ final accountProvider = NotifierProvider<AccountController, AccountView>(
   AccountController.new,
 );
 
-final workoutAccessProvider = Provider<WorkoutAccess?>(
+final personalWorkoutAccessProvider = Provider<WorkoutAccess?>(
   (ref) => ref.watch(accountProvider.select((account) => account.access)),
 );
+
+final coachingWorkspaceProvider =
+    NotifierProvider<CoachingWorkspaceController, CoachingWorkspace?>(
+      CoachingWorkspaceController.new,
+    );
+
+typedef RetiredCoachingWrite = ({String uid, bool failed});
+
+final retiredCoachingWritesProvider =
+    NotifierProvider<RetiredCoachingWrites, Map<String, RetiredCoachingWrite>>(
+      RetiredCoachingWrites.new,
+    );
+
+/// Status only, not client names or draft contents. Display is restricted
+/// to the current actor, even after changing selected workspace.
+class RetiredCoachingWrites
+    extends Notifier<Map<String, RetiredCoachingWrite>> {
+  @override
+  Map<String, RetiredCoachingWrite> build() => const {};
+
+  void mark(String key, String uid, {required bool failed}) {
+    state = {...state, key: (uid: uid, failed: failed)};
+  }
+
+  void clear(String key) {
+    if (!state.containsKey(key)) return;
+    state = {...state}..remove(key);
+  }
+}
+
+/// Selecting a client never changes the authenticated account. A revoked
+/// workspace returns null, not the personal repository, until explicit return.
+final workoutAccessProvider = Provider<WorkoutAccess?>((ref) {
+  final personal = ref.watch(personalWorkoutAccessProvider);
+  final workspace = ref.watch(coachingWorkspaceProvider);
+  if (workspace == null) return personal;
+  if (!identical(workspace.parent, personal)) return null;
+  final access = workspace.access;
+  return access == null || access.closed ? null : access;
+});
 
 enum AccountStatus {
   disabled,
@@ -49,16 +90,266 @@ class AccountView {
 
 /// Each activation has a fresh identity, including a return to the same UID.
 class WorkoutAccess {
-  WorkoutAccess(this.store, {this.uid, this._isCurrent});
+  WorkoutAccess(
+    this.store, {
+    this.uid,
+    this._isCurrent,
+    this.coaching,
+    this.scopedRemote,
+    this.coachingKey,
+  });
 
   final SyncWorkoutStore store;
   final String? uid;
+  final CoachingSubject? coaching;
+  final RemoteWorkouts? scopedRemote;
+  final String? coachingKey;
+  Future<bool> Function()? _coachingLocalDrain;
+  void Function()? _coachingDrainCleanup;
+  Future<bool>? _drainingLocal;
+  bool _drainedLocal = false;
+
+  /// Bound exclusively to the original local controller/store. No remote
+  /// work is allowed and no data is displayed after this access closes.
+  void bindCoachingLocalDrain(
+    Future<bool> Function() drain,
+    void Function() cleanup,
+  ) {
+    if (coaching == null || closed) return;
+    _coachingLocalDrain = drain;
+    _coachingDrainCleanup = cleanup;
+  }
+
+  Future<bool> finishCoachingLocalWrites() {
+    if (_drainedLocal) return Future.value(true);
+    return _drainingLocal ??= Future.microtask(() async {
+      var safe = false;
+      try {
+        safe = await (_coachingLocalDrain?.call() ?? Future.value(true));
+      } catch (_) {
+        safe = false;
+      } finally {
+        _drainingLocal = null;
+      }
+      if (safe) {
+        _drainedLocal = true;
+        final cleanup = _coachingDrainCleanup;
+        _coachingLocalDrain = null;
+        _coachingDrainCleanup = null;
+        try {
+          cleanup?.call();
+        } catch (_) {
+          // Cleanup cannot undo a successfully committed local snapshot.
+        }
+      }
+      return safe;
+    });
+  }
+
   bool _closed = false;
   final bool Function()? _isCurrent;
   bool get closed => _closed || !(_isCurrent?.call() ?? true);
 
   void check() {
     if (closed) throw const SyncCancelled();
+  }
+}
+
+class CoachingDraftPending implements Exception {
+  const CoachingDraftPending();
+}
+
+class CoachingWorkspace {
+  const CoachingWorkspace(this.parent, this.subject, this.access);
+  final WorkoutAccess parent;
+  final CoachingSubject subject;
+  final WorkoutAccess? access;
+}
+
+class CoachingWorkspaceController extends Notifier<CoachingWorkspace?> {
+  WorkoutAccess? _live;
+  final _retired = <String, WorkoutAccess>{};
+
+  @override
+  CoachingWorkspace? build() {
+    ref.listen(accountProvider, (previous, next) {
+      final current = state;
+      if (current == null) return;
+      if (!identical(current.parent, next.access)) {
+        _retire(current.access);
+        _live = null;
+        state = null; // A different activation has its own personal workspace.
+      } else if (next.status != AccountStatus.authorized) {
+        revoke(current.access);
+      }
+    });
+    ref.onDispose(() => _retire(_live));
+    return null;
+  }
+
+  void _retire(WorkoutAccess? access) {
+    if (access == null) return;
+    access._closed = true;
+    final key = access.coachingKey;
+    if (key == null) return;
+    _retired[key] = access;
+    unawaited(_settleRetired(key, access));
+  }
+
+  Future<bool> _settleRetired(String key, WorkoutAccess access) async {
+    // Defer provider notifications while an account listener retires access.
+    await Future<void>.value();
+    final uid = access.uid!;
+    if (ref.mounted && identical(_retired[key], access)) {
+      ref
+          .read(retiredCoachingWritesProvider.notifier)
+          .mark(key, uid, failed: false);
+    }
+    final safe = await access.finishCoachingLocalWrites();
+    if (identical(_retired[key], access)) {
+      if (safe) _retired.remove(key);
+      if (ref.mounted) {
+        final notice = ref.read(retiredCoachingWritesProvider.notifier);
+        if (safe) {
+          notice.clear(key);
+        } else {
+          notice.mark(key, uid, failed: true);
+        }
+      }
+    }
+    return safe;
+  }
+
+  Future<void> retryRetiredForCurrentAccount() async {
+    final current = ref.read(personalWorkoutAccessProvider);
+    final uid = current?.uid;
+    if (uid == null ||
+        current!.closed ||
+        ref.read(accountProvider.notifier).source?.currentUid != uid) {
+      return;
+    }
+    final pending = _retired.entries
+        .where((entry) => entry.value.uid == uid)
+        .toList();
+    // Complete only original local writes. No permission to display the
+    // retired draft or make any remote request is granted by this retry.
+    await Future.wait(
+      pending.map((entry) => _settleRetired(entry.key, entry.value)),
+    );
+  }
+
+  WorkoutAccess? _effective(WorkoutAccess? personal) {
+    final workspace = state;
+    if (workspace == null) return personal;
+    if (!identical(workspace.parent, personal)) return null;
+    final access = workspace.access;
+    return access == null || access.closed ? null : access;
+  }
+
+  /// Called only after the current editor has drained its writes.
+  Future<void> open(String clientId, WorkoutAccess? expected) async {
+    final parent = ref.read(personalWorkoutAccessProvider);
+    final backend = ref.read(backendBootstrapProvider).backend;
+    final source = backend?.accounts;
+    void check() {
+      if (!ref.mounted ||
+          parent == null ||
+          parent.closed ||
+          parent.uid == null ||
+          !identical(ref.read(personalWorkoutAccessProvider), parent) ||
+          !identical(_effective(parent), expected) ||
+          ref.read(accountProvider).status != AccountStatus.authorized ||
+          source?.currentUid != parent.uid) {
+        throw const SyncCancelled();
+      }
+    }
+
+    check();
+    if (source is! CoachingWorkspaceSource || backend == null) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    // The local key is deterministic before any remote lookup. Finish any
+    // outstanding writes first; do not activate from a server authorization
+    // obtained before an arbitrarily long local-storage wait.
+    final key = CoachingSubject.storageKey(
+      backend.environment,
+      backend.project,
+      parent!.uid!,
+      clientId,
+    );
+    final retiring = _retired[key];
+    if (retiring != null) {
+      if (!await _settleRetired(key, retiring)) {
+        throw const CoachingDraftPending();
+      }
+      check();
+    }
+    late final OpenCoachingSubject opened;
+    try {
+      opened = await (source as CoachingWorkspaceSource).openCoachingSubject(
+        parent.uid!,
+        clientId,
+        check,
+      );
+    } on BackendFailure catch (error) {
+      if (!ref.mounted) rethrow;
+      final current = state;
+      if (error.kind == BackendFailureKind.access &&
+          current != null &&
+          identical(current.parent, parent) &&
+          identical(current.access, expected) &&
+          current.subject.clientId == clientId) {
+        revoke(expected);
+      }
+      rethrow;
+    }
+    check();
+    final subject = opened.subject;
+    if (subject.trainerUid != parent.uid || subject.clientId != clientId) {
+      throw const FormatException('Unexpected coaching subject');
+    }
+    final old = state?.access;
+    // Same-subject reopen just re-authorized server access. Do not swap or
+    // dispose an already active controller for the same local namespace.
+    if (old != null && old.coachingKey == key && !old.closed) return;
+    final store = ref.read(scopedStoreFactoryProvider)(key);
+    _retire(old);
+    late final WorkoutAccess access;
+    access = WorkoutAccess(
+      store,
+      uid: parent.uid,
+      coaching: subject,
+      scopedRemote: opened.remote,
+      coachingKey: key,
+      isCurrent: () =>
+          ref.mounted &&
+          !parent.closed &&
+          identical(ref.read(personalWorkoutAccessProvider), parent) &&
+          ref.read(accountProvider).status == AccountStatus.authorized &&
+          identical(state?.access, access),
+    );
+    _live = access;
+    state = CoachingWorkspace(parent, subject, access);
+  }
+
+  void returnPersonal(WorkoutAccess? expected) {
+    if (!identical(
+      _effective(ref.read(personalWorkoutAccessProvider)),
+      expected,
+    )) {
+      return;
+    }
+    _retire(state?.access);
+    _live = null;
+    state = null;
+  }
+
+  void revoke(WorkoutAccess? expected) {
+    final current = state;
+    if (current == null || !identical(current.access, expected)) return;
+    _retire(current.access);
+    _live = null;
+    state = CoachingWorkspace(current.parent, current.subject, null);
   }
 }
 

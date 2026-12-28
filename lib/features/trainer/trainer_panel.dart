@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/backend.dart';
@@ -6,6 +7,7 @@ import '../sync/account_controller.dart';
 import '../workout/workout_repository.dart';
 import '../workout/workout_controller.dart';
 import 'trainer_roster.dart';
+import 'coaching_workspace_controls.dart';
 
 typedef RosterRequest = ({WorkoutAccess access, bool includeClients});
 
@@ -23,7 +25,7 @@ final trainerRosterProvider = FutureProvider.autoDispose
       void check() {
         access.check();
         if (!ref.mounted ||
-            !identical(ref.read(workoutAccessProvider), access) ||
+            !identical(ref.read(personalWorkoutAccessProvider), access) ||
             ref.read(accountProvider).status != AccountStatus.authorized ||
             ref.read(accountTransitionProvider) != null) {
           throw const SyncCancelled();
@@ -80,7 +82,7 @@ class _TrainerPanelState extends ConsumerState<TrainerPanel> {
   void _check() {
     widget.access.check();
     if (!mounted ||
-        !identical(ref.read(workoutAccessProvider), widget.access) ||
+        !identical(ref.read(personalWorkoutAccessProvider), widget.access) ||
         ref.read(accountProvider).status != AccountStatus.authorized ||
         ref.read(accountTransitionProvider) != null) {
       throw const SyncCancelled();
@@ -111,6 +113,8 @@ class _TrainerPanelState extends ConsumerState<TrainerPanel> {
       message = error.kind == BackendFailureKind.network
           ? 'Nema veze s poslužiteljem. Zapis nije potvrđen. Pokušaj ponovno.'
           : 'Pristup nije dostupan. Provjeri račun i pokušaj ponovno.';
+    } on CoachingDraftPending {
+      message = 'Promjene treninga nisu spremljene. Vrati se u Trening i pokušaj ponovno.';
     } on FormatException {
       message = 'Provjeri unesene podatke i pokušaj ponovno.';
     } catch (_) {
@@ -360,28 +364,53 @@ class _TrainerPanelState extends ConsumerState<TrainerPanel> {
                     title: Text(profile.name),
                     subtitle: const Text('Bez povezanog računa'),
                     onTap: _busy ? null : () => _start(profile),
-                    trailing: IconButton(
-                      tooltip: profile.archived
-                          ? 'Vrati klijenta'
-                          : 'Arhiviraj klijenta',
-                      icon: Icon(
-                        profile.archived
-                            ? Icons.unarchive_outlined
-                            : Icons.archive_outlined,
-                      ),
-                      onPressed: _busy
-                          ? null
-                          : () => _save(
-                              profile,
-                              ClientProfile(
-                                id: profile.id,
-                                name: profile.name,
-                                contact: profile.contact,
-                                notes: profile.notes,
-                                archived: !profile.archived,
-                                revision: profile.revision + 1,
-                              ),
-                            ),
+                    trailing: Wrap(
+                      spacing: 2,
+                      children: [
+                        if (!profile.archived && roster.coachingAvailable)
+                          IconButton(
+                            tooltip: 'Otvori treninge klijenta',
+                            icon: const Icon(Icons.fitness_center_rounded),
+                            onPressed: _busy
+                                ? null
+                                : () => _act(() async {
+                                    await changeCoachingWorkspace(
+                                      ref,
+                                      clientId: profile.id,
+                                    );
+                                    if (context.mounted) context.go('/trening');
+                                  }),
+                          ),
+                        IconButton(
+                          tooltip: profile.archived
+                              ? 'Vrati klijenta'
+                              : 'Arhiviraj klijenta',
+                          icon: Icon(
+                            profile.archived
+                                ? Icons.unarchive_outlined
+                                : Icons.archive_outlined,
+                          ),
+                          onPressed:
+                              _busy ||
+                                  ref
+                                          .watch(coachingWorkspaceProvider)
+                                          ?.subject
+                                          .clientId ==
+                                      profile.id
+                              ? null
+                              : () => _save(
+                                  profile,
+                                  ClientProfile(
+                                    id: profile.id,
+                                    name: profile.name,
+                                    contact: profile.contact,
+                                    notes: profile.notes,
+                                    archived: !profile.archived,
+                                    revision: profile.revision + 1,
+                                  ),
+                                ),
+                        ),
+                      ],
                     ),
                   ),
               ],

@@ -27,7 +27,7 @@ class ProgressScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final account = ref.watch(accountProvider);
-    final access = account.access;
+    final access = ref.watch(workoutAccessProvider);
     if (ref.watch(accountTransitionProvider) != null ||
         (access?.closed ?? false)) {
       return const Center(

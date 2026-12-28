@@ -697,3 +697,31 @@ for exact rollout, revision handling, and subsequent scoped offline
 storage/consent design. Deploy rules and enable the gate only after owner
 approval and synthetic cross-account tests; pause the gate without deleting
 the private roster. Do not downgrade any existing workout reader.
+
+### Phase 6B candidate – coaching scope recovery
+
+Each unlinked coaching subject uses a distinct workout and health scope
+(see [TRAINER_CLIENTS.md](TRAINER_CLIENTS.md#phase-6b-candidate--unlinked-coaching-workspaces-51)).
+Open/reopen requires live admission, exact trainer role, active client,
+immutable unlinked subject ACL, and separate default-off coaching gate.
+Existing personal keys and wire rules remain intact. Private roster contacts
+and notes remain outside coaching history. Pending local records are not
+deleted if server access is revoked or the active account changes. Resume
+only after successful live authorization of that exact subject. Do not
+reuse prelinked cache for linked-client access until the explicit consent
+and revocation design is implemented and independently reviewed.
+
+When admission refresh or a server denial closes an already active workspace,
+visibility and remote access stop immediately, but the retired controller
+drains only previously accepted local draft snapshots to its original scoped
+store. Reopening that same scope waits for the drain; a failed write blocks
+reopen rather than discarding accepted input. A denial of a different client
+cannot revoke the current subject.
+
+Pending and failed retired saves are tracked independently of the visible
+workspace. All tabs show a generic warning to the original signed-in
+actor only, including after returning to personal workouts. Retry drains
+only that actor's original local stores and never reauthorizes remote access
+or displays a retired subject. Reopening derives the exact scope key and
+settles its local writes **before** the live authorization transaction, so
+a permission change during storage waiting cannot activate stale access.

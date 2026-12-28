@@ -10,6 +10,7 @@ import '../workout/workout_session.dart';
 import '../health/health_record.dart';
 import '../health/health_sync.dart';
 import '../trainer/trainer_roster.dart';
+import '../trainer/coaching_subject.dart';
 import 'sync_backend.dart';
 import 'workout_wire.dart';
 
@@ -110,7 +111,8 @@ FirebaseOptions _configuredOptions() {
   );
 }
 
-class _FirebaseAccounts implements AccountSource, TrainerRosterSource {
+class _FirebaseAccounts
+    implements AccountSource, TrainerRosterSource, CoachingWorkspaceSource {
   _FirebaseAccounts(this._auth, this._firestore);
 
   final FirebaseAuth _auth;
@@ -227,7 +229,11 @@ class _FirebaseAccounts implements AccountSource, TrainerRosterSource {
       throw const FormatException('Invalid trainer profile');
     }
     if (!includeClients) {
-      return const TrainerRoster(available: true, trainer: true);
+      return TrainerRoster(
+        available: true,
+        trainer: true,
+        coachingAvailable: gate.data()?['coachingWorkspace'] == true,
+      );
     }
     final profiles = <ClientProfile>[];
     DocumentSnapshot<Map<String, dynamic>>? cursor;
@@ -254,7 +260,99 @@ class _FirebaseAccounts implements AccountSource, TrainerRosterSource {
     return TrainerRoster(
       available: true,
       trainer: true,
+      coachingAvailable: gate.data()?['coachingWorkspace'] == true,
       clients: List.unmodifiable(profiles),
+    );
+  });
+
+  DocumentReference<Map<String, dynamic>> _coaching(
+    String uid,
+    String clientId,
+  ) => _trainer(uid).collection('coachingSubjects').doc(clientId);
+
+  bool _validUnlinkedSubject(
+    DocumentSnapshot<Map<String, dynamic>> snapshot,
+    String uid,
+    String clientId,
+  ) {
+    final data = snapshot.data();
+    return data != null &&
+        data.length == 6 &&
+        data['schemaVersion'] is int &&
+        data['schemaVersion'] == 1 &&
+        data['trainerUid'] == uid &&
+        data['clientId'] == clientId &&
+        data['state'] == 'unlinked' &&
+        data.containsKey('linkedUid') &&
+        data['linkedUid'] == null &&
+        data['createdAt'] is Timestamp;
+  }
+
+  @override
+  Future<OpenCoachingSubject> openCoachingSubject(
+    String trainerUid,
+    String clientId,
+    void Function() check,
+  ) => _call(() async {
+    check();
+    _user(trainerUid);
+    if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(clientId)) {
+      throw const FormatException('Invalid client ID');
+    }
+    final subjectDoc = _coaching(trainerUid, clientId);
+    final clientDoc = _clients(trainerUid).doc(clientId);
+    // All reads are server transaction reads. Even a previously created
+    // subject must be re-authorized before opening its local workspace.
+    final subject = await _firestore.runTransaction((transaction) async {
+      check();
+      _user(trainerUid);
+      final gate = await transaction.get(
+        _firestore.collection('syncAccess').doc(trainerUid),
+      );
+      check();
+      if (gate.data()?['enabled'] != true ||
+          gate.data()?['trainerRoster'] != true ||
+          gate.data()?['coachingWorkspace'] != true) {
+        throw const BackendFailure(BackendFailureKind.access);
+      }
+      final role = await transaction.get(_trainer(trainerUid));
+      check();
+      if (!_validTrainer(role, trainerUid)) {
+        throw const BackendFailure(BackendFailureKind.access);
+      }
+      final client = _readClient(await transaction.get(clientDoc), trainerUid);
+      check();
+      if (client.archived) {
+        throw const BackendFailure(BackendFailureKind.access);
+      }
+      final existing = await transaction.get(subjectDoc);
+      check();
+      if (existing.exists) {
+        // Old readers must fail closed after a future client account link.
+        if (!_validUnlinkedSubject(existing, trainerUid, clientId)) {
+          throw const BackendFailure(BackendFailureKind.access);
+        }
+      } else {
+        transaction.set(subjectDoc, {
+          'schemaVersion': 1,
+          'trainerUid': trainerUid,
+          'clientId': clientId,
+          'state': 'unlinked',
+          'linkedUid': null,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      }
+      return CoachingSubject(
+        trainerUid: trainerUid,
+        clientId: clientId,
+        name: client.name,
+      );
+    }, timeout: _deadline);
+    check();
+    _user(trainerUid);
+    return (
+      subject: subject,
+      remote: _FirestoreWorkouts(_firestore, subject: subject),
     );
   });
 
@@ -349,12 +447,27 @@ class _FirebaseAccounts implements AccountSource, TrainerRosterSource {
 
 class _FirestoreWorkouts
     implements RemoteWorkouts, RemoteHealthRecords, RemoteWorkoutEdits {
-  _FirestoreWorkouts(this._firestore);
+  _FirestoreWorkouts(this._firestore, {this.subject});
 
   final FirebaseFirestore _firestore;
 
+  final CoachingSubject? subject;
+
+  DocumentReference<Map<String, dynamic>> _owner(String uid) {
+    final coaching = subject;
+    if (coaching == null) return _firestore.collection('users').doc(uid);
+    if (uid != coaching.trainerUid) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    return _firestore
+        .collection('trainerProfiles')
+        .doc(uid)
+        .collection('coachingSubjects')
+        .doc(coaching.clientId);
+  }
+
   CollectionReference<Map<String, dynamic>> _collection(String uid) =>
-      _firestore.collection('users').doc(uid).collection('workouts');
+      _owner(uid).collection('workouts');
 
   @override
   Future<WorkoutPage> page(String uid, Object? cursor, void Function() check) =>
@@ -548,7 +661,7 @@ class _FirestoreWorkouts
   }
 
   CollectionReference<Map<String, dynamic>> _health(String uid) =>
-      _firestore.collection('users').doc(uid).collection('healthRecords');
+      _owner(uid).collection('healthRecords');
 
   @override
   Future<bool> healthCapability(String uid, void Function() check) =>

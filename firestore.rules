@@ -200,6 +200,33 @@ service cloud.firestore {
         && d.createdAt is timestamp && d.updatedAt == request.time;
     }
 
+    function coachingClientActive(uid, clientId) {
+      let access = get(/databases/$(database)/documents/syncAccess/$(uid)).data;
+      let role = get(/databases/$(database)/documents/trainerProfiles/$(uid)).data;
+      let client = get(/databases/$(database)/documents/trainerProfiles/$(uid)/clients/$(clientId)).data;
+      return verifiedOwner(uid) && access.enabled == true
+        && access.get('trainerRoster', false) == true
+        && access.get('coachingWorkspace', false) == true
+        && role.schemaVersion == 1 && role.ownerUid == uid && role.role == 'trainer'
+        && client.schemaVersion == 1 && client.trainerUid == uid
+        && client.id == clientId && client.archived == false;
+    }
+
+    function validUnlinkedSubject(d, uid, clientId) {
+      let keys = ['schemaVersion', 'trainerUid', 'clientId', 'state', 'linkedUid', 'createdAt'];
+      return d.keys().hasAll(keys) && d.keys().hasOnly(keys)
+        && d.schemaVersion is int && d.schemaVersion == 1
+        && d.trainerUid == uid && d.clientId == clientId
+        && clientId.matches('^[0-9a-f]{32}$')
+        && d.state == 'unlinked' && d.linkedUid == null && d.createdAt is timestamp;
+    }
+
+    function coachingAllowed(uid, clientId) {
+      let subject = get(/databases/$(database)/documents/trainerProfiles/$(uid)/coachingSubjects/$(clientId)).data;
+      return coachingClientActive(uid, clientId)
+        && validUnlinkedSubject(subject, uid, clientId);
+    }
+
     match /trainerProfiles/{uid} {
       allow get: if rosterEnabled(uid);
       allow create: if rosterEnabled(uid)
@@ -222,6 +249,52 @@ service cloud.firestore {
           && resource.data.revision is int
           && request.resource.data.revision == resource.data.revision + 1;
         // No physical delete, account link, child access, or collection-group grant.
+      }
+
+      // Immutable subject authorization record. The roster retains private
+      // contact/notes. Future linking must explicitly replace this ACL in a
+      // separately reviewed consent transaction; old readers fail closed.
+      match /coachingSubjects/{clientId} {
+        allow get: if coachingClientActive(uid, clientId)
+          && (resource == null || validUnlinkedSubject(resource.data, uid, clientId));
+        allow create: if coachingClientActive(uid, clientId)
+          && validUnlinkedSubject(request.resource.data, uid, clientId)
+          && request.resource.data.createdAt == request.time;
+
+        match /workouts/{sessionId} {
+          allow get: if coachingAllowed(uid, clientId);
+          allow list: if coachingAllowed(uid, clientId) && request.query.limit <= 50;
+          // Route exact wire versions before evaluating their validators.
+          // This avoids spending the Rules expression budget on irrelevant
+          // edit/deletion branches for the same operation.
+          allow create: if coachingAllowed(uid, clientId)
+            && (request.resource.data.schemaVersion in [1, 2, 3]
+              ? validWorkout(uid, sessionId)
+              : (request.resource.data.schemaVersion == 4
+                ? deletionEnabled(uid) && validDeletion(uid, sessionId)
+                : request.resource.data.schemaVersion == 5
+                  && editingEnabled(uid) && validEdit(uid, sessionId)
+                  && request.resource.data.revision == 1
+                  && request.resource.data.serverCreatedAt == request.time
+                  && gatedMeasurementVersion(uid, request.resource.data.original.schemaVersion)));
+          allow update: if coachingAllowed(uid, clientId)
+            && (request.resource.data.schemaVersion == 4
+              ? deletionEnabled(uid) && validDeletion(uid, sessionId)
+                && resource.data.schemaVersion in [1, 2, 3, 5]
+                && resource.data.ownerUid == uid && resource.data.id == sessionId
+                && resource.data.completedAtMs == request.resource.data.completedAtMs
+              : request.resource.data.schemaVersion == 5
+                && editingEnabled(uid) && validEdit(uid, sessionId)
+                && editSuccessor(uid, sessionId));
+        }
+
+        match /healthRecords/{recordId} {
+          allow get: if coachingAllowed(uid, clientId) && healthEnabled(uid);
+          allow list: if coachingAllowed(uid, clientId) && healthEnabled(uid)
+            && request.query.limit <= 50;
+          allow create: if coachingAllowed(uid, clientId) && healthEnabled(uid)
+            && validHealth(uid, recordId);
+        }
       }
     }
 

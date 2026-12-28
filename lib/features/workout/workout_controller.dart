@@ -259,6 +259,26 @@ class WorkoutController extends Notifier<WorkoutView> {
     return _failure == null;
   }
 
+  /// An account/subject can close while a coalesced local write is in flight.
+  /// Drain inputs accepted before closure against the captured store only;
+  /// the closed activation cannot accept new input, display or request sync.
+  Future<bool> _settleRetiredCoachingWrites() async {
+    await _operation?.future;
+    await _pendingWrite;
+    if (_committed == null ||
+        _draft == null ||
+        identical(_committed!.draft, _draft)) {
+      return true;
+    }
+    // A storage failure can be retried against the same committed CAS
+    // base. Never overwrite another writer after a stale/upgrade error.
+    if (_failure != null && _failure != WorkoutFailure.storage) return false;
+    _failure = null;
+    _retry = null;
+    await _queueSave();
+    return _failure == null && identical(_committed!.draft, _draft);
+  }
+
   late WorkoutRepository _repository;
   DraftSnapshot? _committed;
   WorkoutDraft? _draft;
@@ -278,6 +298,9 @@ class WorkoutController extends Notifier<WorkoutView> {
         (access == null
             ? ref.read(workoutRepositoryProvider)
             : LocalWorkoutRepository(store: access.store));
+    access?.bindCoachingLocalDrain(_settleRetiredCoachingWrites, () {
+      if (ref.mounted) ref.invalidateSelf();
+    });
     ref.listen(accountTransitionProvider.select(_matchesTransition), (_, _) {
       _publish();
     });
@@ -716,7 +739,8 @@ class WorkoutController extends Notifier<WorkoutView> {
   Future<void> _save() async {
     try {
       // Keep at most one active write and persist the newest snapshot next.
-      while (_active && !identical(_committed!.draft, _draft)) {
+      while ((_active || _access?.coaching != null) &&
+          !identical(_committed!.draft, _draft)) {
         _committed = await _repository.save(_committed!, _draft!);
       }
     } catch (error) {

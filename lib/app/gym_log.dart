@@ -41,7 +41,12 @@ class GymLog extends ConsumerWidget {
     ref.watch(_syncLifecycleProvider);
     ref.listen(workoutAccessProvider, (previous, current) {
       if (previous == null || identical(previous, current)) return;
-      ref.invalidate(scopedWorkoutProvider(previous));
+      // Retired coaching controllers self-dispose only after accepted
+      // local draft inputs have been durably drained. Old UI is hidden by
+      // the activation key immediately; no remote work survives closure.
+      if (previous.coaching == null) {
+        ref.invalidate(scopedWorkoutProvider(previous));
+      }
       router.routerDelegate.navigatorKey.currentState?.popUntil(
         (route) => route is! PopupRoute,
       );
