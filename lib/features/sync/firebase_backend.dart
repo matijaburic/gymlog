@@ -11,6 +11,8 @@ import '../health/health_record.dart';
 import '../health/health_sync.dart';
 import '../trainer/trainer_roster.dart';
 import '../trainer/coaching_subject.dart';
+import '../trainer/coaching_link.dart';
+import '../workout/workout_repository.dart' show newWorkoutId;
 import '../profile/registration_role.dart';
 import 'sync_backend.dart';
 import 'workout_wire.dart';
@@ -117,7 +119,8 @@ class _FirebaseAccounts
         AccountSource,
         TrainerRosterSource,
         CoachingWorkspaceSource,
-        AccountRegistrationSource {
+        AccountRegistrationSource,
+        CoachingLinkSource {
   _FirebaseAccounts(this._auth, this._firestore);
 
   final FirebaseAuth _auth;
@@ -293,6 +296,28 @@ class _FirebaseAccounts
         data['createdAt'] is Timestamp;
   }
 
+  bool _validLinkedSubject(
+    Map<String, dynamic>? d,
+    String uid,
+    String clientId,
+  ) =>
+      d != null &&
+      d.length == 9 &&
+      d['schemaVersion'] == 2 &&
+      d['schemaVersion'] is int &&
+      d['trainerUid'] == uid &&
+      d['clientId'] == clientId &&
+      d['linkedUid'] is String &&
+      d['linkedUid'] != uid &&
+      d['inviteId'] is String &&
+      coachingTokenPattern.hasMatch(d['inviteId'] as String) &&
+      d['createdAt'] is Timestamp &&
+      d['linkedAt'] is Timestamp &&
+      ((d['state'] == 'linked' &&
+              d.containsKey('revokedAt') &&
+              d['revokedAt'] == null) ||
+          (d['state'] == 'revoked' && d['revokedAt'] is Timestamp));
+
   @override
   Future<OpenCoachingSubject> openCoachingSubject(
     String trainerUid,
@@ -333,8 +358,13 @@ class _FirebaseAccounts
       final existing = await transaction.get(subjectDoc);
       check();
       if (existing.exists) {
-        // Old readers must fail closed after a future client account link.
-        if (!_validUnlinkedSubject(existing, trainerUid, clientId)) {
+        final data = existing.data();
+        // An older reader fails closed on schema 2; the compatible trainer
+        // uses the same subject and immutable historical author UID.
+        if (!_validUnlinkedSubject(existing, trainerUid, clientId) &&
+            !(gate.data()?['coachingLink'] == true &&
+                _validLinkedSubject(data, trainerUid, clientId) &&
+                data?['state'] == 'linked')) {
           throw const BackendFailure(BackendFailureKind.access);
         }
       } else {
@@ -428,6 +458,425 @@ class _FirebaseAccounts
     }, timeout: _deadline);
     check();
     return confirmed;
+  });
+
+  DocumentReference<Map<String, dynamic>> _invite(String token) {
+    if (!coachingTokenPattern.hasMatch(token)) {
+      throw const FormatException('Invalid invitation code');
+    }
+    return _firestore.collection('coachingInvites').doc(token);
+  }
+
+  CollectionReference<Map<String, dynamic>> _memberships(String uid) =>
+      _firestore.collection('users').doc(uid).collection('coachingMemberships');
+
+  void _linkCheck(String uid, void Function() check) {
+    check();
+    if (!_user(uid).emailVerified) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+  }
+
+  Future<DocumentSnapshot<Map<String, dynamic>>> _linkGet(
+    DocumentReference<Map<String, dynamic>> doc,
+    String uid,
+    void Function() check,
+  ) async {
+    _linkCheck(uid, check);
+    final snap = await doc.get(_server);
+    _linkCheck(uid, check);
+    if (snap.metadata.isFromCache || snap.metadata.hasPendingWrites) {
+      throw const BackendFailure(BackendFailureKind.network);
+    }
+    return snap;
+  }
+
+  @override
+  Future<bool> linkCapability(String uid, void Function() check) =>
+      _call(() async {
+        final snap = await _linkGet(
+          _firestore.collection('syncAccess').doc(uid),
+          uid,
+          check,
+        );
+        return snap.data()?['enabled'] == true &&
+            snap.data()?['coachingLink'] == true;
+      });
+
+  @override
+  Future<CoachingLinkStatus> trainerLinkStatus(
+    String trainerUid,
+    String clientId,
+    void Function() check,
+  ) => _call(() async {
+    if (!coachingTokenPattern.hasMatch(clientId)) {
+      throw const FormatException('Invalid client ID');
+    }
+    final snap = await _linkGet(
+      _coaching(trainerUid, clientId),
+      trainerUid,
+      check,
+    );
+    if (!snap.exists || _validUnlinkedSubject(snap, trainerUid, clientId)) {
+      return CoachingLinkStatus.unlinked;
+    }
+    if (!_validLinkedSubject(snap.data(), trainerUid, clientId)) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    return snap.data()?['state'] == 'revoked'
+        ? CoachingLinkStatus.revoked
+        : CoachingLinkStatus.linked;
+  });
+
+  @override
+  Future<CoachingInvitation> issueInvitation(
+    String trainerUid,
+    String clientId,
+    void Function() check,
+  ) => _call(() async {
+    if (!await linkCapability(trainerUid, check)) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    // Ensure the exact subject exists and is freshly authorized, but do not
+    // change the trainer's selected local workspace or read its history.
+    await openCoachingSubject(trainerUid, clientId, check);
+    final subject = await _linkGet(
+      _coaching(trainerUid, clientId),
+      trainerUid,
+      check,
+    );
+    if (!_validUnlinkedSubject(subject, trainerUid, clientId)) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    final token = newWorkoutId();
+    final expiry = DateTime.now().toUtc().add(const Duration(hours: 1));
+    await _firestore.runTransaction((tx) async {
+      _linkCheck(trainerUid, check);
+      final active = await tx.get(_coaching(trainerUid, clientId));
+      _linkCheck(trainerUid, check);
+      if (!_validUnlinkedSubject(active, trainerUid, clientId)) {
+        throw const BackendFailure(BackendFailureKind.access);
+      }
+      tx.set(_invite(token), {
+        'schemaVersion': 1,
+        'trainerUid': trainerUid,
+        'clientId': clientId,
+        'state': 'open',
+        'createdAt': FieldValue.serverTimestamp(),
+        'expiresAt': Timestamp.fromDate(expiry),
+        'claimedUid': null,
+        'claimedAt': null,
+      });
+    }, timeout: _deadline);
+    final snap = await _linkGet(_invite(token), trainerUid, check);
+    return _readInvitation(snap, allowTrainer: trainerUid);
+  });
+
+  CoachingInvitation _readInvitation(
+    DocumentSnapshot<Map<String, dynamic>> snap, {
+    String? allowTrainer,
+  }) {
+    final d = snap.data();
+    if (d == null ||
+        d.length != 8 ||
+        d['schemaVersion'] != 1 ||
+        d['state'] != 'open' ||
+        d['trainerUid'] is! String ||
+        d['clientId'] is! String ||
+        d['createdAt'] is! Timestamp ||
+        d['expiresAt'] is! Timestamp ||
+        !d.containsKey('claimedUid') ||
+        d['claimedUid'] != null ||
+        !d.containsKey('claimedAt') ||
+        d['claimedAt'] != null ||
+        (allowTrainer != null && d['trainerUid'] != allowTrainer)) {
+      throw const FormatException('Invalid invitation');
+    }
+    return CoachingInvitation(
+      token: snap.id,
+      trainerUid: d['trainerUid'] as String,
+      clientId: d['clientId'] as String,
+      expiresAt: (d['expiresAt'] as Timestamp).toDate(),
+    );
+  }
+
+  @override
+  Future<void> cancelInvitation(
+    String trainerUid,
+    String token,
+    void Function() check,
+  ) => _call(() async {
+    await _firestore.runTransaction((tx) async {
+      _linkCheck(trainerUid, check);
+      final snap = await tx.get(_invite(token));
+      _linkCheck(trainerUid, check);
+      if (snap.data()?['trainerUid'] != trainerUid) {
+        throw const BackendFailure(BackendFailureKind.access);
+      }
+      if (snap.data()?['state'] == 'cancelled') return;
+      if (snap.data()?['state'] != 'open') {
+        throw const BackendFailure(BackendFailureKind.access);
+      }
+      tx.update(_invite(token), {'state': 'cancelled'});
+    }, timeout: _deadline);
+    _linkCheck(trainerUid, check);
+  });
+
+  @override
+  Future<CoachingInvitation> previewInvitation(
+    String clientUid,
+    String token,
+    void Function() check,
+  ) => _call(() async {
+    final invite = _readInvitation(
+      await _linkGet(_invite(token), clientUid, check),
+    );
+    if (invite.trainerUid == clientUid) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    return invite;
+  });
+
+  CoachingMembership _readMembership(
+    DocumentSnapshot<Map<String, dynamic>> snap,
+    String uid,
+  ) {
+    final d = snap.data();
+    if (d == null ||
+        d.length != 6 ||
+        d['schemaVersion'] != 1 ||
+        d['clientUid'] != uid ||
+        d['inviteId'] != snap.id ||
+        d['trainerUid'] is! String ||
+        d['clientId'] is! String ||
+        d['linkedAt'] is! Timestamp) {
+      throw const FormatException('Invalid membership');
+    }
+    return CoachingMembership(
+      token: snap.id,
+      clientUid: uid,
+      trainerUid: d['trainerUid'] as String,
+      clientId: d['clientId'] as String,
+      linkedAt: (d['linkedAt'] as Timestamp).toDate(),
+    );
+  }
+
+  Future<bool> _membershipState(
+    String uid,
+    CoachingMembership member,
+    void Function() check,
+  ) async {
+    if (member.clientUid != uid) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    final snap = await _linkGet(
+      _coaching(member.trainerUid, member.clientId),
+      uid,
+      check,
+    );
+    final d = snap.data();
+    if (!_validLinkedSubject(d, member.trainerUid, member.clientId) ||
+        d?['linkedUid'] != uid ||
+        d?['inviteId'] != member.token ||
+        (d?['linkedAt'] as Timestamp?)?.toDate() != member.linkedAt) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    return d?['state'] == 'revoked';
+  }
+
+  @override
+  Future<CoachingMembership> claimInvitation(
+    String clientUid,
+    CoachingInvitation invitation,
+    void Function() check,
+  ) => _call(() async {
+    if (invitation.trainerUid == clientUid) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    final memberDoc = _memberships(clientUid).doc(invitation.token);
+    // If acknowledgement was lost, verify the existing exact receipt rather
+    // than trying to consume a token a second time.
+    await _firestore.runTransaction((tx) async {
+      _linkCheck(clientUid, check);
+      final previous = await tx.get(memberDoc);
+      _linkCheck(clientUid, check);
+      if (previous.exists) {
+        final result = _readMembership(previous, clientUid);
+        if (result.trainerUid != invitation.trainerUid ||
+            result.clientId != invitation.clientId) {
+          throw const BackendFailure(BackendFailureKind.access);
+        }
+        return;
+      }
+      final fresh = _readInvitation(await tx.get(_invite(invitation.token)));
+      _linkCheck(clientUid, check);
+      if (fresh.trainerUid != invitation.trainerUid ||
+          fresh.clientId != invitation.clientId) {
+        throw const BackendFailure(BackendFailureKind.access);
+      }
+      tx.update(_invite(invitation.token), {
+        'state': 'claimed',
+        'claimedUid': clientUid,
+        'claimedAt': FieldValue.serverTimestamp(),
+      });
+      tx.update(_coaching(fresh.trainerUid, fresh.clientId), {
+        'schemaVersion': 2,
+        'state': 'linked',
+        'linkedUid': clientUid,
+        'inviteId': fresh.token,
+        'linkedAt': FieldValue.serverTimestamp(),
+        'revokedAt': null,
+      });
+      tx.set(memberDoc, {
+        'schemaVersion': 1,
+        'clientUid': clientUid,
+        'trainerUid': fresh.trainerUid,
+        'clientId': fresh.clientId,
+        'inviteId': fresh.token,
+        'linkedAt': FieldValue.serverTimestamp(),
+      });
+    }, timeout: _deadline);
+    final member = _readMembership(
+      await _linkGet(memberDoc, clientUid, check),
+      clientUid,
+    );
+    if (member.trainerUid != invitation.trainerUid ||
+        member.clientId != invitation.clientId) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    await _membershipState(clientUid, member, check);
+    return member;
+  });
+
+  Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>> _linkedRows(
+    Query<Map<String, dynamic>> query,
+    String uid,
+    void Function() check,
+  ) async {
+    final rows = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+    DocumentSnapshot<Map<String, dynamic>>? cursor;
+    while (true) {
+      _linkCheck(uid, check);
+      final page =
+          await (cursor == null ? query : query.startAfterDocument(cursor))
+              .limit(_pageSize)
+              .get(_server);
+      _linkCheck(uid, check);
+      if (page.metadata.isFromCache || page.metadata.hasPendingWrites) {
+        throw const BackendFailure(BackendFailureKind.network);
+      }
+      rows.addAll(page.docs);
+      if (page.docs.length < _pageSize) return rows;
+      cursor = page.docs.last;
+    }
+  }
+
+  @override
+  Future<List<CoachingMembership>> memberships(
+    String uid,
+    void Function() check,
+  ) => _call(() async {
+    final rows = await _linkedRows(
+      _memberships(uid).orderBy('linkedAt', descending: true),
+      uid,
+      check,
+    );
+    return [for (final row in rows) _readMembership(row, uid)];
+  });
+
+  @override
+  Future<SharedCoachingHistory> sharedHistory(
+    String uid,
+    CoachingMembership membership,
+    void Function() check,
+  ) => _call(() async {
+    final initial = await _membershipState(uid, membership, check);
+    final subject = _coaching(membership.trainerUid, membership.clientId);
+    final workouts = <WorkoutSession>[];
+    final health = <HealthRecord>[];
+    int invalid = 0;
+    for (final doc in await _linkedRows(
+      subject.collection('workouts').orderBy('completedAtMs', descending: true),
+      uid,
+      check,
+    )) {
+      if (_FirestoreWorkouts._isSharedDeleted(doc, membership.trainerUid)) {
+        continue;
+      }
+      final decoded = _FirestoreWorkouts._decodeShared(
+        doc,
+        membership.trainerUid,
+      );
+      if (decoded == null) {
+        invalid++;
+      } else {
+        workouts.add(decoded);
+      }
+    }
+    final gate = await _linkGet(
+      _firestore.collection('syncAccess').doc(uid),
+      uid,
+      check,
+    );
+    final healthAvailable = gate.data()?['healthRecords'] == true;
+    if (healthAvailable) {
+      for (final doc in await _linkedRows(
+        subject.collection('healthRecords').orderBy('date', descending: true),
+        uid,
+        check,
+      )) {
+        final decoded = _FirestoreWorkouts._decodeSharedHealth(
+          doc,
+          membership.trainerUid,
+        );
+        if (decoded == null) {
+          invalid++;
+        } else {
+          health.add(decoded);
+        }
+      }
+    }
+    final revoked = await _membershipState(uid, membership, check);
+    if (revoked != initial) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    return (
+      membership: membership,
+      revoked: revoked,
+      workouts: List<WorkoutSession>.unmodifiable(workouts),
+      measurements: List<HealthRecord>.unmodifiable(health),
+      healthAvailable: healthAvailable,
+      unreadableRecords: invalid,
+    );
+  });
+
+  @override
+  Future<void> revokeCoaching(
+    String uid,
+    CoachingMembership membership,
+    void Function() check,
+  ) => _call(() async {
+    if (await _membershipState(uid, membership, check)) return;
+    await _firestore.runTransaction((tx) async {
+      _linkCheck(uid, check);
+      final doc = _coaching(membership.trainerUid, membership.clientId);
+      final snap = await tx.get(doc);
+      _linkCheck(uid, check);
+      final d = snap.data();
+      if (!_validLinkedSubject(d, membership.trainerUid, membership.clientId) ||
+          d?['linkedUid'] != uid ||
+          d?['inviteId'] != membership.token) {
+        throw const BackendFailure(BackendFailureKind.access);
+      }
+      if (d?['state'] == 'revoked') return;
+      tx.update(doc, {
+        'state': 'revoked',
+        'revokedAt': FieldValue.serverTimestamp(),
+      });
+    }, timeout: _deadline);
+    if (!await _membershipState(uid, membership, check)) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
   });
 
   @override
@@ -694,7 +1143,12 @@ class _FirestoreWorkouts
     }, timeout: _deadline);
   });
 
-  bool _isDeleted(DocumentSnapshot<Map<String, dynamic>> doc, String uid) {
+  bool _isDeleted(DocumentSnapshot<Map<String, dynamic>> doc, String uid) =>
+      _isSharedDeleted(doc, uid);
+  static bool _isSharedDeleted(
+    DocumentSnapshot<Map<String, dynamic>> doc,
+    String uid,
+  ) {
     final fields = <String, Object?>{...?doc.data()};
     if (fields.remove('serverDeletedAt') is! Timestamp) return false;
     return validDeletedWorkout(fields, uid: uid, id: doc.id);
@@ -789,6 +1243,10 @@ class _FirestoreWorkouts
   HealthRecord? _decodeHealth(
     DocumentSnapshot<Map<String, dynamic>> doc,
     String uid,
+  ) => _decodeSharedHealth(doc, uid);
+  static HealthRecord? _decodeSharedHealth(
+    DocumentSnapshot<Map<String, dynamic>> doc,
+    String uid,
   ) {
     try {
       final fields = <String, Object?>{...?doc.data()};
@@ -800,6 +1258,10 @@ class _FirestoreWorkouts
   }
 
   WorkoutSession? _decode(
+    DocumentSnapshot<Map<String, dynamic>> doc,
+    String uid,
+  ) => _decodeShared(doc, uid);
+  static WorkoutSession? _decodeShared(
     DocumentSnapshot<Map<String, dynamic>> doc,
     String uid,
   ) {

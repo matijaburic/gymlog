@@ -8,6 +8,8 @@ import '../workout/workout_repository.dart';
 import '../workout/workout_controller.dart';
 import 'trainer_roster.dart';
 import 'coaching_workspace_controls.dart';
+import 'coaching_link.dart';
+import 'coaching_link_panel.dart';
 import '../profile/registration_role.dart';
 
 typedef RosterRequest = ({WorkoutAccess access, bool includeClients});
@@ -388,11 +390,11 @@ class _TrainerPanelState extends ConsumerState<TrainerPanel> {
                       : (value) => setState(() => _showArchived = value),
                 ),
                 if (clients.isEmpty) const Text('Nema klijenata za prikaz.'),
-                for (final profile in clients)
+                for (final profile in clients) ...[
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text(profile.name),
-                    subtitle: const Text('Bez povezanog računa'),
+                    subtitle: const Text('Profil klijenta'),
                     onTap: _busy ? null : () => _start(profile),
                     trailing: Wrap(
                       spacing: 2,
@@ -443,6 +445,24 @@ class _TrainerPanelState extends ConsumerState<TrainerPanel> {
                       ],
                     ),
                   ),
+                  if (!profile.archived &&
+                      roster.coachingAvailable &&
+                      widget.source is CoachingLinkSource &&
+                      ref
+                              .watch(
+                                coachingLinkCapabilityProvider(widget.access),
+                              )
+                              .asData
+                              ?.value ==
+                          true)
+                    TrainerInvitationControl(
+                      key: ValueKey(profile.id),
+                      access: widget.access,
+                      client: profile,
+                      source: widget.source as CoachingLinkSource,
+                      disabled: _busy,
+                    ),
+                ],
               ],
               if (_message case final message?)
                 Semantics(liveRegion: true, child: Text(message)),

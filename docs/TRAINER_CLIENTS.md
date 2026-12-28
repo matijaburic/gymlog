@@ -188,3 +188,64 @@ exact account has trainerRoster access; the role is never a grant of access
 to other accounts. If the device preference is unavailable, the ordinary
 manual opt-in remains available. No account is created in production for
 testing. Separate consent-based linking comes next.
+
+## Phase 6D candidate — consent-based account linking (#54)
+
+A client need not register. A trainer may create a private profile and record
+workouts indefinitely. The trainer can later request a connection code for
+that existing stable subject. The code is cryptographically random (128
+bits), expires after one hour, is displayed only in the current trainer
+panel, and is never automatically sent or persisted by the app. The trainer
+can cancel the displayed code. A second outstanding code cannot replace an
+already linked subject. The recipient signs in to their own verified and
+admitted account, enters the code, previews it, and deliberately confirms.
+
+A distinct administrator-controlled, default-off `syncAccess/{uid}.coachingLink`
+capability gates the feature for both participants. The closed pilot and
+verified email requirements remain in place. No role grants cross-account
+access. No identity matching by email, name or contact. The global
+`coachingInvites/{token}` documents cannot be listed or physically deleted
+by clients. Possession of an unexpired open token authorizes only preview
+of its minimal metadata, not client names, roster contacts, notes or
+history. Invitation creation and claim are live server transactions. Rules
+validate the exact three mutually dependent writes using before/after
+document state: consume the exact token, promote the stable unlinked
+subject to schema 2 with immutable linked UID and original creation date,
+and create the exact claimant's immutable
+`users/{uid}/coachingMemberships/{token}` receipt. Replay, partial writes,
+foreign UID, different subject, expiry, cancellation and closed capability
+fail. An existing exact receipt confirms an ambiguous retry without
+claiming again.
+
+The linked client sees a separate read-only Profile view of the trainer-
+authored history, previous results/progress, measurements and fitness
+tests. Existing recorded units, dates, fractional reps, gaps and record
+originals remain intact. Private roster contacts/notes stay private.
+Personal workouts/measurements still use their original namespace; neither
+party can access the other's personal history by choosing a trainer role
+or linking. The trainer continues logging for an active linked subject
+using the existing stable local key and nested paths. Current wire
+`ownerUid` remains the original trainer/author, not the linked client's
+UID. No new mixed-author shared edits are introduced; those need an
+explicit immutable author/actor model. The client can still log personal
+workouts separately.
+
+Shared client reads are server-only (no durable client cache, no local
+repository or sync queue) and scoped to the exact link receipt and current
+auth activation. The viewer clears data on account switch, close, app
+backgrounding, unavailable capability or failed refresh; reload requires
+live server authorization. It is not a permanent live listener or a promise
+of instantaneous UI removal when the connection drops. Explicit
+client-confirmed revocation transitions the ACL once to revoked. The
+client retains authorized previously synced history; subsequent trainer
+reads/writes are denied even if the trainer still has an old activation.
+Unsent trainer drafts remain in the trainer's isolated local namespace and
+cannot upload after revocation. Retroactive deletion of earlier authorized
+local trainer copies cannot be guaranteed. Older trainers must not reopen
+schema-2 ACLs using an unlinked reader; compatible readers must be shipped
+before enabling links. No rules/gates, actual invitations, client records,
+APK or paid resources are authorized by the candidate.
+
+Trainer link status is fetched only on explicit request from the client
+row. The trainer may read the revoked ACL's minimal status metadata for
+that existing own profile, but not any revoked workout or health records.

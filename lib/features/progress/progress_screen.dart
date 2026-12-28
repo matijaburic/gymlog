@@ -281,7 +281,7 @@ class _ScopedProgressState extends ConsumerState<_ScopedProgress> {
                             )
                           else if (modality.selectedCarry case final carry?)
                             Text(carryVariantLabel(carry)),
-                          _ModalityResults(
+                          ModalityProgressResults(
                             key: ValueKey((
                               selected.id,
                               modality.selectedCarry,
@@ -330,7 +330,7 @@ class _ScopedProgressState extends ConsumerState<_ScopedProgress> {
                                     padding: const EdgeInsets.symmetric(
                                       vertical: 8,
                                     ),
-                                    child: Text(_variantLabel(variant)),
+                                    child: Text(progressVariantLabel(variant)),
                                   ),
                                 ),
                             ],
@@ -338,9 +338,9 @@ class _ScopedProgressState extends ConsumerState<_ScopedProgress> {
                                 setState(() => _selectedVariant = value),
                           )
                         else
-                          Text(_variantLabel(progress.variant)),
+                          Text(progressVariantLabel(progress.variant)),
                         const SizedBox(height: 12),
-                        _ProgressResults(
+                        ExerciseProgressResults(
                           key: ValueKey((selected.id, progress.variant)),
                           progress: progress,
                         ),
@@ -444,7 +444,7 @@ class _ProgressExercisePickerState extends State<_ProgressExercisePicker> {
   }
 }
 
-String _variantLabel(ProgressVariant variant) {
+String progressVariantLabel(ProgressVariant variant) {
   final mode = switch (variant.mode) {
     ResistanceMode.externalWeight => 'Vanjska težina',
     ResistanceMode.bodyweight => 'Vlastita težina',
@@ -517,8 +517,8 @@ String _signedMeasurement(double? value, String unit) {
   return '${rounded > 0 ? '+' : ''}${formatMeasurement(rounded)}$unit';
 }
 
-class _ProgressResults extends StatelessWidget {
-  const _ProgressResults({super.key, required this.progress});
+class ExerciseProgressResults extends StatelessWidget {
+  const ExerciseProgressResults({super.key, required this.progress});
 
   final ExerciseProgress progress;
 
@@ -588,7 +588,7 @@ class _ProgressResults extends StatelessWidget {
                     : '${formatMeasurement(repRecord.repetitions)} pon.',
                 repRecord == null
                     ? null
-                    : '${date(repRecord.completedAt)} · ${repRecord.weightKg == null ? _variantLabel(variant) : '${formatMeasurement(repRecord.weightKg!)} kg'}',
+                    : '${date(repRecord.completedAt)} · ${repRecord.weightKg == null ? progressVariantLabel(variant) : '${formatMeasurement(repRecord.weightKg!)} kg'}',
               ),
             ],
             footer: 'Stvarno zapisane serije samo za odabranu varijantu, bez procijenjenih maksimuma.',
@@ -651,8 +651,8 @@ class _ProgressResults extends StatelessWidget {
   }
 }
 
-class _ModalityResults extends StatelessWidget {
-  const _ModalityResults({super.key, required this.progress});
+class ModalityProgressResults extends StatelessWidget {
+  const ModalityProgressResults({super.key, required this.progress});
   final ModalityProgress progress;
 
   @override
