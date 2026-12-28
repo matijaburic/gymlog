@@ -249,3 +249,8 @@ APK or paid resources are authorized by the candidate.
 Trainer link status is fetched only on explicit request from the client
 row. The trainer may read the revoked ACL's minimal status metadata for
 that existing own profile, but not any revoked workout or health records.
+
+Client revocation is reachable directly from the immutable membership even
+when workout/health history is unavailable. A successful revocation result
+is shown independently of history refresh; previously recorded history can
+be viewed again when the server read recovers.

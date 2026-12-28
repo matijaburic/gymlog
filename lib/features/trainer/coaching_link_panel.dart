@@ -220,7 +220,8 @@ class _CoachingLinkPanelState extends ConsumerState<CoachingLinkPanel>
   CoachingInvitation? _preview;
   List<CoachingMembership> _memberships = const [];
   SharedCoachingHistory? _history;
-  bool _confirmRevoke = false;
+  CoachingMembership? _revokeTarget;
+  final _revokedTokens = <String>{};
   int _generation = 0;
 
   @override
@@ -244,9 +245,10 @@ class _CoachingLinkPanelState extends ConsumerState<CoachingLinkPanel>
       setState(() {
         _expanded = false;
         _history = null;
-        _confirmRevoke = false;
+        _revokeTarget = null;
         _preview = null;
         _memberships = const [];
+        _revokedTokens.clear();
         _code.clear();
         _busy = false;
         _message = null;
@@ -308,7 +310,7 @@ class _CoachingLinkPanelState extends ConsumerState<CoachingLinkPanel>
       _act((check) async {
         setState(() {
           _history = null;
-          _confirmRevoke = false;
+          _revokeTarget = null;
         });
         final history = await widget.source.sharedHistory(
           widget.access.uid!,
@@ -316,7 +318,10 @@ class _CoachingLinkPanelState extends ConsumerState<CoachingLinkPanel>
           check,
         );
         check();
-        setState(() => _history = history);
+        setState(() {
+          _history = history;
+          if (history.revoked) _revokedTokens.add(membership.token);
+        });
       });
 
   @override
@@ -329,10 +334,11 @@ class _CoachingLinkPanelState extends ConsumerState<CoachingLinkPanel>
           _history = null;
           _preview = null;
           _memberships = const [];
+          _revokedTokens.clear();
           _code.clear();
           _message = null;
           _busy = false;
-          _confirmRevoke = false;
+          _revokeTarget = null;
         });
       }
     });
@@ -365,6 +371,8 @@ class _CoachingLinkPanelState extends ConsumerState<CoachingLinkPanel>
                           _history = null;
                           _preview = null;
                           _memberships = const [];
+                          _revokedTokens.clear();
+                          _revokeTarget = null;
                           _code.clear();
                           _message = null;
                         });
@@ -444,79 +452,80 @@ class _CoachingLinkPanelState extends ConsumerState<CoachingLinkPanel>
               const Divider(),
               if (_memberships.isEmpty && !_busy)
                 const Text('Nema povezanih trenera.'),
-              for (final member in _memberships)
+              for (final member in _memberships) ...[
                 ListTile(
                   key: ValueKey(member.token),
                   title: Text(
                     'Trener · ${locale.formatCompactDate(member.linkedAt.toLocal())}',
                   ),
-                  subtitle: const Text('Povezana povijest treninga'),
+                  subtitle: Text(
+                    _revokedTokens.contains(member.token)
+                        ? 'Pristup trenera je opozvan'
+                        : 'Povezana povijest treninga',
+                  ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: disabled ? null : () => _loadHistory(member),
                 ),
+                // The exact immutable membership, not the availability of
+                // workout or health records, is the basis for revocation.
+                if (!_revokedTokens.contains(member.token))
+                  if (_revokeTarget?.token != member.token)
+                    OutlinedButton(
+                      onPressed: disabled
+                          ? null
+                          : () => setState(() => _revokeTarget = member),
+                      child: const Text('Opozovi pristup trenera'),
+                    )
+                  else ...[
+                    const Text(
+                      'Opoziv zaustavlja budući pristup trenera. Ranije spremljeni treninzi ostaju ti dostupni.',
+                    ),
+                    OutlinedButton(
+                      onPressed: disabled
+                          ? null
+                          : () => _act((check) async {
+                              await widget.source.revokeCoaching(
+                                widget.access.uid!,
+                                member,
+                                check,
+                              );
+                              check();
+                              setState(() {
+                                _revokedTokens.add(member.token);
+                                _revokeTarget = null;
+                                if (_history?.membership.token ==
+                                    member.token) {
+                                  _history = null;
+                                }
+                                _message = 'Pristup trenera je opozvan. Spremljeni treninzi ostaju ti dostupni.';
+                              });
+                            }),
+                      child: const Text('Potvrdi opoziv'),
+                    ),
+                    TextButton(
+                      onPressed: disabled
+                          ? null
+                          : () => setState(() => _revokeTarget = null),
+                      child: const Text('Odustani od opoziva'),
+                    ),
+                  ],
+              ],
               if (history != null) ...[
                 const Divider(),
                 Text(
                   history.revoked
-                      ? 'Pristup trenera je opozvan'
+                      ? 'Spremljena povijest nakon opoziva'
                       : 'Povezani klijentski treninzi',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 const Text(
                   'Samo za pregled. Tvoji osobni treninzi ostaju odvojeni.',
                 ),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    TextButton(
-                      onPressed: disabled
-                          ? null
-                          : () => _loadHistory(history.membership),
-                      child: const Text('Osvježi povijest'),
-                    ),
-                    if (!history.revoked && !_confirmRevoke)
-                      OutlinedButton(
-                        onPressed: disabled
-                            ? null
-                            : () => setState(() => _confirmRevoke = true),
-                        child: const Text('Opozovi pristup trenera'),
-                      ),
-                    if (!history.revoked && _confirmRevoke) ...[
-                      OutlinedButton(
-                        onPressed: disabled
-                            ? null
-                            : () => _act((check) async {
-                                await widget.source.revokeCoaching(
-                                  widget.access.uid!,
-                                  history.membership,
-                                  check,
-                                );
-                                check();
-                                final refreshed = await widget.source
-                                    .sharedHistory(
-                                      widget.access.uid!,
-                                      history.membership,
-                                      check,
-                                    );
-                                check();
-                                setState(() {
-                                  _history = refreshed;
-                                  _confirmRevoke = false;
-                                });
-                              }),
-                        child: const Text('Potvrdi opoziv'),
-                      ),
-                      TextButton(
-                        onPressed: disabled
-                            ? null
-                            : () => setState(() => _confirmRevoke = false),
-                        child: const Text('Odustani od opoziva'),
-                      ),
-                    ],
-                  ],
-                ),
-                const Text(
-                  'Opoziv zaustavlja budući pristup trenera. Ranije spremljeni treninzi ostaju ti dostupni.',
+                TextButton(
+                  onPressed: disabled
+                      ? null
+                      : () => _loadHistory(history.membership),
+                  child: const Text('Osvježi povijest'),
                 ),
                 _SharedHistoryView(key: ValueKey(history), history: history),
               ],

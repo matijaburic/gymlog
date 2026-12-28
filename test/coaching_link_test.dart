@@ -125,14 +125,23 @@ void main() {
         find.textContaining('Nema potvrde s poslužitelja'),
         findsOneWidget,
       );
-      auth.failHistory = false;
-      await tapVisible(tester, find.byKey(ValueKey(_token)));
-      expect(find.text('Povezani klijentski treninzi'), findsOneWidget);
+      // History remains unavailable; revocation must still be independently
+      // reachable through the exact membership and confirmed without refresh.
       await tapVisible(tester, find.text('Opozovi pristup trenera'));
       expect(auth.revoked, isFalse);
       await tapVisible(tester, find.text('Potvrdi opoziv'));
       expect(auth.revoked, isTrue);
       expect(find.text('Pristup trenera je opozvan'), findsOneWidget);
+      expect(
+        find.text(
+          'Pristup trenera je opozvan. Spremljeni treninzi ostaju ti dostupni.',
+        ),
+        findsOneWidget,
+      );
+      expect(auth.failHistory, isTrue);
+      auth.failHistory = false;
+      await tapVisible(tester, find.byKey(ValueKey(_token)));
+      expect(find.text('Spremljena povijest nakon opoziva'), findsOneWidget);
       final personal =
           stores[accountStorageKey('emulator', 'demo-gymlog', 'B')]!;
       expect(await personal.readRecords(), isEmpty);
