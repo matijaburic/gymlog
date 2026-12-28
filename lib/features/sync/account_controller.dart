@@ -31,6 +31,30 @@ final coachingWorkspaceProvider =
       CoachingWorkspaceController.new,
     );
 
+typedef RetiredCoachingWrite = ({String uid, bool failed});
+
+final retiredCoachingWritesProvider =
+    NotifierProvider<RetiredCoachingWrites, Map<String, RetiredCoachingWrite>>(
+      RetiredCoachingWrites.new,
+    );
+
+/// Status only, not client names or draft contents. Display is restricted
+/// to the current actor, even after changing selected workspace.
+class RetiredCoachingWrites
+    extends Notifier<Map<String, RetiredCoachingWrite>> {
+  @override
+  Map<String, RetiredCoachingWrite> build() => const {};
+
+  void mark(String key, String uid, {required bool failed}) {
+    state = {...state, key: (uid: uid, failed: failed)};
+  }
+
+  void clear(String key) {
+    if (!state.containsKey(key)) return;
+    state = {...state}..remove(key);
+  }
+}
+
 /// Selecting a client never changes the authenticated account. A revoked
 /// workspace returns null, not the personal repository, until explicit return.
 final workoutAccessProvider = Provider<WorkoutAccess?>((ref) {
@@ -136,16 +160,10 @@ class CoachingDraftPending implements Exception {
 }
 
 class CoachingWorkspace {
-  const CoachingWorkspace(
-    this.parent,
-    this.subject,
-    this.access, {
-    this.localWriteFailed = false,
-  });
+  const CoachingWorkspace(this.parent, this.subject, this.access);
   final WorkoutAccess parent;
   final CoachingSubject subject;
   final WorkoutAccess? access;
-  final bool localWriteFailed;
 }
 
 class CoachingWorkspaceController extends Notifier<CoachingWorkspace?> {
@@ -179,24 +197,45 @@ class CoachingWorkspaceController extends Notifier<CoachingWorkspace?> {
   }
 
   Future<bool> _settleRetired(String key, WorkoutAccess access) async {
+    // Defer provider notifications while an account listener retires access.
+    await Future<void>.value();
+    final uid = access.uid!;
+    if (ref.mounted && identical(_retired[key], access)) {
+      ref
+          .read(retiredCoachingWritesProvider.notifier)
+          .mark(key, uid, failed: false);
+    }
     final safe = await access.finishCoachingLocalWrites();
-    if (safe && identical(_retired[key], access)) _retired.remove(key);
-    if (!safe && ref.mounted) {
-      final current = state;
-      if (current != null &&
-          current.access == null &&
-          identical(current.parent, ref.read(personalWorkoutAccessProvider)) &&
-          current.subject.clientId == access.coaching?.clientId &&
-          current.subject.trainerUid == access.coaching?.trainerUid) {
-        state = CoachingWorkspace(
-          current.parent,
-          current.subject,
-          null,
-          localWriteFailed: true,
-        );
+    if (identical(_retired[key], access)) {
+      if (safe) _retired.remove(key);
+      if (ref.mounted) {
+        final notice = ref.read(retiredCoachingWritesProvider.notifier);
+        if (safe) {
+          notice.clear(key);
+        } else {
+          notice.mark(key, uid, failed: true);
+        }
       }
     }
     return safe;
+  }
+
+  Future<void> retryRetiredForCurrentAccount() async {
+    final current = ref.read(personalWorkoutAccessProvider);
+    final uid = current?.uid;
+    if (uid == null ||
+        current!.closed ||
+        ref.read(accountProvider.notifier).source?.currentUid != uid) {
+      return;
+    }
+    final pending = _retired.entries
+        .where((entry) => entry.value.uid == uid)
+        .toList();
+    // Complete only original local writes. No permission to display the
+    // retired draft or make any remote request is granted by this retry.
+    await Future.wait(
+      pending.map((entry) => _settleRetired(entry.key, entry.value)),
+    );
   }
 
   WorkoutAccess? _effective(WorkoutAccess? personal) {
@@ -229,10 +268,26 @@ class CoachingWorkspaceController extends Notifier<CoachingWorkspace?> {
     if (source is! CoachingWorkspaceSource || backend == null) {
       throw const BackendFailure(BackendFailureKind.access);
     }
+    // The local key is deterministic before any remote lookup. Finish any
+    // outstanding writes first; do not activate from a server authorization
+    // obtained before an arbitrarily long local-storage wait.
+    final key = CoachingSubject.storageKey(
+      backend.environment,
+      backend.project,
+      parent!.uid!,
+      clientId,
+    );
+    final retiring = _retired[key];
+    if (retiring != null) {
+      if (!await _settleRetired(key, retiring)) {
+        throw const CoachingDraftPending();
+      }
+      check();
+    }
     late final OpenCoachingSubject opened;
     try {
       opened = await (source as CoachingWorkspaceSource).openCoachingSubject(
-        parent!.uid!,
+        parent.uid!,
         clientId,
         check,
       );
@@ -252,14 +307,6 @@ class CoachingWorkspaceController extends Notifier<CoachingWorkspace?> {
     final subject = opened.subject;
     if (subject.trainerUid != parent.uid || subject.clientId != clientId) {
       throw const FormatException('Unexpected coaching subject');
-    }
-    final key = subject.scopeKey(backend.environment, backend.project);
-    final retiring = _retired[key];
-    if (retiring != null) {
-      if (!await _settleRetired(key, retiring)) {
-        throw const CoachingDraftPending();
-      }
-      check();
     }
     final old = state?.access;
     // Same-subject reopen just re-authorized server access. Do not swap or

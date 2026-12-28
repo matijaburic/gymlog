@@ -51,6 +51,7 @@ class GymShell extends StatelessWidget {
                   ),
                   const SizedBox(height: 20),
                   const _LocalFallbackNotice(),
+                  const CoachingRetirementNotice(),
                   const CoachingWorkspaceBanner(),
                   child,
                 ],

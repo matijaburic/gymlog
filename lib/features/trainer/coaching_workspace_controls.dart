@@ -53,11 +53,7 @@ class CoachingWorkspaceBanner extends ConsumerWidget {
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
               if (!active)
-                Text(
-                  workspace.localWriteFailed
-                      ? 'Spremanje zadnjih unosa nije potvrđeno. Ne zatvaraj aplikaciju; ponovno odaberi klijenta za pokušaj spremanja.'
-                      : 'Ponovno odaberi klijenta uz vezu s poslužiteljem.',
-                ),
+                const Text('Ponovno odaberi klijenta uz vezu s poslužiteljem.'),
               OutlinedButton.icon(
                 key: const ValueKey('coaching-return-personal'),
                 onPressed: busy
@@ -82,6 +78,54 @@ class CoachingWorkspaceBanner extends ConsumerWidget {
                 icon: const Icon(Icons.person_outline),
                 label: const Text('Moji treninzi'),
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Show outstanding retirement saves on every tab for the same actor only,
+/// even on personal workouts or another client. Never show subject names.
+class CoachingRetirementNotice extends ConsumerWidget {
+  const CoachingRetirementNotice({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final uid = ref.watch(personalWorkoutAccessProvider)?.uid;
+    final entries = ref
+        .watch(retiredCoachingWritesProvider)
+        .values
+        .where((entry) => uid != null && entry.uid == uid)
+        .toList();
+    if (entries.isEmpty) return const SizedBox.shrink();
+    final failed = entries.any((entry) => entry.failed);
+    final busy = ref.watch(accountTransitionProvider) != null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                failed
+                    ? 'Neki unosi klijentskog treninga nisu spremljeni.'
+                    : 'Spremaju se zadnji unosi klijentskog treninga.',
+              ),
+              const Text('Ne zatvaraj aplikaciju dok spremanje ne završi.'),
+              if (failed)
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () => ref
+                            .read(coachingWorkspaceProvider.notifier)
+                            .retryRetiredForCurrentAccount(),
+                  child: const Text('Pokušaj ponovno spremiti unose'),
+                ),
             ],
           ),
         ),

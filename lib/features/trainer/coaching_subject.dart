@@ -23,7 +23,14 @@ class CoachingSubject {
   final String name;
 
   String scopeKey(String environment, String project) =>
-      jsonEncode([environment, project, trainerUid, 'coaching-v1', clientId]);
+      storageKey(environment, project, trainerUid, clientId);
+
+  static String storageKey(
+    String environment,
+    String project,
+    String trainerUid,
+    String clientId,
+  ) => jsonEncode([environment, project, trainerUid, 'coaching-v1', clientId]);
 }
 
 /// A verified subject and its already bound remote adapter are created

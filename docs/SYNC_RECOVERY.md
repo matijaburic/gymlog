@@ -717,3 +717,11 @@ drains only previously accepted local draft snapshots to its original scoped
 store. Reopening that same scope waits for the drain; a failed write blocks
 reopen rather than discarding accepted input. A denial of a different client
 cannot revoke the current subject.
+
+Pending and failed retired saves are tracked independently of the visible
+workspace. All tabs show a generic warning to the original signed-in
+actor only, including after returning to personal workouts. Retry drains
+only that actor's original local stores and never reauthorizes remote access
+or displays a retired subject. Reopening derives the exact scope key and
+settles its local writes **before** the live authorization transaction, so
+a permission change during storage waiting cannot activate stale access.

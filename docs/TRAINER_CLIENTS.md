@@ -163,3 +163,9 @@ scope; reopening that scope waits for the drain. A storage failure blocks
 reopening with a retry message, not an overwrite or deletion. Explicit
 server access denial when reopening the active subject revokes that subject;
 denial of another client leaves the existing authorized subject unchanged.
+
+While an accepted local save is outstanding or failed after retirement, the
+trainer sees an account-scoped generic save warning on every tab, even
+after selecting personal workouts. Other signed-in actors see no such
+warning. Retry uses only the original local store. Reopening the exact
+subject performs its local drain before fetching live server authorization.

@@ -309,6 +309,126 @@ void main() {
     },
   );
   testWidgets(
+    'Retired storage failure remains visible only to its actor and retries original draft',
+    (tester) async {
+      final auth = _Auth();
+      final stores = <String, MemoryWorkoutStore>{};
+      await _open(tester, auth, _Remote(), stores);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(GymLog)),
+      );
+      await _choose(tester, _a);
+      final key = container.read(workoutAccessProvider)!.coachingKey!;
+      final local = stores[key]!;
+      await _startBench(tester);
+      final held = Completer<void>();
+      local.holdWrites = held;
+      await tester.enterText(input('kg'), '62,5');
+      await tester.pump();
+      await tester.enterText(input('1'), '8,5');
+      await tester.pump();
+      auth.offline = true;
+      await container.read(accountProvider.notifier).refresh(deliberate: true);
+      await tester.pumpAndSettle();
+      await tapVisible(
+        tester,
+        find.byKey(const ValueKey('coaching-return-personal')),
+      );
+      expect(container.read(workoutAccessProvider)?.coaching, isNull);
+      expect(
+        find.text('Spremaju se zadnji unosi klijentskog treninga.'),
+        findsOneWidget,
+      );
+      local.failWrites = true;
+      held.complete();
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Neki unosi klijentskog treninga nisu spremljeni.'),
+        findsOneWidget,
+      );
+      auth.offline = false;
+      auth.emit('B');
+      await tester.pumpAndSettle();
+      expect(container.read(workoutAccessProvider)?.uid, 'B');
+      expect(
+        find.text('Neki unosi klijentskog treninga nisu spremljeni.'),
+        findsNothing,
+      );
+      auth.emit('A');
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Neki unosi klijentskog treninga nisu spremljeni.'),
+        findsOneWidget,
+      );
+      final calls = auth.openCalls;
+      local.failWrites = false;
+      await tapVisible(tester, find.text('Pokušaj ponovno spremiti unose'));
+      expect(
+        find.text('Neki unosi klijentskog treninga nisu spremljeni.'),
+        findsNothing,
+      );
+      expect(auth.openCalls, calls);
+      final draft = (await LocalWorkoutRepository(
+        store: local,
+      ).loadDraft()).draft!;
+      expect(
+        draft.compactInputs[draft.session.exercises.single.exerciseId]?.weight,
+        '62,5',
+      );
+      expect(draft.session.exercises.single.sets.single.repetitions, 8.5);
+      expect(container.read(workoutAccessProvider)?.coaching, isNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Reopening waits for retired draft before fresh live subject authorization',
+    (tester) async {
+      final auth = _Auth();
+      final stores = <String, MemoryWorkoutStore>{};
+      await _open(tester, auth, _Remote(), stores);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(GymLog)),
+      );
+      await _choose(tester, _a);
+      final key = container.read(workoutAccessProvider)!.coachingKey!;
+      await _startBench(tester);
+      final held = Completer<void>();
+      stores[key]!.holdWrites = held;
+      await tester.enterText(input('1'), '8,5');
+      await tester.pump();
+      auth.offline = true;
+      await container.read(accountProvider.notifier).refresh(deliberate: true);
+      await tester.pumpAndSettle();
+      await tapVisible(
+        tester,
+        find.byKey(const ValueKey('coaching-return-personal')),
+      );
+      auth.offline = false;
+      await container.read(accountProvider.notifier).refresh(deliberate: true);
+      await tester.pumpAndSettle();
+      final calls = auth.openCalls;
+      await _choose(tester, _a);
+      expect(
+        auth.openCalls,
+        calls,
+        reason: 'Authorization must not start before pending local drain',
+      );
+      auth.deniedSubjects.add(_a.id);
+      held.complete();
+      await tester.pumpAndSettle();
+      expect(auth.openCalls, calls + 1);
+      expect(container.read(workoutAccessProvider)?.coaching, isNull);
+      expect(find.text('Klijent: ${_a.name}'), findsNothing);
+      final draft = (await LocalWorkoutRepository(
+        store: stores[key]!,
+      ).loadDraft()).draft!;
+      expect(draft.session.exercises.single.sets.single.repetitions, 8.5);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'Denied reopen revokes exact active subject, not a different client',
     (tester) async {
       final auth = _Auth();
