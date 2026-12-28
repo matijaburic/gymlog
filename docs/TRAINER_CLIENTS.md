@@ -17,12 +17,16 @@ A coaching subject is a private `trainerProfiles/{uid}/clients/{clientId}`
 document. `clientId` is a secure random 128-bit identifier, not email or
 Firebase UID. The schema contains trainerUid, id, name, optional contact
 and notes, archived, revision, createdAt and updatedAt. No account link or
-shared access exists in this slice. Unknown envelopes fail closed. Exact
+shared access exists in this slice. Text must be canonical nonempty Unicode text (trim-equivalent boundary
+validation, allowing interior whitespace and multiline notes); absent optional
+fields are null. Unknown envelopes fail closed. Exact
 revision compare-and-swap transactions prevent blind concurrent overwrite;
 an identical retry of a previously committed proposal is acknowledged.
 Archive/restore is reversible, with no physical delete. Reads are paged
-at 50, server-only; no client profile is written to the personal database
-or Firestore cache. The entire roster/form is scoped to an active verified
+at 50 and require server responses; no roster collection is read until
+the trainer opens Klijenti. The SDK persistent cache is disabled and no
+client profile is written to the personal database; successful server reads
+may still refresh the SDK in-memory cache. The entire roster/form is scoped to an active verified
 account activation; changing or losing account access hides it. In this
 slice roster availability and mutations require an online server; personal
 offline behavior stays unchanged. A failed operation must never claim

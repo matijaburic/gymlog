@@ -10,11 +10,9 @@ class ClientProfile {
     this.revision = 0,
   }) {
     if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(id) ||
-        name.trim() != name ||
-        name.isEmpty ||
-        name.length > 120 ||
-        (contact != null && !validOptional(contact!, 200)) ||
-        (notes != null && !validOptional(notes!, 2000)) ||
+        !validText(name, 120) ||
+        (contact != null && !validText(contact!, 200)) ||
+        (notes != null && !validText(notes!, 2000)) ||
         revision < 0 ||
         revision > 9007199254740991) {
       throw const FormatException('Invalid client profile');
@@ -28,8 +26,39 @@ class ClientProfile {
   final bool archived;
   final int revision;
 
-  static bool validOptional(String value, int limit) =>
-      value.isNotEmpty && value.trim() == value && value.length <= limit;
+  // The emulator counts UTF-16 code units for Rules string.size(), as
+  // Dart String.length does. Use an explicit boundary set shared with the
+  // Rules (Unicode White_Space + BOM), identical on Android and Web.
+  static bool _boundaryWhitespace(int unit) =>
+      (unit >= 0x0009 && unit <= 0x000D) ||
+      unit == 0x0020 ||
+      unit == 0x0085 ||
+      unit == 0x00A0 ||
+      unit == 0x1680 ||
+      (unit >= 0x2000 && unit <= 0x200A) ||
+      unit == 0x2028 ||
+      unit == 0x2029 ||
+      unit == 0x202F ||
+      unit == 0x205F ||
+      unit == 0x3000 ||
+      unit == 0xFEFF;
+
+  static String canonicalizeText(String value) {
+    var start = 0;
+    var end = value.length;
+    while (start < end && _boundaryWhitespace(value.codeUnitAt(start))) {
+      start++;
+    }
+    while (end > start && _boundaryWhitespace(value.codeUnitAt(end - 1))) {
+      end--;
+    }
+    return value.substring(start, end);
+  }
+
+  static bool validText(String value, int limit) =>
+      value.isNotEmpty &&
+      value.length <= limit &&
+      canonicalizeText(value) == value;
 
   Map<String, Object?> toWire(String uid) => {
     'schemaVersion': 1,
@@ -103,7 +132,11 @@ class TrainerRoster {
 
 /// No operation may infer a client account or access another user's data.
 abstract interface class TrainerRosterSource {
-  Future<TrainerRoster> readRoster(String uid, void Function() check);
+  Future<TrainerRoster> readRoster(
+    String uid,
+    void Function() check, {
+    required bool includeClients,
+  });
   Future<void> enableTrainer(String uid, void Function() check);
   Future<bool> saveClient(
     String uid,

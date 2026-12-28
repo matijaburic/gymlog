@@ -27,6 +27,43 @@ void main() {
       expect(decoded.sameAs(profile), isTrue);
       expect(decoded.contact, isNull);
       expect(decoded.notes, isNull);
+      for (final fields in [
+        {'name': ' Synthetic client '},
+        {'contact': '   '},
+        {'notes': ' Example '},
+        {'name': '\u00a0Name'},
+        {'contact': 'Contact\t'},
+        {'notes': 'Notes\u2028'},
+        {'contact': '\ufeffContact'},
+      ]) {
+        expect(
+          () => ClientProfile.fromWire(
+            {...profile.toWire('A'), ...fields},
+            uid: 'A',
+            id: profile.id,
+          ),
+          throwsFormatException,
+        );
+      }
+      final croatian = ClientProfile(
+        id: profile.id,
+        name: 'Željko Čćđšž',
+        contact: 'Kontakt 123',
+        notes: 'Prvi red\nDrugi red',
+      );
+      expect(
+        ClientProfile.fromWire(
+          croatian.toWire('A'),
+          uid: 'A',
+          id: profile.id,
+        ).sameAs(croatian),
+        isTrue,
+      );
+      expect(ClientProfile(id: profile.id, name: '😀' * 60).name.length, 120);
+      expect(
+        () => ClientProfile(id: profile.id, name: '😀' * 61),
+        throwsFormatException,
+      );
       expect(
         () => ClientProfile.fromWire(
           profile.toWire('A'),
@@ -84,6 +121,7 @@ void main() {
       auth.activate('A');
       await tester.pumpAndSettle();
       await tapVisible(tester, find.text('Profil'));
+      expect(auth.fullReads, 0);
       await tapVisible(tester, find.text('Registriraj se kao trener'));
       expect(auth.roles, {'A'});
       await tapVisible(tester, find.text('Dodaj klijenta'));
@@ -116,8 +154,36 @@ void main() {
       expect(find.text('Unsaved A'), findsNothing);
       expect(find.text('Edited synthetic A'), findsNothing);
       expect(find.text('Registriraj se kao trener'), findsOneWidget);
+      final previousReads = auth.fullReads;
+      auth.activate('A');
+      await tester.pumpAndSettle();
+      expect(find.text('Klijenti'), findsOneWidget);
+      expect(find.text('Edited synthetic A'), findsNothing);
+      expect(
+        auth.fullReads,
+        previousReads,
+        reason: 'Opening Profile must not fetch the roster while collapsed',
+      );
+      await tapVisible(tester, find.text('Klijenti'));
+      expect(auth.fullReads, previousReads + 1);
+      expect(find.text('Edited synthetic A'), findsOneWidget);
       expect(auth.data['B'], isNull);
       expect(auth.data['A']!.values.single.name, 'Edited synthetic A');
+      // Deliberately hold an A list response, switch accounts before it
+      // finishes, and ensure the old private subtree never reappears.
+      await tapVisible(tester, find.text('Klijenti'));
+      auth.holdRoster = Completer<void>();
+      await tester.ensureVisible(find.text('Klijenti'));
+      await tester.tap(find.text('Klijenti'));
+      await tester.pump();
+      await tester.pump();
+      expect(auth.fullReads, previousReads + 2);
+      auth.activate('B');
+      await tester.pumpAndSettle();
+      auth.holdRoster!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Edited synthetic A'), findsNothing);
+      expect(find.text('Registriraj se kao trener'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -126,6 +192,8 @@ void main() {
 class _RosterAccounts extends FakeAccounts implements TrainerRosterSource {
   final identities = StreamController<AccountIdentity?>.broadcast();
   final roles = <String>{};
+  int fullReads = 0;
+  Completer<void>? holdRoster;
   final data = <String, Map<String, ClientProfile>>{};
 
   @override
@@ -137,12 +205,21 @@ class _RosterAccounts extends FakeAccounts implements TrainerRosterSource {
   }
 
   @override
-  Future<TrainerRoster> readRoster(String uid, void Function() check) async {
+  Future<TrainerRoster> readRoster(
+    String uid,
+    void Function() check, {
+    required bool includeClients,
+  }) async {
     check();
+    if (includeClients && roles.contains(uid)) {
+      fullReads++;
+      await holdRoster?.future;
+      check();
+    }
     return TrainerRoster(
       available: true,
       trainer: roles.contains(uid),
-      clients: data[uid]?.values.toList() ?? [],
+      clients: includeClients ? data[uid]?.values.toList() ?? [] : [],
     );
   }
 

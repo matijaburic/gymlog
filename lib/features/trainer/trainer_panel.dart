@@ -7,8 +7,11 @@ import '../workout/workout_repository.dart';
 import '../workout/workout_controller.dart';
 import 'trainer_roster.dart';
 
+typedef RosterRequest = ({WorkoutAccess access, bool includeClients});
+
 final trainerRosterProvider = FutureProvider.autoDispose
-    .family<TrainerRoster, WorkoutAccess>((ref, access) async {
+    .family<TrainerRoster, RosterRequest>((ref, request) async {
+      final access = request.access;
       final account = ref.watch(accountProvider);
       final source = ref.read(accountProvider.notifier).source;
       if (account.status != AccountStatus.authorized ||
@@ -31,6 +34,7 @@ final trainerRosterProvider = FutureProvider.autoDispose
       final roster = await (source as TrainerRosterSource).readRoster(
         access.uid!,
         check,
+        includeClients: request.includeClients,
       );
       check();
       return roster;
@@ -60,6 +64,9 @@ class _TrainerPanelState extends ConsumerState<TrainerPanel> {
   String? _editId;
   ClientProfile? _base;
   String? _message;
+
+  RosterRequest get _rosterRequest =>
+      (access: widget.access, includeClients: _expanded);
 
   @override
   void dispose() {
@@ -99,7 +106,7 @@ class _TrainerPanelState extends ConsumerState<TrainerPanel> {
           (error.kind == BackendFailureKind.access ||
               error.kind == BackendFailureKind.session)) {
         _clear();
-        ref.invalidate(trainerRosterProvider(widget.access));
+        ref.invalidate(trainerRosterProvider(_rosterRequest));
       }
       message = error.kind == BackendFailureKind.network
           ? 'Nema veze s poslužiteljem. Zapis nije potvrđen. Pokušaj ponovno.'
@@ -138,7 +145,7 @@ class _TrainerPanelState extends ConsumerState<TrainerPanel> {
   }
 
   String? _optional(TextEditingController field) {
-    final text = field.text.trim();
+    final text = ClientProfile.canonicalizeText(field.text);
     return text.isEmpty ? null : text;
   }
 
@@ -157,14 +164,14 @@ class _TrainerPanelState extends ConsumerState<TrainerPanel> {
                 'Zapis je u međuvremenu izmijenjen. '
                 'Odustani i otvori aktualni zapis.';
           });
-          ref.invalidate(trainerRosterProvider(widget.access));
+          ref.invalidate(trainerRosterProvider(_rosterRequest));
           return;
         }
         setState(() {
           _clear();
           _message = 'Spremljeno.';
         });
-        ref.invalidate(trainerRosterProvider(widget.access));
+        ref.invalidate(trainerRosterProvider(_rosterRequest));
       });
 
   @override
@@ -178,11 +185,11 @@ class _TrainerPanelState extends ConsumerState<TrainerPanel> {
         !identical(account.access, widget.access)) {
       return const SizedBox.shrink();
     }
-    final result = ref.watch(trainerRosterProvider(widget.access));
+    final result = ref.watch(trainerRosterProvider(_rosterRequest));
     if (result.isLoading) return const SizedBox.shrink();
     if (result.hasError) {
       return TextButton(
-        onPressed: () => ref.invalidate(trainerRosterProvider(widget.access)),
+        onPressed: () => ref.invalidate(trainerRosterProvider(_rosterRequest)),
         child: const Text('Ponovno provjeri pristup klijentima'),
       );
     }
@@ -203,8 +210,14 @@ class _TrainerPanelState extends ConsumerState<TrainerPanel> {
                         _check,
                       );
                       _check();
+                      ref.invalidate(
+                        trainerRosterProvider((
+                          access: widget.access,
+                          includeClients: false,
+                        )),
+                      );
                       setState(() => _expanded = true);
-                      ref.invalidate(trainerRosterProvider(widget.access));
+                      ref.invalidate(trainerRosterProvider(_rosterRequest));
                     }),
               icon: const Icon(Icons.person_add_alt_1),
               label: const Text('Registriraj se kao trener'),
@@ -229,7 +242,7 @@ class _TrainerPanelState extends ConsumerState<TrainerPanel> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             TextButton.icon(
-              onPressed: _busy
+              onPressed: _busy || _editId != null
                   ? null
                   : () => setState(() => _expanded = !_expanded),
               icon: Icon(_expanded ? Icons.expand_less : Icons.groups_outlined),
@@ -246,7 +259,7 @@ class _TrainerPanelState extends ConsumerState<TrainerPanel> {
                   onPressed: _busy
                       ? null
                       : () => ref.invalidate(
-                          trainerRosterProvider(widget.access),
+                          trainerRosterProvider(_rosterRequest),
                         ),
                   icon: const Icon(Icons.refresh),
                   label: const Text('Osvježi klijente'),
@@ -287,7 +300,9 @@ class _TrainerPanelState extends ConsumerState<TrainerPanel> {
                               try {
                                 final profile = ClientProfile(
                                   id: _editId!,
-                                  name: _name.text.trim(),
+                                  name: ClientProfile.canonicalizeText(
+                                    _name.text,
+                                  ),
                                   contact: _optional(_contact),
                                   notes: _optional(_notes),
                                   archived: _base?.archived ?? false,

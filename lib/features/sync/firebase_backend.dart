@@ -193,64 +193,70 @@ class _FirebaseAccounts implements AccountSource, TrainerRosterSource {
   }
 
   @override
-  Future<TrainerRoster> readRoster(String uid, void Function() check) =>
-      _call(() async {
-        check();
-        _user(uid);
-        final gate = await _firestore
-            .collection('syncAccess')
-            .doc(uid)
-            .get(_server);
-        check();
-        if (gate.metadata.isFromCache || gate.metadata.hasPendingWrites) {
-          throw const BackendFailure(BackendFailureKind.network);
-        }
-        if (gate.data()?['enabled'] != true) {
-          throw const BackendFailure(BackendFailureKind.access);
-        }
-        if (gate.data()?['trainerRoster'] != true) {
-          return const TrainerRoster(available: false, trainer: false);
-        }
-        final role = await _trainer(uid).get(_server);
-        check();
-        _user(uid);
-        if (role.metadata.isFromCache || role.metadata.hasPendingWrites) {
-          throw const BackendFailure(BackendFailureKind.network);
-        }
-        if (!role.exists) {
-          return const TrainerRoster(available: true, trainer: false);
-        }
-        if (!_validTrainer(role, uid)) {
-          throw const FormatException('Invalid trainer profile');
-        }
-        final profiles = <ClientProfile>[];
-        DocumentSnapshot<Map<String, dynamic>>? cursor;
-        while (true) {
-          check();
-          Query<Map<String, dynamic>> query = _clients(uid)
-              .orderBy(FieldPath.documentId)
-              .limit(_pageSize);
-          if (cursor != null) query = query.startAfterDocument(cursor);
-          final page = await query.get(_server);
-          check();
-          _user(uid);
-          if (page.metadata.isFromCache || page.metadata.hasPendingWrites) {
-            throw const BackendFailure(BackendFailureKind.network);
-          }
-          profiles.addAll(page.docs.map((doc) => _readClient(doc, uid)));
-          if (page.docs.length < _pageSize) break;
-          cursor = page.docs.last;
-        }
-        profiles.sort((a, b) {
-          final name = a.name.toLowerCase().compareTo(b.name.toLowerCase());
-          return name == 0 ? a.id.compareTo(b.id) : name;
-        });
-        return TrainerRoster(
-          available: true,
-          trainer: true,
-          clients: List.unmodifiable(profiles),
-        );
-      });
+  Future<TrainerRoster> readRoster(
+    String uid,
+    void Function() check, {
+    required bool includeClients,
+  }) => _call(() async {
+    check();
+    _user(uid);
+    final gate = await _firestore
+        .collection('syncAccess')
+        .doc(uid)
+        .get(_server);
+    check();
+    if (gate.metadata.isFromCache || gate.metadata.hasPendingWrites) {
+      throw const BackendFailure(BackendFailureKind.network);
+    }
+    if (gate.data()?['enabled'] != true) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    if (gate.data()?['trainerRoster'] != true) {
+      return const TrainerRoster(available: false, trainer: false);
+    }
+    final role = await _trainer(uid).get(_server);
+    check();
+    _user(uid);
+    if (role.metadata.isFromCache || role.metadata.hasPendingWrites) {
+      throw const BackendFailure(BackendFailureKind.network);
+    }
+    if (!role.exists) {
+      return const TrainerRoster(available: true, trainer: false);
+    }
+    if (!_validTrainer(role, uid)) {
+      throw const FormatException('Invalid trainer profile');
+    }
+    if (!includeClients) {
+      return const TrainerRoster(available: true, trainer: true);
+    }
+    final profiles = <ClientProfile>[];
+    DocumentSnapshot<Map<String, dynamic>>? cursor;
+    while (true) {
+      check();
+      Query<Map<String, dynamic>> query = _clients(uid)
+          .orderBy(FieldPath.documentId)
+          .limit(_pageSize);
+      if (cursor != null) query = query.startAfterDocument(cursor);
+      final page = await query.get(_server);
+      check();
+      _user(uid);
+      if (page.metadata.isFromCache || page.metadata.hasPendingWrites) {
+        throw const BackendFailure(BackendFailureKind.network);
+      }
+      profiles.addAll(page.docs.map((doc) => _readClient(doc, uid)));
+      if (page.docs.length < _pageSize) break;
+      cursor = page.docs.last;
+    }
+    profiles.sort((a, b) {
+      final name = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      return name == 0 ? a.id.compareTo(b.id) : name;
+    });
+    return TrainerRoster(
+      available: true,
+      trainer: true,
+      clients: List.unmodifiable(profiles),
+    );
+  });
 
   @override
   Future<void> enableTrainer(String uid, void Function() check) =>

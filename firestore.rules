@@ -177,6 +177,14 @@ service cloud.firestore {
         && role.schemaVersion == 1 && role.ownerUid == uid && role.role == 'trainer';
     }
 
+    // Match Dart String.trim() boundaries: Unicode White_Space and BOM.
+    // Dot-all preserves legitimate multiline notes. Optional fields are null
+    // or canonical nonempty text; never whitespace-only padding.
+    function canonicalClientText(s, max) {
+      return s is string && s.size() > 0 && s.size() <= max
+        && s.matches('(?s)^[^\\x{0009}-\\x{000D}\\x{0020}\\x{0085}\\x{00A0}\\x{1680}\\x{2000}-\\x{200A}\\x{2028}\\x{2029}\\x{202F}\\x{205F}\\x{3000}\\x{FEFF}](?:.*[^\\x{0009}-\\x{000D}\\x{0020}\\x{0085}\\x{00A0}\\x{1680}\\x{2000}-\\x{200A}\\x{2028}\\x{2029}\\x{202F}\\x{205F}\\x{3000}\\x{FEFF}])?$');
+    }
+
     function validClient(uid, clientId) {
       let d = request.resource.data;
       let fields = ['schemaVersion', 'trainerUid', 'id', 'name', 'contact', 'notes',
@@ -184,11 +192,9 @@ service cloud.firestore {
       return d.keys().hasAll(fields) && d.keys().hasOnly(fields)
         && d.schemaVersion is int && d.schemaVersion == 1
         && d.trainerUid == uid && d.id == clientId && clientId.matches('^[0-9a-f]{32}$')
-        && d.name is string && d.name.size() > 0 && d.name.size() <= 120
-        && d.name.matches('^.*[^\\s].*$')
-        && optionalText(d.contact, 200) && optionalText(d.notes, 2000)
-        && (d.contact == null || d.contact.size() > 0)
-        && (d.notes == null || d.notes.size() > 0)
+        && canonicalClientText(d.name, 120)
+        && (d.contact == null || canonicalClientText(d.contact, 200))
+        && (d.notes == null || canonicalClientText(d.notes, 2000))
         && d.archived is bool && d.revision is int
         && d.revision >= 0 && d.revision <= 9007199254740991
         && d.createdAt is timestamp && d.updatedAt == request.time;

@@ -458,13 +458,38 @@ test('trainer self-selection and private client profile isolation, revision and 
     await assertFails(setDoc(clientDoc(a, 'A', second), client('A', second, {linkedUid: 'B'})));
     await assertFails(setDoc(clientDoc(a, 'A', second), client('A', second, {name: ''})));
     await assertFails(setDoc(clientDoc(a, 'A', second), client('A', second, {name: '   '})));
+    // Rules must never admit a row the strict Flutter decoder cannot read.
+    for (const [field, values] of Object.entries({
+      name: [' Synthetic client ', '\u00a0Name', 'Name\u3000', '\ud83d\ude00'.repeat(121)],
+      contact: ['   ', '\u2003', 'Contact\t', '\ufeffContact'],
+      notes: [' Example ', '\nNotes', 'Notes\u2028', '\u0085'],
+    })) {
+      for (const value of values) {
+        await assertFails(setDoc(clientDoc(a, 'A', second), client('A', second, {[field]: value})));
+      }
+    }
+    await assertSucceeds(setDoc(clientDoc(a, 'A', second), client('A', second, {
+      name: 'Željko Čćđšž',
+      contact: 'Kontakt 123',
+      notes: 'Prvi red\nDrugi red',
+    })));
+    const valid = await assertSucceeds(getDoc(clientDoc(a, 'A', second)));
+    assert.equal(valid.data().notes, 'Prvi red\nDrugi red');
+    // Firestore string.size() counts UTF-16 units (supplementary characters
+    // consume two), the same contract as the Dart model.
+    await assertSucceeds(updateDoc(clientDoc(a, 'A', second), {
+      name: '😀'.repeat(60), revision: 1, updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(clientDoc(a, 'A', second), {
+      name: '😀'.repeat(61), revision: 2, updatedAt: serverTimestamp(),
+    }));
     await assertFails(getDoc(clientDoc(b, 'A')));
     await assertFails(getDoc(clientDoc(clients.unsigned, 'A')));
     await assertFails(getDocs(query(collection(b, 'trainerProfiles', 'A', 'clients'), limit(50))));
     await assertFails(getDocs(collection(a, 'trainerProfiles', 'A', 'clients')));
     await assertFails(getDocs(query(collectionGroup(a, 'clients'), limit(50))));
     const list = await assertSucceeds(getDocs(query(collection(a, 'trainerProfiles', 'A', 'clients'), limit(50))));
-    assert.equal(list.size, 1);
+    assert.equal(list.size, 2);
     await assertFails(updateDoc(clientDoc(a, 'A'), {name: 'Without revision', updatedAt: serverTimestamp()}));
     await assertSucceeds(updateDoc(clientDoc(a, 'A'), {name: 'Renamed', revision: 1, updatedAt: serverTimestamp()}));
     await assertFails(updateDoc(clientDoc(a, 'A'), {notes: 'Stale', revision: 1, updatedAt: serverTimestamp()}));
@@ -484,6 +509,7 @@ test('trainer self-selection and private client profile isolation, revision and 
     await env.withSecurityRulesDisabled(async admin => {
       for (const uid of ['A', 'B']) {
         await deleteDoc(clientDoc(admin.firestore(), uid));
+        await deleteDoc(clientDoc(admin.firestore(), uid, second));
         await deleteDoc(roleDoc(admin.firestore(), uid));
       }
       await deleteDoc(completed(admin.firestore(), 'A', 'f0'.repeat(16)));
