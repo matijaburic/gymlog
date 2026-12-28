@@ -264,10 +264,12 @@ void main() {
       final selected = container.read(workoutAccessProvider)!;
       final key = selected.coaching!.scopeKey(_env, _project);
       await _startBench(tester);
+      final held = Completer<void>();
+      stores[key]!.holdWrites = held;
       await tester.enterText(input('kg'), '62,5');
+      await tester.pump(); // First captured snapshot is blocked in storage.
       await tester.enterText(input('1'), '8,5');
-      await tester.pumpAndSettle();
-      final draft = await stores[key]!.readDraft();
+      await tester.pump(); // Newer accepted snapshot waits behind it.
       auth.offline = true;
       await container.read(accountProvider.notifier).refresh(deliberate: true);
       await tester.pumpAndSettle();
@@ -278,7 +280,6 @@ void main() {
         find.text('Klijentski radni prostor nije dostupan'),
         findsOneWidget,
       );
-      expect(await stores[key]!.readDraft(), draft);
       await tapVisible(
         tester,
         find.byKey(const ValueKey('coaching-return-personal')),
@@ -289,15 +290,53 @@ void main() {
       await container.read(accountProvider.notifier).refresh(deliberate: true);
       await tester.pumpAndSettle();
       await _choose(tester, _a);
+      // The new activation must not read the previous partial committed
+      // draft while its retired controller still has an outstanding write.
+      expect(container.read(workoutAccessProvider)?.coaching, isNull);
+      held.complete();
+      await tester.pumpAndSettle();
+      expect(container.read(workoutAccessProvider)?.coaching?.clientId, _a.id);
       expect(tester.widget<TextField>(input('kg')).controller!.text, '62,5');
       expect(tester.widget<TextField>(input('1')).controller!.text, '8,5');
-      expect(await stores[key]!.readDraft(), draft);
+      final draft = await stores[key]!.readDraft();
       await _nav(tester, 'Profil');
       await tapVisible(tester, find.text('Odjavi se'));
       expect(container.read(coachingWorkspaceProvider), isNull);
       expect(container.read(workoutAccessProvider), isNull);
       expect(find.text('Klijent: ${_a.name}'), findsNothing);
       expect(await stores[key]!.readDraft(), draft);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'Denied reopen revokes exact active subject, not a different client',
+    (tester) async {
+      final auth = _Auth();
+      final personal = _Remote();
+      final stores = <String, MemoryWorkoutStore>{};
+      await _open(tester, auth, personal, stores);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(GymLog)),
+      );
+      await _choose(tester, _a);
+      final access = container.read(workoutAccessProvider)!;
+      auth.deniedSubjects.add(_b.id);
+      await _choose(tester, _b);
+      expect(container.read(workoutAccessProvider), same(access));
+      expect(access.closed, isFalse);
+      auth.deniedSubjects.add(_a.id);
+      await _choose(tester, _a);
+      expect(access.closed, isTrue);
+      expect(container.read(workoutAccessProvider), isNull);
+      expect(
+        find.text('Klijentski radni prostor nije dostupan'),
+        findsOneWidget,
+      );
+      await tapVisible(
+        tester,
+        find.byKey(const ValueKey('coaching-return-personal')),
+      );
+      expect(container.read(workoutAccessProvider)?.coaching, isNull);
       expect(tester.takeException(), isNull);
     },
   );
@@ -380,6 +419,7 @@ class _Auth extends FakeAccounts
   Completer<void>? holdOpen;
   int openCalls = 0;
   bool offline = false;
+  final deniedSubjects = <String>{};
 
   @override
   Future<AccountIdentity> refreshIdentity(String uid) async {
@@ -437,7 +477,9 @@ class _Auth extends FakeAccounts
     openCalls++;
     await holdOpen?.future;
     check();
-    if (trainerUid != 'A' || (clientId != _a.id && clientId != _b.id)) {
+    if (trainerUid != 'A' ||
+        deniedSubjects.contains(clientId) ||
+        (clientId != _a.id && clientId != _b.id)) {
       throw const BackendFailure(BackendFailureKind.access);
     }
     final profile = clientId == _a.id ? _a : _b;

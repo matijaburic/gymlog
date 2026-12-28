@@ -710,3 +710,10 @@ deleted if server access is revoked or the active account changes. Resume
 only after successful live authorization of that exact subject. Do not
 reuse prelinked cache for linked-client access until the explicit consent
 and revocation design is implemented and independently reviewed.
+
+When admission refresh or a server denial closes an already active workspace,
+visibility and remote access stop immediately, but the retired controller
+drains only previously accepted local draft snapshots to its original scoped
+store. Reopening that same scope waits for the drain; a failed write blocks
+reopen rather than discarding accepted input. A denial of a different client
+cannot revoke the current subject.

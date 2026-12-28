@@ -156,3 +156,10 @@ prefill/history/health, loss of subject access without personal fallback,
 account switch. Review exact diff and validate Web and Android-compatible
 Flutter tests. No production rules, flags, signup, linking, real clients,
 signed APK or release without explicit approval.
+
+A retired scope stops displaying protected data and making remote calls
+immediately. Accepted draft edits still drain to the exact original local
+scope; reopening that scope waits for the drain. A storage failure blocks
+reopening with a retry message, not an overwrite or deletion. Explicit
+server access denial when reopening the active subject revokes that subject;
+denial of another client leaves the existing authorized subject unchanged.

@@ -585,6 +585,16 @@ test('coaching subjects require owned active client and separate gate; workout/h
     const edit={schemaVersion:5,ownerUid:'A',id:workoutId,completedAtMs:original.completedAtMs,
       revision:1,current:{...original,notes:'Synthetic coaching edit'},original,serverCreatedAt,serverEditedAt:serverTimestamp()};
     await assertSucceeds(setDoc(session(a,'A',ids[0]),edit));
+    const editedId='78'.repeat(16);
+    const importedOriginal={...original,id:editedId};
+    const importedEdit={...edit,id:editedId,original:importedOriginal,
+      current:{...importedOriginal,notes:'Already-edited offline workout'},
+      serverCreatedAt:serverTimestamp(),serverEditedAt:serverTimestamp()};
+    await assertSucceeds(setDoc(session(a,'A',ids[0],editedId),importedEdit));
+    const edit2={...edit,revision:2,current:{...edit.current,notes:'Second revision'},serverEditedAt:serverTimestamp()};
+    await assertFails(setDoc(session(a,'A',ids[0]),{...edit2,original:{...original,notes:'Changed provenance'}}));
+    await assertSucceeds(setDoc(session(a,'A',ids[0]),edit2));
+    await assertFails(setDoc(session(a,'A',ids[0]),{...edit,serverEditedAt:serverTimestamp()}));
     await assertSucceeds(setDoc(session(a,'A',ids[0]),{schemaVersion:4,ownerUid:'A',id:workoutId,completedAtMs:original.completedAtMs,serverDeletedAt:serverTimestamp()}));
     assert.equal((await getDoc(completed(a,'A',workoutId))).data().schemaVersion,1);
     await assertFails(setDoc(session(a,'A',ids[0]),xa));
@@ -618,6 +628,7 @@ test('coaching subjects require owned active client and separate gate; workout/h
       for (const uid of ['A','B']) {
         for (const id of ids) {
           await deleteDoc(session(db,uid,id));
+          await deleteDoc(session(db,uid,id,'78'.repeat(16)));
           await deleteDoc(health(db,uid,id));
           await deleteDoc(health(db,uid,id,fitnessId));
           await deleteDoc(subject(db,uid,id));

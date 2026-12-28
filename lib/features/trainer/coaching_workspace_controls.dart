@@ -4,10 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import '../sync/account_controller.dart';
 import '../workout/workout_controller.dart';
 
-class CoachingDraftPending implements Exception {
-  const CoachingDraftPending();
-}
-
 /// Scope changes share the existing write-drain barrier. An unsaved draft
 /// never gets discarded just because a trainer selects a different client.
 Future<void> changeCoachingWorkspace(WidgetRef ref, {String? clientId}) async {
@@ -57,7 +53,11 @@ class CoachingWorkspaceBanner extends ConsumerWidget {
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
               if (!active)
-                const Text('Ponovno odaberi klijenta uz vezu s poslužiteljem.'),
+                Text(
+                  workspace.localWriteFailed
+                      ? 'Spremanje zadnjih unosa nije potvrđeno. Ne zatvaraj aplikaciju; ponovno odaberi klijenta za pokušaj spremanja.'
+                      : 'Ponovno odaberi klijenta uz vezu s poslužiteljem.',
+                ),
               OutlinedButton.icon(
                 key: const ValueKey('coaching-return-personal'),
                 onPressed: busy
