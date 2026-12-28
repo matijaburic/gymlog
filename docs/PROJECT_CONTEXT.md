@@ -710,3 +710,12 @@ subject-scoped editor while authorized. Explicit revoke stops prospective
 trainer access and retains the linked client's authorized synced history.
 No public self-admission, shared offline cache, automatic matching or mixed
 author writes. See TRAINER_CLIENTS.md for rollout and limitations.
+
+### Installed version display (#50)
+
+Profile reports the actual installed Android package versionName and
+versionCode through a read-only PackageManager channel. Web reports the
+running bundle's Flutter-injected build name and number, including CLI
+release overrides rather than hard-coding the manifest version or fetching
+a potentially newer deployment's version.json. Failure hides the footer;
+no estimated build number, dependency, network or signing changes.
