@@ -653,3 +653,25 @@ cloud rules and `workoutEditing` remain off pending separate owner approval.
 The owner approved merge of PR #46 and signed APK +14 after integrated
 validation and independent review; no Firebase rule deployment or capability
 enablement is included in that approval.
+
+## Phase 6 — trainer and client profiles (issue #47, proposed)
+
+The owner approved self-selecting a trainer role on 2026-12-28. Trainers
+retain their existing personal workspace and can create private coaching
+profiles without requiring the client to register. Account identity, workout
+ownership and coaching subjects must stay distinct. A later registration
+must be able to link the original client profile with explicit consent and
+without duplicating or losing records. The existing verified-email pilot
+admission remains distinct from role selection. Opening public registration,
+production rule deployment and rollout remain separate approvals.
+
+The first focused candidate adds online-only self-selection for eligible
+existing accounts and a private roster with stable random IDs, name,
+optional contact and notes, editing, search, archive and restore. It does
+not yet register new Auth accounts, link accounts, or log coached workouts.
+Use a separate default-off owner pilot capability for rollout; this is not
+administrator approval of the role itself. No personal workout schema or
+local database changes. Subsequent implementation must introduce explicit
+client context for editor, previous results, history, progress and health
+records, then consent-based invitation and revocation without changing
+existing personal ownership. See [the trainer design](TRAINER_CLIENTS.md).

@@ -422,3 +422,98 @@ test('completed workout editing is independently gated, monotonic, provenance-pr
   await assertFails(deleteDoc(target));
   await setAdmission('A', true);
 });
+
+test('trainer self-selection and private client profile isolation, revision and rollout', async () => {
+  const role = uid => ({schemaVersion: 1, ownerUid: uid, role: 'trainer', createdAt: serverTimestamp()});
+  const roleDoc = (db, uid) => doc(db, 'trainerProfiles', uid);
+  const clientDoc = (db, uid, id = first) => doc(db, 'trainerProfiles', uid, 'clients', id);
+  const client = (uid, id = first, extra = {}) => ({
+    schemaVersion: 1, trainerUid: uid, id, name: 'Synthetic client',
+    contact: null, notes: null, archived: false, revision: 0,
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(), ...extra
+  });
+  const a = clients.A;
+  const b = clients.B;
+  const setGate = async (uid, enabled) => env.withSecurityRulesDisabled(async admin => {
+    await setDoc(doc(admin.firestore(), 'syncAccess', uid), {enabled: true, trainerRoster: enabled}, {merge: true});
+  });
+  try {
+    await assertFails(setDoc(roleDoc(a, 'A'), role('A')));
+    await setGate('A', true);
+    await setGate('B', true);
+    await setGate('unverified', true);
+    await assertFails(setDoc(roleDoc(clients.unverified, 'unverified'), role('unverified')));
+    await assertFails(setDoc(roleDoc(a, 'B'), role('B')));
+    await assertFails(setDoc(roleDoc(a, 'A'), role('B')));
+    await assertFails(setDoc(roleDoc(a, 'A'), {...role('A'), admin: true}));
+    await assertFails(setDoc(clientDoc(a, 'A'), client('A')));
+    await assertSucceeds(setDoc(roleDoc(a, 'A'), role('A')));
+    await assertSucceeds(setDoc(roleDoc(b, 'B'), role('B')));
+    await assertFails(getDoc(roleDoc(b, 'A')));
+    await assertFails(getDocs(collection(a, 'trainerProfiles')));
+    await assertFails(updateDoc(roleDoc(a, 'A'), {role: 'administrator'}));
+    await assertSucceeds(setDoc(clientDoc(a, 'A'), client('A')));
+    await assertSucceeds(setDoc(clientDoc(b, 'B'), client('B')));
+    await assertFails(setDoc(clientDoc(a, 'B', second), client('B', second)));
+    await assertFails(setDoc(clientDoc(a, 'A', second), client('A', second, {linkedUid: 'B'})));
+    await assertFails(setDoc(clientDoc(a, 'A', second), client('A', second, {name: ''})));
+    await assertFails(setDoc(clientDoc(a, 'A', second), client('A', second, {name: '   '})));
+    // Rules must never admit a row the strict Flutter decoder cannot read.
+    for (const [field, values] of Object.entries({
+      name: [' Synthetic client ', '\u00a0Name', 'Name\u3000', '\ud83d\ude00'.repeat(121)],
+      contact: ['   ', '\u2003', 'Contact\t', '\ufeffContact'],
+      notes: [' Example ', '\nNotes', 'Notes\u2028', '\u0085'],
+    })) {
+      for (const value of values) {
+        await assertFails(setDoc(clientDoc(a, 'A', second), client('A', second, {[field]: value})));
+      }
+    }
+    await assertSucceeds(setDoc(clientDoc(a, 'A', second), client('A', second, {
+      name: 'Željko Čćđšž',
+      contact: 'Kontakt 123',
+      notes: 'Prvi red\nDrugi red',
+    })));
+    const valid = await assertSucceeds(getDoc(clientDoc(a, 'A', second)));
+    assert.equal(valid.data().notes, 'Prvi red\nDrugi red');
+    // Firestore string.size() counts UTF-16 units (supplementary characters
+    // consume two), the same contract as the Dart model.
+    await assertSucceeds(updateDoc(clientDoc(a, 'A', second), {
+      name: '😀'.repeat(60), revision: 1, updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(clientDoc(a, 'A', second), {
+      name: '😀'.repeat(61), revision: 2, updatedAt: serverTimestamp(),
+    }));
+    await assertFails(getDoc(clientDoc(b, 'A')));
+    await assertFails(getDoc(clientDoc(clients.unsigned, 'A')));
+    await assertFails(getDocs(query(collection(b, 'trainerProfiles', 'A', 'clients'), limit(50))));
+    await assertFails(getDocs(collection(a, 'trainerProfiles', 'A', 'clients')));
+    await assertFails(getDocs(query(collectionGroup(a, 'clients'), limit(50))));
+    const list = await assertSucceeds(getDocs(query(collection(a, 'trainerProfiles', 'A', 'clients'), limit(50))));
+    assert.equal(list.size, 2);
+    await assertFails(updateDoc(clientDoc(a, 'A'), {name: 'Without revision', updatedAt: serverTimestamp()}));
+    await assertSucceeds(updateDoc(clientDoc(a, 'A'), {name: 'Renamed', revision: 1, updatedAt: serverTimestamp()}));
+    await assertFails(updateDoc(clientDoc(a, 'A'), {notes: 'Stale', revision: 1, updatedAt: serverTimestamp()}));
+    await assertFails(updateDoc(clientDoc(a, 'A'), {trainerUid: 'B', revision: 2, updatedAt: serverTimestamp()}));
+    await assertSucceeds(updateDoc(clientDoc(a, 'A'), {archived: true, revision: 2, updatedAt: serverTimestamp()}));
+    await assertFails(deleteDoc(clientDoc(a, 'A')));
+    await assertFails(deleteDoc(roleDoc(a, 'A')));
+    await setGate('A', false);
+    await assertFails(getDoc(clientDoc(a, 'A')));
+    await assertFails(updateDoc(clientDoc(a, 'A'), {archived: false, revision: 3, updatedAt: serverTimestamp()}));
+    await setGate('A', true);
+    await assertSucceeds(updateDoc(clientDoc(a, 'A'), {archived: false, revision: 3, updatedAt: serverTimestamp()}));
+    const workoutId = 'f0'.repeat(16);
+    await assertSucceeds(setDoc(completed(a, 'A', workoutId), workout('A', workoutId)));
+    await assertFails(getDoc(completed(b, 'A', workoutId)));
+  } finally {
+    await env.withSecurityRulesDisabled(async admin => {
+      for (const uid of ['A', 'B']) {
+        await deleteDoc(clientDoc(admin.firestore(), uid));
+        await deleteDoc(clientDoc(admin.firestore(), uid, second));
+        await deleteDoc(roleDoc(admin.firestore(), uid));
+      }
+      await deleteDoc(completed(admin.firestore(), 'A', 'f0'.repeat(16)));
+    });
+    for (const uid of ['A', 'B', 'unverified']) await setGate(uid, false);
+  }
+});
