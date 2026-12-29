@@ -4,6 +4,10 @@ library;
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_web_plugins/flutter_web_plugins.dart';
+import 'package:firebase_core_web/firebase_core_web.dart';
+import 'package:firebase_auth_web/firebase_auth_web.dart';
+import 'package:cloud_firestore_web/cloud_firestore_web.dart';
 import 'package:gymlog/features/health/health_record.dart';
 import 'package:gymlog/features/health/health_store.dart';
 import 'package:gymlog/features/health/health_sync.dart';
@@ -88,7 +92,16 @@ void main() {
   test(
     'real Web SDK and fresh IndexedDB stores round trip demo data, scoped custom catalog, health and coaching',
     () async {
-      final initialized = await bootstrapBackend(mode: 'emulator');
+      // flutter test --platform chrome does not execute the generated app
+      // web-plugin registrant. Explicitly register actual locked adapters.
+      FirebaseCoreWeb.registerWith(webPluginRegistrar);
+      FirebaseAuthWeb.registerWith(webPluginRegistrar);
+      FirebaseFirestoreWeb.registerWith(webPluginRegistrar);
+      final initialized = await bootstrapBackend(
+        mode: 'emulator',
+        rethrowEmulatorErrors: true,
+      );
+      expect(initialized.backend, isNotNull);
       final backend = initialized.backend!;
       expect(backend.project, 'demo-gymlog');
       expect(backend.environment, 'emulator');
@@ -239,6 +252,17 @@ void main() {
         expect(await account.fetchAdmission(account.currentUid!), isFalse);
         await expectLater(
           backend.workouts.page(account.currentUid!, null, check),
+          throwsA(anything),
+        );
+        await account.signOut();
+        await account.signIn('unverified@example.test', 'Synthetic-demo-123');
+        final unverifiedUid = account.currentUid!;
+        expect(
+          (await account.refreshIdentity(unverifiedUid)).verified,
+          isFalse,
+        );
+        await expectLater(
+          backend.workouts.page(unverifiedUid, null, check),
           throwsA(anything),
         );
       } finally {

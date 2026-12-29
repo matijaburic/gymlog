@@ -41,8 +41,12 @@ class HostingTests(unittest.TestCase):
         self.assertNotEqual(first['manifestSha256'], verify(self.root)['manifestSha256'])
 
     def test_disallowed_payload(self):
-        for name in ('real.csv', 'signing.p12', '.env', 'debug.apk', 'main.dart.js.map'):
+        for name in ('real.csv', 'signing.p12', '.env', 'debug.apk', 'main.dart.js.map',
+                     'firebase.json', 'credentials.json', 'workouts-export.json',
+                     'serviceAccount.json', 'assets/credentials.json',
+                     'canvaskit/unexpected.js'):
             path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('synthetic')
             with self.assertRaises(ValueError):
                 verify(self.root)

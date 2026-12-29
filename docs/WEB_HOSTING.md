@@ -54,7 +54,7 @@ python3 tool/verify_hosting_bundle.py build/web
 # Terminal 1: strictly demo-only Auth + Firestore
 (cd firebase-tests && npm run emulators)
 # Terminal 2: synthetic seed
-(cd firebase-tests && npm run seed)
+(cd firebase-tests && npm run seed -- --phase7)
 # Terminal 3: Hosting emulator only; no real project
 firebase-tests/node_modules/.bin/firebase emulators:start --only hosting --project demo-gymlog --config firebase.hosting.json
 ```
@@ -103,7 +103,9 @@ protected build if needed. Pass the explicitly reviewed `build_number` (16
 for the +16 source baseline); never hard-code a new version or publish it
 without approval. Verify `version.json` from the exact decrypted build. Privately decrypt its authenticated artifact in a
 clean `build/web`, strip generated `.map` files as above, record exact commit, encrypted artifact digest and the
-`verify_hosting_bundle.py` manifest digest; review contents and ensure the
+`verify_hosting_bundle.py` manifest digest. The verifier accepts only expected
+Flutter JS output and declared assets, rejects unexpected JSON/exports, and is
+not a substitute for inspecting compiled content; review contents and ensure the
 configured app is Firebase mode for the exact approved project (not emulator
 or local mode). Do not upload decrypted assets to a public Actions artifact.
 

@@ -47,6 +47,14 @@ jobs:
           (cd firebase-tests && npm ci && npm test)
           firebase-tests/node_modules/.bin/firebase emulators:exec --only auth,firestore --project demo-gymlog --config firebase.json 'node firebase-tests/seed.mjs --phase7 && flutter test --no-pub --platform chrome --dart-define=GYMLOG_HOSTING_ACCEPTANCE=true test/firebase_hosting_acceptance_test.dart'
       - run: flutter build web --release --no-pub --no-web-resources-cdn
+      - name: Validate generated static bundle
+        if: inputs.phase7_acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          find build/web -type f -name '*.map' -delete
+          rm -f build/web/.last_build_id
+          python3 tool/verify_hosting_bundle.py build/web
       - uses: actions/upload-artifact@v6
         with:
           name: gymlog-web

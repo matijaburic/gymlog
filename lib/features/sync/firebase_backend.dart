@@ -31,6 +31,8 @@ Future<BackendBootstrap> bootstrapBackend({
     defaultValue: 'local',
   ),
   FirebaseOptions? testOptions,
+  // Only for the synthetic emulator acceptance test; production still fails closed.
+  bool rethrowEmulatorErrors = false,
 }) async {
   if (mode == 'local') return (configured: false, backend: null);
   try {
@@ -90,6 +92,7 @@ Future<BackendBootstrap> bootstrapBackend({
       ),
     );
   } catch (_) {
+    if (mode == 'emulator' && rethrowEmulatorErrors) rethrow;
     return (configured: true, backend: null);
   }
 }
