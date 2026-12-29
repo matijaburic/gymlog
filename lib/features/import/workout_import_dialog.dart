@@ -169,8 +169,9 @@ class _WorkoutImportState extends ConsumerState<_WorkoutImport> {
     final row = _rows![index];
     if (row.date == null ||
         row.name.isEmpty ||
-        row.problem == ImportProblem.retiredExercise)
+        row.problem == ImportProblem.retiredExercise) {
       return;
+    }
     setState(() {
       _editing = index;
       _selected = row.exercise?.selectable == true ? row.exercise : null;
