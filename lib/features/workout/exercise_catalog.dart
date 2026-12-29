@@ -1,9 +1,19 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../sync/account_controller.dart';
+import 'custom_catalog_service.dart';
 import 'exercise.dart';
 
-/// Future per-user storage can supply custom entries through this provider.
-final customExercisesProvider = Provider<List<Exercise>>((ref) => const []);
+/// The actor's private catalog never follows the selected client's identity.
+final customExercisesProvider = Provider<List<Exercise>>((ref) {
+  final personal = ref.watch(personalWorkoutAccessProvider);
+  return ref
+          .watch(customCatalogSnapshotProvider(personal))
+          .asData
+          ?.value
+          .exercises ??
+      const [];
+});
 
 final exerciseCatalogProvider = Provider<List<Exercise>>(
   (ref) => List.unmodifiable([
@@ -439,9 +449,14 @@ List<Exercise> findExercises(
   MuscleGroup? muscleGroup,
   ExerciseType? type,
 }) {
-  final terms = _searchKey(query).split(' ').where((term) => term.isNotEmpty);
+  final terms = normalizeExerciseName(query)
+      .split(' ')
+      .where((term) => term.isNotEmpty);
   final matches = catalog.where((exercise) {
-    final names = [exercise.name, ...exercise.aliases].map(_searchKey);
+    final names = [
+      exercise.name,
+      ...exercise.aliases,
+    ].map(normalizeExerciseName);
     return (muscleGroup == null || exercise.muscleGroup == muscleGroup) &&
         (type == null || exercise.type == type) &&
         names.any((name) => terms.every(name.contains));
@@ -524,7 +539,7 @@ final _foldedLetters = {
 final _combiningMarks = RegExp(r'[\u0300-\u036f]');
 final _separators = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
 
-String _searchKey(String value) => value
+String normalizeExerciseName(String value) => value
     .toLowerCase()
     .replaceAll(_combiningMarks, '')
     .split('')

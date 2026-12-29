@@ -719,3 +719,31 @@ running bundle's Flutter-injected build name and number, including CLI
 release overrides rather than hard-coding the manifest version or fetching
 a potentially newer deployment's version.json. Failure hides the footer;
 no estimated build number, dependency, network or signing changes.
+
+### Private historical workout import (issue #59)
+
+Allow users and trainers to paste their dated workout notes, inspect the
+normalized CSV and exact destination, correct ambiguous measurements and
+add missing custom exercises before confirming. Reuse scoped local-first
+history, preserve actual dates and measurements, and never send notes to
+external parsing services or public artifacts. The initial local foundation
+is documented in [WORKOUT_IMPORT.md](WORKOUT_IMPORT.md); it is not released.
+
+Custom exercises use an immutable normalized-name key in an actor-private
+catalog, with descriptive measurement metadata in the stable exercise ID
+for linked history. New signed-in definitions require confirmed server
+creation; local-only definitions remain local. The import dialog captures
+the exact personal/client activation and preflights duplicate dates before
+creating any new definitions or inserting a bounded atomic workout batch.
+The pre-release fingerprint uses byte-canonical numbers across native and
+Web; import CAS also checks the entire scoped history snapshot transactionally.
+Explicit catalog creation denial suppresses offline admission while retaining
+private definition bytes.
+
+### Coaching workspace clarity (issue #60)
+
+The active coaching client must be visually unmistakable across tabs.
+Use a distinct client label and prominent full-name heading in the active
+workspace banner, including narrow phones and both themes. Do not expose
+the name when access is unavailable or revoked; retain the explicit
+return-to-personal control.

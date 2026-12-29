@@ -14,6 +14,9 @@ import 'package:gymlog/features/sync/workout_sync.dart';
 import 'package:gymlog/features/trainer/coaching_subject.dart';
 import 'package:gymlog/features/trainer/trainer_roster.dart';
 import 'package:gymlog/features/workout/storage/workout_store.dart';
+import 'package:gymlog/features/workout/custom_catalog_store.dart';
+import 'package:gymlog/features/workout/custom_exercise.dart';
+import 'package:gymlog/features/workout/exercise.dart';
 import 'package:gymlog/features/workout/workout_repository.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -29,7 +32,17 @@ import 'workout_sync_test.dart' show FakeAccounts, FakeRemote;
 const _env = 'emulator';
 const _project = 'demo-gymlog';
 final _a = ClientProfile(id: 'a' * 32, name: 'Synthetic client A');
-final _b = ClientProfile(id: 'b' * 32, name: 'Synthetic client B');
+final _b = ClientProfile(
+  id: 'b' * 32,
+  name: 'Synthetic client B with an intentionally long name for narrow phone layouts',
+);
+
+Finder _clientHeading(String name) => find.byWidgetPredicate(
+  (widget) =>
+      widget is Text &&
+      widget.key == const ValueKey('active-coaching-client-name') &&
+      widget.data == name,
+);
 
 void main() {
   test('coaching storage keys cannot collide with personal or other actors/clients', () {
@@ -88,7 +101,19 @@ void main() {
       final originalDraft = await stores[personalKey]!.readDraft();
 
       await _choose(tester, _a);
-      expect(find.text('Klijent: ${_a.name}'), findsOneWidget);
+      expect(_clientHeading(_a.name), findsOneWidget);
+      expect(find.text('Klijent'), findsOneWidget);
+      final name = tester.widget<Text>(
+        find.byKey(const ValueKey('active-coaching-client-name')),
+      );
+      final nameTheme = Theme.of(
+        tester.element(
+          find.byKey(const ValueKey('active-coaching-client-name')),
+        ),
+      );
+      expect(name.style?.fontWeight, FontWeight.w800);
+      expect(name.style?.color, nameTheme.colorScheme.primary);
+      expect(name.style?.fontSize, greaterThan(18));
       expect(find.text('Započni trening'), findsOneWidget);
       final accessA = container.read(workoutAccessProvider)!;
       final keyA = accessA.coaching!.scopeKey(_env, _project);
@@ -147,7 +172,9 @@ void main() {
       expect(accessA.closed, isTrue);
 
       await _choose(tester, _b);
-      expect(find.text('Klijent: ${_b.name}'), findsOneWidget);
+      expect(_clientHeading(_b.name), findsOneWidget);
+      expect(tester.getSize(_clientHeading(_b.name)).height, greaterThan(30));
+      expect(tester.takeException(), isNull);
       final accessB = container.read(workoutAccessProvider)!;
       final keyB = accessB.coaching!.scopeKey(_env, _project);
       expect(keyB, isNot(keyA));
@@ -176,7 +203,7 @@ void main() {
       stores.remove('health-v1:$keyA');
       await _choose(tester, _a);
       expect(accessB.closed, isTrue);
-      expect(find.text('Klijent: ${_a.name}'), findsOneWidget);
+      expect(_clientHeading(_a.name), findsOneWidget);
       await _startBench(tester);
       expect(tester.widget<TextField>(input('kg')).controller!.text, '65');
       expect(tester.widget<TextField>(input('1')).controller!.text, '5,5');
@@ -189,7 +216,7 @@ void main() {
       auth.emit('B');
       await tester.pumpAndSettle();
       expect(activeA.closed, isTrue);
-      expect(find.text('Klijent: ${_a.name}'), findsNothing);
+      expect(_clientHeading(_a.name), findsNothing);
       expect(input('kg'), findsNothing);
       expect(container.read(coachingWorkspaceProvider), isNull);
       expect(await stores[personalKey]!.readDraft(), originalDraft);
@@ -250,7 +277,7 @@ void main() {
       expect(container.read(coachingWorkspaceProvider), isNull);
       expect(container.read(workoutAccessProvider)?.uid, 'B');
       expect(auth.remotes, isEmpty);
-      expect(find.text('Klijent: ${_a.name}'), findsNothing);
+      expect(_clientHeading(_a.name), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -307,7 +334,7 @@ void main() {
       await tapVisible(tester, find.text('Odjavi se'));
       expect(container.read(coachingWorkspaceProvider), isNull);
       expect(container.read(workoutAccessProvider), isNull);
-      expect(find.text('Klijent: ${_a.name}'), findsNothing);
+      expect(_clientHeading(_a.name), findsNothing);
       expect(await stores[key]!.readDraft(), draft);
       expect(tester.takeException(), isNull);
     },
@@ -423,7 +450,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(auth.openCalls, calls + 1);
       expect(container.read(workoutAccessProvider)?.coaching, isNull);
-      expect(find.text('Klijent: ${_a.name}'), findsNothing);
+      expect(_clientHeading(_a.name), findsNothing);
       final draft = (await LocalWorkoutRepository(
         store: stores[key]!,
       ).loadDraft()).draft!;
@@ -461,6 +488,95 @@ void main() {
         find.byKey(const ValueKey('coaching-return-personal')),
       );
       expect(container.read(workoutAccessProvider)?.coaching, isNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets('historical import goes only to the selected coaching client', (
+    tester,
+  ) async {
+    final auth = _Auth()..customEnabled = true;
+    final personal = _Remote();
+    final stores = <String, MemoryWorkoutStore>{};
+    await _open(tester, auth, personal, stores);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(GymLog)),
+    );
+    await _choose(tester, _a);
+    final selected = container.read(workoutAccessProvider)!;
+    final key = selected.coaching!.scopeKey(_env, _project);
+    await _nav(tester, 'Povijest');
+    await tapVisible(tester, find.text('Uvezi treninge'));
+    expect(find.text('Odredište: ${_a.name}'), findsOneWidget);
+    await tester.enterText(
+      input('Popis treninga'),
+      '14.10.2020.\nBench press 40x8;7.5\nSynthetic client press 22x8',
+    );
+    await tapVisible(tester, find.text('Pripremi pregled'));
+    await tapVisible(tester, find.text('Ispravi / odaberi vježbu').last);
+    await tapVisible(tester, find.text('Dodaj novu vježbu'));
+    await tapVisible(
+      tester,
+      find.byKey(const ValueKey('import-measurement-profile')),
+    );
+    await tapVisible(tester, find.text('Snaga (kg i ponavljanja)').last);
+    await tapVisible(tester, find.byKey(const ValueKey('import-muscle-group')));
+    await tapVisible(tester, find.text('Prsa').last);
+    await tapVisible(tester, find.text('Primijeni ispravak'));
+    expect(auth.customDefinitions, isEmpty);
+    await tapVisible(tester, find.text('Nastavi na potvrdu'));
+    await tapVisible(tester, find.text('Potvrdi uvoz'));
+    final history = await LocalWorkoutRepository(store: stores[key])
+        .loadHistory();
+    expect(history.single.exercises.first.sets.map((s) => s.repetitions), [
+      8,
+      7.5,
+    ]);
+    expect(auth.customDefinitions.keys, ['A']);
+    expect(
+      auth.customDefinitions['A']!.values.single.name,
+      'Synthetic client press',
+    );
+    expect(
+      history.single.exercises.last.exerciseName,
+      'Synthetic client press',
+    );
+    expect(personal.data['A']?.isNotEmpty ?? false, isFalse);
+    expect(
+      auth.remotes[_a.id]!.data['A']!.values.single!.id,
+      history.single.id,
+    );
+    expect(
+      await stores[accountStorageKey(_env, _project, 'A')]!.readRecords(),
+      isEmpty,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'account change during import preview hides data and writes nothing',
+    (tester) async {
+      final auth = _Auth();
+      final personal = _Remote();
+      final stores = <String, MemoryWorkoutStore>{};
+      await _open(tester, auth, personal, stores);
+      await _choose(tester, _a);
+      await _nav(tester, 'Povijest');
+      await tapVisible(tester, find.text('Uvezi treninge'));
+      await tester.enterText(
+        input('Popis treninga'),
+        '14.10.2020.\nBench press 40x8',
+      );
+      await tapVisible(tester, find.text('Pripremi pregled'));
+      await tapVisible(tester, find.text('Nastavi na potvrdu'));
+      auth.emit('B');
+      await tester.pumpAndSettle();
+      // Router may dismiss the modal entirely after account replacement.
+      expect(find.text('Bench press 40x8'), findsNothing);
+      expect(find.text('Potvrdi uvoz'), findsNothing);
+      expect(find.text('Odredište: ${_a.name}'), findsNothing);
+      for (final store in stores.values) {
+        expect(await store.readRecords(), isEmpty);
+      }
       expect(tester.takeException(), isNull);
     },
   );
@@ -514,7 +630,7 @@ Future<void> _nav(WidgetTester tester, String label) => tapVisible(
 
 Future<void> _choose(WidgetTester tester, ClientProfile profile) async {
   await _nav(tester, 'Profil');
-  if (find.text(profile.name).evaluate().isEmpty) {
+  if (find.widgetWithText(ListTile, profile.name).evaluate().isEmpty) {
     await tapVisible(tester, find.text('Klijenti'));
   }
   final row = find.widgetWithText(ListTile, profile.name);
@@ -540,13 +656,51 @@ Future<void> _startBench(WidgetTester tester) async {
 }
 
 class _Auth extends FakeAccounts
-    implements TrainerRosterSource, CoachingWorkspaceSource {
+    implements
+        TrainerRosterSource,
+        CoachingWorkspaceSource,
+        CustomCatalogSource {
   final events = StreamController<AccountIdentity?>.broadcast();
   final remotes = <String, _Remote>{};
   Completer<void>? holdOpen;
   int openCalls = 0;
   bool offline = false;
   final deniedSubjects = <String>{};
+
+  bool customEnabled = false;
+  final customDefinitions = <String, Map<String, Exercise>>{};
+
+  @override
+  Future<List<Exercise>?> readCustomCatalog(
+    String uid,
+    void Function() check,
+  ) async {
+    check();
+    if (uid != currentUid) {
+      throw const BackendFailure(BackendFailureKind.session);
+    }
+    if (!customEnabled || uid != 'A') return null;
+    return (customDefinitions[uid] ?? {}).values.toList();
+  }
+
+  @override
+  Future<Exercise> createCustomExercise(
+    String uid,
+    Exercise proposed,
+    void Function() check,
+  ) async {
+    check();
+    if (uid != currentUid || uid != 'A' || !customEnabled) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    final definitions = customDefinitions.putIfAbsent(uid, () => {});
+    final stored = definitions.putIfAbsent(
+      customExerciseKey(proposed),
+      () => proposed,
+    );
+    if (stored.id != proposed.id) throw const CustomExerciseConflict();
+    return stored;
+  }
 
   @override
   Future<AccountIdentity> refreshIdentity(String uid) async {

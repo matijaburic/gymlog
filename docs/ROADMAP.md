@@ -355,3 +355,28 @@ reads are server-only, trainer retains scoped logging while authorized,
 and personal account stores remain isolated. Pilot admission and link
 capability remain administrator-controlled. Revocation and synthetic
 multi-account tests precede integration and separately approved rollout.
+
+### Historical workout notes import (#59, foundation candidate)
+
+Owner requested paste-to-CSV import for personal and coaching-client
+workspaces, with new exercise creation. The first candidate adds the
+local parser, CSV preview data and bounded atomic plan; UI and persistent
+owner-scoped custom catalog are subsequent slices before release.
+See [import design](WORKOUT_IMPORT.md).
+
+#### Historical import UI and custom catalog (#59, dependent candidate)
+
+The History import dialog, immutable actor-private catalog and local-first
+confirmation are proposed on the foundation. The customExercises rules
+capability is default off; display/analytics for shared custom records
+reconstruct from authorized workout metadata. Independent review, scoped
+tests, and separate owner-approved release/rules rollout are required.
+The initial review identified three blockers; the focused correction adds
+cross-runtime canonical identities, scoped snapshot CAS and immediate cached
+catalog admission withdrawal. Focused re-review is required before merge.
+
+### Coaching workspace clarity (#60, candidate)
+
+Give the active client a separate label and prominent full-name heading in
+the shared workspace banner. Keep existing access and return controls.
+No data, schema, or rollout change.

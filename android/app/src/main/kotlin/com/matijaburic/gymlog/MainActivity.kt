@@ -53,7 +53,11 @@ class MainActivity : FlutterActivity() {
                         when (call.method) {
                             "draft" -> database.readDraft(scope)
                             "history" -> database.readHistory(scope)
-                            "apply" -> database.applyRecords(scope, checkNotNull(call.argument("changes")))
+                            "apply" -> database.applyRecords(
+                                scope,
+                                checkNotNull(call.argument("changes")),
+                                call.argument<Map<String, String>>("expectedSnapshot"),
+                            )
                             "admission" -> database.readAdmission(scope)
                             "setAdmission" -> {
                                 database.writeAdmission(scope, checkNotNull(call.argument("admitted")))

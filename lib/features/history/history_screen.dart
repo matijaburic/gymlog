@@ -9,6 +9,7 @@ import '../profile/account_status.dart';
 import '../sync/account_controller.dart';
 import '../sync/workout_sync.dart';
 import '../workout/completed_workout_editor.dart';
+import '../import/workout_import_dialog.dart';
 import '../workout/storage/workout_store.dart';
 import '../workout/workout_controller.dart';
 import '../workout/workout_session.dart';
@@ -173,6 +174,16 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
             key: ObjectKey(access),
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: OutlinedButton.icon(
+                  onPressed: transitioning
+                      ? null
+                      : () => showWorkoutImport(context, ref, access),
+                  icon: const Icon(Icons.upload_file),
+                  label: const Text('Uvezi treninge'),
+                ),
+              ),
               if (sync != null &&
                   (sync.recovery != RecoveryStatus.restored ||
                       sessions.isEmpty))

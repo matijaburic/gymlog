@@ -32,9 +32,16 @@ class MemoryWorkoutStore extends SyncWorkoutStore {
   }
 
   @override
-  Future<bool> applyRecords(Map<String, WorkoutChange> changes) async {
+  Future<bool> applyRecords(
+    Map<String, WorkoutChange> changes, {
+    Map<String, StoredWorkout>? expectedSnapshot,
+  }) async {
     if (failAcknowledgment) {
       throw StateError('Synthetic acknowledgment failure');
+    }
+    if (expectedSnapshot != null &&
+        !matchesWorkoutSnapshot(_completed, expectedSnapshot)) {
+      return false;
     }
     for (final change in changes.entries) {
       if (_completed[change.key] != change.value.expected) return false;

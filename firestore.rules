@@ -447,6 +447,34 @@ service cloud.firestore {
       }
     }
 
+    function customCatalogEnabled(uid) {
+      let access = get(/databases/$(database)/documents/syncAccess/$(uid)).data;
+      return verifiedOwner(uid) && access.enabled == true
+        && access.get('customExercises', false) == true;
+    }
+
+    function validCustomExercise(uid, key) {
+      let d = request.resource.data;
+      let fields = ['schemaVersion', 'id', 'name', 'nameKey', 'profile',
+        'muscleGroup', 'ownerUid', 'createdAt'];
+      return d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+        && d.schemaVersion is int && d.schemaVersion == 1
+        && d.ownerUid == uid && key.matches('^[0-9a-f]{32}$')
+        && d.nameKey == key && canonicalClientText(d.name, 120)
+        && d.profile in ['strength', 'bodyweight', 'cardio', 'isometric',
+          'conditioning', 'loadedCarry', 'plyometrics', 'mobility']
+        && d.muscleGroup in ['chest', 'back', 'shoulders', 'arms',
+          'legs', 'core', 'fullBody']
+        && d.id == 'custom-v1:' + d.profile + ':' + d.muscleGroup + ':' + key
+        && d.createdAt == request.time;
+    }
+
+    match /users/{uid}/customExercises/{nameKey} {
+      allow get: if customCatalogEnabled(uid);
+      allow list: if customCatalogEnabled(uid) && request.query.limit <= 50;
+      allow create: if customCatalogEnabled(uid) && validCustomExercise(uid, nameKey);
+    }
+
     match /users/{uid}/healthRecords/{recordId} {
       allow get: if healthEnabled(uid);
       allow list: if healthEnabled(uid) && request.query.limit <= 50;

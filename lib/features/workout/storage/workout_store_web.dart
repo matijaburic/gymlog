@@ -197,13 +197,20 @@ class _BrowserWorkoutStore extends SyncWorkoutStore {
   );
 
   @override
-  Future<bool> applyRecords(Map<String, WorkoutChange> changes) => _transaction(
+  Future<bool> applyRecords(
+    Map<String, WorkoutChange> changes, {
+    Map<String, StoredWorkout>? expectedSnapshot,
+  }) => _transaction(
     [_history],
     writable: true,
     read: (transaction) =>
         transaction.objectStore(_history).getAll(_recordsInScope),
     useResult: (transaction, data) {
       final records = _decodeRows(data);
+      if (expectedSnapshot != null &&
+          !matchesWorkoutSnapshot(records, expectedSnapshot)) {
+        return false;
+      }
       for (final change in changes.entries) {
         if (records[change.key] != change.value.expected) return false;
       }

@@ -46,14 +46,33 @@ class CoachingWorkspaceBanner extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                active
-                    ? 'Klijent: ${workspace.subject.name}'
-                    : 'Klijentski radni prostor nije dostupan',
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-              if (!active)
+              if (active) ...[
+                Text(
+                  'Klijent',
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Semantics(
+                  header: true,
+                  child: Text(
+                    workspace.subject.name,
+                    key: const ValueKey('active-coaching-client-name'),
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      color: Theme.of(context).colorScheme.primary,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ] else ...[
+                const Text(
+                  'Klijentski radni prostor nije dostupan',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
                 const Text('Ponovno odaberi klijenta uz vezu s poslužiteljem.'),
+              ],
               OutlinedButton.icon(
                 key: const ValueKey('coaching-return-personal'),
                 onPressed: busy
