@@ -791,3 +791,9 @@ workouts. Planned templates/programs remain local-only; the
 [linked client and cloud authorization proposal](WORKOUT_PROGRAMS.md) is
 explicitly design-only. No production rules/wire changes or independent client
 logging are included. Independent review passed; owner approved merge and private +17 builds.
+
+### Phase 7 Android release build correction
+
+Keep the native integration-test SDK plugin outside the normal release
+manifest and lock, and materialize it only in disposable debug acceptance CI
+with a verified test-only lock overlay. The real tests remain unchanged.

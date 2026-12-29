@@ -88,6 +88,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - run: python3 tool/prepare_phase7_android_test.py
       - run: flutter pub get --enforce-lockfile
       - run: dart format --output=none --set-exit-if-changed lib test integration_test
       - run: flutter analyze --no-pub

@@ -425,3 +425,10 @@ Templates/programs/assignments explicitly local-only; future cloud / linked
 client reads and independently logged client workout ownership are planned in
 [the design](WORKOUT_PROGRAMS.md). No new wire/schema/rule rollout. Owner approved private +17 artifacts;
 Hosting publication remains separately gated.
+
+### Phase 7 release verification follow-up
+
+The configured Web +17 build passed. The first signed Android build exposed
+a generated registrant reference to the debug-only integration plugin.
+Separate test-only dependency resolution before retrying Android release
+validation. Hosting, rules and production data remain unchanged.
