@@ -2,12 +2,22 @@ name: Build Web
 
 on:
   workflow_dispatch:
+    inputs:
+      phase7_acceptance:
+        description: Run local demo Firebase browser acceptance
+        type: boolean
+        default: false
+      phase7_android_web:
+        description: Run synthetic Android emulator to Chrome round trip only
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   build:
+    if: '!inputs.phase7_android_web'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -24,10 +34,90 @@ jobs:
       - run: flutter test --no-pub
       - name: Validate IndexedDB and completed workout editor in Chrome
         run: flutter test --no-pub --platform chrome test/workout_store_web_test.dart test/completed_workout_edit_test.dart
+      - uses: actions/setup-node@v4
+        if: inputs.phase7_acceptance
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        if: inputs.phase7_acceptance
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Local demo Firebase acceptance in Chrome
+        if: inputs.phase7_acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tool/test_hosting_bundle.py
+          (cd firebase-tests && npm ci && npm test)
+          firebase-tests/node_modules/.bin/firebase emulators:exec --only auth,firestore --project demo-gymlog --config firebase.json 'node firebase-tests/seed.mjs --phase7 && flutter test --no-pub --platform chrome --dart-define=GYMLOG_HOSTING_ACCEPTANCE=true test/firebase_hosting_acceptance_test.dart'
       - run: flutter build web --release --no-pub --no-web-resources-cdn
+      - name: Validate generated static bundle
+        if: inputs.phase7_acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          find build/web -type f -name '*.map' -delete
+          rm -f build/web/.last_build_id
+          python3 tool/verify_hosting_bundle.py build/web
       - uses: actions/upload-artifact@v6
         with:
           name: gymlog-web
           path: build/web/
           if-no-files-found: error
           retention-days: 7
+
+  android-web-acceptance:
+    if: inputs.phase7_android_web
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      GYMLOG_ANDROID_SIGNING: debug
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: flutter pub get --enforce-lockfile
+      - run: dart format --output=none --set-exit-if-changed lib test integration_test
+      - run: flutter analyze --no-pub
+      - name: Prepare local Android emulator (no release artifact)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install platform-tools emulator "system-images;android-35;default;x86_64"
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          "$ANDROID_HOME/platform-tools/adb" version
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          echo "ANDROID_AVD_HOME=$RUNNER_TEMP/gymlog-phase7-avd" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/gymlog-phase7-avd"
+      - name: Real Android and Chrome synthetic round trip
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd firebase-tests && npm ci)
+          "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force --name gymlog-phase7 --package "system-images;android-35;default;x86_64" <<< no
+          "$ANDROID_HOME/emulator/emulator" -avd gymlog-phase7 -port 5554 -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 2048 > "$RUNNER_TEMP/gymlog-emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'result=$?; if [[ $result != 0 ]]; then tail -n 100 "$RUNNER_TEMP/gymlog-emulator.log" || true; fi; kill "$emulator_pid" 2>/dev/null || true' EXIT
+          timeout 180 "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 wait-for-device
+          for attempt in $(seq 1 90); do
+            if [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          test "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb -s emulator-5554 shell input keyevent 82
+          firebase-tests/node_modules/.bin/firebase emulators:exec --only auth,firestore --project demo-gymlog --config firebase.json 'node firebase-tests/seed.mjs --phase7 && bash tool/phase7_android_web_ci.sh'

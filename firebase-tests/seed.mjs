@@ -2,6 +2,7 @@ import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, setDoc } from 'firebase/firestore';
 
 const projectId = 'demo-gymlog';
+const phase7 = process.argv.includes('--phase7');
 const auth = 'http://127.0.0.1:9099';
 const firestore = { host: '127.0.0.1', port: 8080 };
 const api = auth + '/identitytoolkit.googleapis.com/v1/accounts:';
@@ -44,7 +45,7 @@ try {
       await call('update', { oobCode: code.oobCode });
     }
     await env.withSecurityRulesDisabled(async (admin) => {
-      await setDoc(doc(admin.firestore(), 'syncAccess', account.localId), { enabled: admitted });
+      await setDoc(doc(admin.firestore(), 'syncAccess', account.localId), { enabled: admitted, ...(phase7 && admitted && verified ? { fractionalRepetitions: true, advancedMeasurements: true, healthRecords: true, trainerRoster: true, coachingWorkspace: true, customExercises: true } : {}) });
     });
     console.log(email + ' · ' + account.localId);
   }

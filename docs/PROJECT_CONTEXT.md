@@ -748,7 +748,22 @@ workspace banner, including narrow phones and both themes. Do not expose
 the name when access is unavailable or revoked; retain the explicit
 return-to-personal control.
 
-## Phase 7B1 — reusable template candidate (#66)
+## Phase 7 — owner-approved scope (2026-12-29)
+
+The +16 integration in PR #64 is merged (main `dd1ff784`). The owner reports
+successful historical workout import; do not duplicate that import. No real
+workout data or user-specific details belong in validation or the public repo.
+Independent workstreams: Web Hosting/sync acceptance (issue #65) and personal /
+trainer workout templates then immutable multi-day client assignments (issues
+#66 and #67). Hosting must remain on the existing free Spark project, maintain
+verified closed admission, use a separate static Hosting config and preserve
+all existing data. See [Hosting acceptance](WEB_HOSTING.md). Publication,
+production rules, any new APK, and merging remain owner-gated. Independent
+signing backup and physical cross-platform recovery need actual evidence.
+Planned measurements must never implicitly become completed results; linked
+client write access requires a separate ownership and authorization review.
+
+## Phase 7B1 — reusable template reviewed implementation (#66)
 
 Grounded on merged +16. Personal and trainer-owned template plans are distinct
 from actual sessions, stored under a versioned actor-private local namespace in
@@ -761,10 +776,10 @@ an immutable, local planned snapshot shown separately in the existing editor.
 No target becomes a completed result without deliberate actual input.
 Templates can be created, edited, duplicated, reordered, archived/restored and
 copied from completed history. Template cloud sync is not claimed or enabled;
-local-only status is explicit in the UI. A separate program assignment and
-linked access proposal will need its own reviewed ownership/storage rules.
+local-only status is explicit in the UI. Program assignments are implemented locally; linked client access remains
+design-only pending a reviewed ownership/storage model.
 
-## Phase 7B2 — trainer program candidate (#67)
+## Phase 7B2 — reviewed trainer programs (#67)
 
 Adds a trainer-owned reusable multi-day program library, immutable program/day
 assignment snapshot for the exact current coaching subject and collision-safe
@@ -775,4 +790,4 @@ assignment and starting from the compact editor are separate from personal
 workouts. Planned templates/programs remain local-only; the
 [linked client and cloud authorization proposal](WORKOUT_PROGRAMS.md) is
 explicitly design-only. No production rules/wire changes or independent client
-logging are included. Owner approval and independent review remain required.
+logging are included. Independent review passed; owner approved merge and private +17 builds.
