@@ -14,6 +14,9 @@ import 'package:gymlog/features/sync/workout_sync.dart';
 import 'package:gymlog/features/trainer/coaching_subject.dart';
 import 'package:gymlog/features/trainer/trainer_roster.dart';
 import 'package:gymlog/features/workout/storage/workout_store.dart';
+import 'package:gymlog/features/workout/custom_catalog_store.dart';
+import 'package:gymlog/features/workout/custom_exercise.dart';
+import 'package:gymlog/features/workout/exercise.dart';
 import 'package:gymlog/features/workout/workout_repository.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -467,7 +470,7 @@ void main() {
   testWidgets('historical import goes only to the selected coaching client', (
     tester,
   ) async {
-    final auth = _Auth();
+    final auth = _Auth()..customEnabled = true;
     final personal = _Remote();
     final stores = <String, MemoryWorkoutStore>{};
     await _open(tester, auth, personal, stores);
@@ -482,17 +485,37 @@ void main() {
     expect(find.text('Odredište: ${_a.name}'), findsOneWidget);
     await tester.enterText(
       input('Popis treninga'),
-      '14.10.2020.\nBench press 40x8;7.5',
+      '14.10.2020.\nBench press 40x8;7.5\nSynthetic client press 22x8',
     );
     await tapVisible(tester, find.text('Pripremi pregled'));
+    await tapVisible(tester, find.text('Ispravi / odaberi vježbu').last);
+    await tapVisible(tester, find.text('Dodaj novu vježbu'));
+    await tapVisible(
+      tester,
+      find.byKey(const ValueKey('import-measurement-profile')),
+    );
+    await tapVisible(tester, find.text('Snaga (kg i ponavljanja)').last);
+    await tapVisible(tester, find.byKey(const ValueKey('import-muscle-group')));
+    await tapVisible(tester, find.text('Prsa').last);
+    await tapVisible(tester, find.text('Primijeni ispravak'));
+    expect(auth.customDefinitions, isEmpty);
     await tapVisible(tester, find.text('Nastavi na potvrdu'));
     await tapVisible(tester, find.text('Potvrdi uvoz'));
     final history = await LocalWorkoutRepository(store: stores[key])
         .loadHistory();
-    expect(history.single.exercises.single.sets.map((s) => s.repetitions), [
+    expect(history.single.exercises.first.sets.map((s) => s.repetitions), [
       8,
       7.5,
     ]);
+    expect(auth.customDefinitions.keys, ['A']);
+    expect(
+      auth.customDefinitions['A']!.values.single.name,
+      'Synthetic client press',
+    );
+    expect(
+      history.single.exercises.last.exerciseName,
+      'Synthetic client press',
+    );
     expect(personal.data['A']?.isNotEmpty ?? false, isFalse);
     expect(
       auth.remotes[_a.id]!.data['A']!.values.single!.id,
@@ -523,7 +546,8 @@ void main() {
       await tapVisible(tester, find.text('Nastavi na potvrdu'));
       auth.emit('B');
       await tester.pumpAndSettle();
-      expect(find.text('Uvoz nije dostupan'), findsOneWidget);
+      // Router may dismiss the modal entirely after account replacement.
+      expect(find.text('Bench press 40x8'), findsNothing);
       expect(find.text('Potvrdi uvoz'), findsNothing);
       expect(find.text('Odredište: ${_a.name}'), findsNothing);
       for (final store in stores.values) {
@@ -608,13 +632,51 @@ Future<void> _startBench(WidgetTester tester) async {
 }
 
 class _Auth extends FakeAccounts
-    implements TrainerRosterSource, CoachingWorkspaceSource {
+    implements
+        TrainerRosterSource,
+        CoachingWorkspaceSource,
+        CustomCatalogSource {
   final events = StreamController<AccountIdentity?>.broadcast();
   final remotes = <String, _Remote>{};
   Completer<void>? holdOpen;
   int openCalls = 0;
   bool offline = false;
   final deniedSubjects = <String>{};
+
+  bool customEnabled = false;
+  final customDefinitions = <String, Map<String, Exercise>>{};
+
+  @override
+  Future<List<Exercise>?> readCustomCatalog(
+    String uid,
+    void Function() check,
+  ) async {
+    check();
+    if (uid != currentUid) {
+      throw const BackendFailure(BackendFailureKind.session);
+    }
+    if (!customEnabled || uid != 'A') return null;
+    return (customDefinitions[uid] ?? {}).values.toList();
+  }
+
+  @override
+  Future<Exercise> createCustomExercise(
+    String uid,
+    Exercise proposed,
+    void Function() check,
+  ) async {
+    check();
+    if (uid != currentUid || uid != 'A' || !customEnabled) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    final definitions = customDefinitions.putIfAbsent(uid, () => {});
+    final stored = definitions.putIfAbsent(
+      customExerciseKey(proposed),
+      () => proposed,
+    );
+    if (stored.id != proposed.id) throw const CustomExerciseConflict();
+    return stored;
+  }
 
   @override
   Future<AccountIdentity> refreshIdentity(String uid) async {

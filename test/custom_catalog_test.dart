@@ -147,6 +147,8 @@ void main() {
     remote.available = true;
     remote.enabled = false;
     expect((await restored.load()).exercises, isEmpty);
+    remote.available = false;
+    expect((await restored.load()).exercises, isEmpty);
   });
 
   test('linked analytics reconstruct only valid custom IDs from authorized history', () {

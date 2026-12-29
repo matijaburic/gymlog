@@ -255,6 +255,8 @@ class _WorkoutImportState extends ConsumerState<_WorkoutImport> {
       _busy = true;
       _message = null;
     });
+    var catalogTouched = false;
+    var finished = false;
     try {
       _check();
       final rows = [..._rows!];
@@ -268,6 +270,7 @@ class _WorkoutImportState extends ConsumerState<_WorkoutImport> {
         (e) => rows.any((r) => r.exercise?.id == e.id),
       )) {
         _check();
+        catalogTouched = true;
         confirmed[exercise.id] = await service.add(exercise);
         _check();
       }
@@ -288,7 +291,10 @@ class _WorkoutImportState extends ConsumerState<_WorkoutImport> {
         check: _check,
       );
       if (!mounted || !_active()) return;
-      ref.invalidate(customCatalogSnapshotProvider(widget.personal));
+      if (catalogTouched) {
+        ref.invalidate(customCatalogSnapshotProvider(widget.personal));
+      }
+      finished = true;
       ref.invalidate(workoutHistoryProvider);
       ref.invalidate(workoutReferenceHistoryProvider(widget.access));
       if (widget.access?.uid != null) {
@@ -319,7 +325,9 @@ class _WorkoutImportState extends ConsumerState<_WorkoutImport> {
       }
     } finally {
       if (_active()) {
-        ref.invalidate(customCatalogSnapshotProvider(widget.personal));
+        if (catalogTouched && !finished) {
+          ref.invalidate(customCatalogSnapshotProvider(widget.personal));
+        }
         setState(() => _busy = false);
       }
     }
@@ -497,6 +505,43 @@ class _WorkoutImportState extends ConsumerState<_WorkoutImport> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text('Pregled: ${dates.length} treninga · ${rows.length} redaka'),
+        if (!ready)
+          Text('Redaka za ispravak: ${rows.where((r) => !r.ready).length}'),
+        if (ready)
+          ExpansionTile(
+            title: const Text('CSV pregled'),
+            children: [
+              SelectableText(workoutNotesCsv(rows)),
+              TextButton(
+                onPressed: () async {
+                  _check();
+                  await Clipboard.setData(
+                    ClipboardData(text: workoutNotesCsv(rows)),
+                  );
+                },
+                child: const Text('Kopiraj CSV'),
+              ),
+            ],
+          ),
+        if (!_restored(watch: true))
+          const Text('Prvo pričekaj obnovu povijesti treninga.'),
+        FilledButton(
+          onPressed: ready && _restored(watch: true)
+              ? () => setState(() {
+                  _confirming = true;
+                  _message = null;
+                })
+              : null,
+          child: const Text('Nastavi na potvrdu'),
+        ),
+        TextButton(
+          onPressed: () => setState(() {
+            _rows = null;
+            _new.clear();
+            _message = null;
+          }),
+          child: const Text('Uredi zalijepljeni tekst'),
+        ),
         for (final (i, row) in rows.indexed)
           Card(
             child: Padding(
@@ -533,41 +578,6 @@ class _WorkoutImportState extends ConsumerState<_WorkoutImport> {
               ),
             ),
           ),
-        if (ready)
-          ExpansionTile(
-            title: const Text('CSV pregled'),
-            children: [
-              SelectableText(workoutNotesCsv(rows)),
-              TextButton(
-                onPressed: () async {
-                  _check();
-                  await Clipboard.setData(
-                    ClipboardData(text: workoutNotesCsv(rows)),
-                  );
-                },
-                child: const Text('Kopiraj CSV'),
-              ),
-            ],
-          ),
-        if (!_restored(watch: true))
-          const Text('Prvo pričekaj obnovu povijesti treninga.'),
-        FilledButton(
-          onPressed: ready && _restored(watch: true)
-              ? () => setState(() {
-                  _confirming = true;
-                  _message = null;
-                })
-              : null,
-          child: const Text('Nastavi na potvrdu'),
-        ),
-        TextButton(
-          onPressed: () => setState(() {
-            _rows = null;
-            _new.clear();
-            _message = null;
-          }),
-          child: const Text('Uredi zalijepljeni tekst'),
-        ),
       ],
     );
   }
