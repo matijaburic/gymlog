@@ -464,6 +464,74 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('historical import goes only to the selected coaching client', (
+    tester,
+  ) async {
+    final auth = _Auth();
+    final personal = _Remote();
+    final stores = <String, MemoryWorkoutStore>{};
+    await _open(tester, auth, personal, stores);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(GymLog)),
+    );
+    await _choose(tester, _a);
+    final selected = container.read(workoutAccessProvider)!;
+    final key = selected.coaching!.scopeKey(_env, _project);
+    await _nav(tester, 'Povijest');
+    await tapVisible(tester, find.text('Uvezi treninge'));
+    expect(find.text('Odredište: ${_a.name}'), findsOneWidget);
+    await tester.enterText(
+      input('Popis treninga'),
+      '14.10.2020.\nBench press 40x8;7.5',
+    );
+    await tapVisible(tester, find.text('Pripremi pregled'));
+    await tapVisible(tester, find.text('Nastavi na potvrdu'));
+    await tapVisible(tester, find.text('Potvrdi uvoz'));
+    final history = await LocalWorkoutRepository(store: stores[key])
+        .loadHistory();
+    expect(history.single.exercises.single.sets.map((s) => s.repetitions), [
+      8,
+      7.5,
+    ]);
+    expect(personal.data['A']?.isNotEmpty ?? false, isFalse);
+    expect(
+      auth.remotes[_a.id]!.data['A']!.values.single!.id,
+      history.single.id,
+    );
+    expect(
+      await stores[accountStorageKey(_env, _project, 'A')]!.readRecords(),
+      isEmpty,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'account change during import preview hides data and writes nothing',
+    (tester) async {
+      final auth = _Auth();
+      final personal = _Remote();
+      final stores = <String, MemoryWorkoutStore>{};
+      await _open(tester, auth, personal, stores);
+      await _choose(tester, _a);
+      await _nav(tester, 'Povijest');
+      await tapVisible(tester, find.text('Uvezi treninge'));
+      await tester.enterText(
+        input('Popis treninga'),
+        '14.10.2020.\nBench press 40x8',
+      );
+      await tapVisible(tester, find.text('Pripremi pregled'));
+      await tapVisible(tester, find.text('Nastavi na potvrdu'));
+      auth.emit('B');
+      await tester.pumpAndSettle();
+      expect(find.text('Uvoz nije dostupan'), findsOneWidget);
+      expect(find.text('Potvrdi uvoz'), findsNothing);
+      expect(find.text('Odredište: ${_a.name}'), findsNothing);
+      for (final store in stores.values) {
+        expect(await store.readRecords(), isEmpty);
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 Future<void> _open(

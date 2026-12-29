@@ -126,4 +126,27 @@ void main() {
       ImportProblem.missingDate,
     ]);
   });
+  test('explicit mixed metrics preserve units and reject irrelevant or duplicate fields', () {
+    final rows = parseWorkoutNotes(
+      '14.10.2020.\nAir bike s=30 kmh=12,5 rpm=45 rest=20 m=100; s=40 rpm=50\n'
+      'Farmer’s carry kg=48 m=30 bells=2 side=bilateral position=sides\n'
+      'Air bike s=30 kg=20\nBench press kg=40 reps=6,5 reps=8',
+      predefinedExercises,
+    );
+    expect(rows[0].ready, isTrue);
+    expect(rows[0].sets[0].speedKmh, 12.5);
+    expect(rows[0].sets[0].cadenceRpm, 45);
+    expect(rows[0].sets[0].restSeconds, 20);
+    expect(rows[0].sets[0].distanceMeters, 100);
+    expect(rows[0].sets[1].distanceMeters, isNull);
+    expect(rows[1].ready, isTrue);
+    expect(rows[1].sets.single.weightKg, 48);
+    expect(rows[1].sets.single.carryKettlebellCount, 2);
+    expect(rows[2].problem, ImportProblem.unsupportedMeasurements);
+    expect(rows[3].problem, ImportProblem.unsupportedMeasurements);
+    expect(
+      workoutNotesCsv(rows.take(2)),
+      contains('speed_kmh;cadence_rpm;rest_seconds'),
+    );
+  });
 }

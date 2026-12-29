@@ -113,7 +113,7 @@ class WorkoutImportConflict implements Exception {
 /// The captured store must belong to the same personal/coaching activation
 /// that displayed the preview. Check after reading and before committing.
 /// A retry never overwrites a workout, including tombstones.
-Future<int> persistWorkoutImport(
+Future<Map<String, WorkoutChange>> _prepareWorkoutImport(
   SyncWorkoutStore store,
   WorkoutImportPlan plan, {
   required bool sync,
@@ -174,6 +174,30 @@ Future<int> persistWorkoutImport(
   if (conflicts.isNotEmpty) {
     throw WorkoutImportConflict(Map.unmodifiable(conflicts));
   }
+  check();
+  return changes;
+}
+
+Future<void> validateWorkoutImport(
+  SyncWorkoutStore store,
+  WorkoutImportPlan plan, {
+  required void Function() check,
+}) async {
+  await _prepareWorkoutImport(store, plan, sync: false, check: check);
+}
+
+Future<int> persistWorkoutImport(
+  SyncWorkoutStore store,
+  WorkoutImportPlan plan, {
+  required bool sync,
+  required void Function() check,
+}) async {
+  final changes = await _prepareWorkoutImport(
+    store,
+    plan,
+    sync: sync,
+    check: check,
+  );
   check();
   if (changes.isEmpty) return 0;
   if (!await store.applyRecords(changes)) throw const StaleWorkout();

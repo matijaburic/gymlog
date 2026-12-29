@@ -363,3 +363,11 @@ workspaces, with new exercise creation. The first candidate adds the
 local parser, CSV preview data and bounded atomic plan; UI and persistent
 owner-scoped custom catalog are subsequent slices before release.
 See [import design](WORKOUT_IMPORT.md).
+
+#### Historical import UI and custom catalog (#59, dependent candidate)
+
+The History import dialog, immutable actor-private catalog and local-first
+confirmation are proposed on the foundation. The customExercises rules
+capability is default off; display/analytics for shared custom records
+reconstruct from authorized workout metadata. Independent review, scoped
+tests, and separate owner-approved release/rules rollout are required.

@@ -100,7 +100,7 @@ final _dateHr = RegExp(
 );
 final _dateIso = RegExp(r'^([0-9]{4})-([0-9]{2})-([0-9]{2})\s*:?$');
 final _dateLike = RegExp(r'^\d{1,4}[.-]\s*\d');
-final _measurementStart = RegExp(r'\s+(?=[0-9])');
+final _measurementStart = RegExp(r'\s+(?=[0-9]|[a-zA-Z]+=)');
 final _number = r'[0-9]+(?:[.,][0-9]+)?';
 final _weightedGroup = RegExp(
   '^($_number)\\s*(?:kg\\s*)?[x×]\\s*',
@@ -376,6 +376,122 @@ List<WorkoutSet> _parseSets(
     }
   }
 
+  // Unambiguous correction grammar: one set per semicolon, named fields
+  // with explicit units. Never discard unknown or duplicate metrics.
+  if (text.contains('=')) {
+    final allowed = switch (profile) {
+      MeasurementProfile.strength => {'kg', 'reps'},
+      MeasurementProfile.bodyweight => {'reps', 'assist', 'band', 'kg'},
+      MeasurementProfile.cardio => {
+        's',
+        'm',
+        'kmh',
+        'rpm',
+        'rest',
+        'bpm',
+        'kcal',
+      },
+      MeasurementProfile.isometric => {'s', 'kg'},
+      MeasurementProfile.conditioning => {'s', 'reps', 'kg', 'rest'},
+      MeasurementProfile.loadedCarry => {
+        'kg',
+        'm',
+        's',
+        'bells',
+        'side',
+        'position',
+      },
+      MeasurementProfile.plyometrics => {'reps', 'box', 'jump', 'kg'},
+      MeasurementProfile.mobility => {'s'},
+      MeasurementProfile.assessment => <String>{},
+    };
+    for (final section in text.split(';')) {
+      final fields = <String, String>{};
+      for (final token in section.trim().split(RegExp(r'\s+'))) {
+        final parts = token.split('=');
+        if (parts.length != 2 ||
+            parts.last.isEmpty ||
+            !allowed.contains(parts.first) ||
+            fields.containsKey(parts.first)) {
+          throw const _ParseException(ImportProblem.unsupportedMeasurements);
+        }
+        fields[parts.first] = parts.last;
+      }
+      num? metric(String key, SetField field) =>
+          fields[key] == null ? null : number(field, fields[key]!);
+      int? whole(String key) {
+        final value = fields[key];
+        if (value == null) return null;
+        final parsed = int.tryParse(value);
+        if (parsed == null || parsed < 0 || parsed > maxExactRepetitions) {
+          throw const _ParseException(ImportProblem.unsupportedMeasurements);
+        }
+        return parsed;
+      }
+
+      double? decimal(String key) {
+        final value = fields[key];
+        if (value == null) return null;
+        return number(SetField.weight, value).toDouble();
+      }
+
+      final weight = metric('kg', SetField.weight)?.toDouble();
+      final assistance = metric('assist', SetField.assistance)?.toDouble();
+      final band = fields['band'];
+      if ([weight, assistance, band].where((value) => value != null).length >
+          1) {
+        throw const _ParseException(ImportProblem.unsupportedMeasurements);
+      }
+      final bells = whole('bells');
+      if (bells != null && bells != 1 && bells != 2) {
+        throw const _ParseException(ImportProblem.unsupportedMeasurements);
+      }
+      final side = fields['side'];
+      final position = fields['position'];
+      if ((side != null &&
+              !CarryLaterality.values.any((v) => v.name == side)) ||
+          (position != null &&
+              !CarryPosition.values.any((v) => v.name == position))) {
+        throw const _ParseException(ImportProblem.unsupportedMeasurements);
+      }
+      final set = WorkoutSet(
+        id: 'set-${values.length + 1}',
+        weightKg: weight,
+        assistanceKg: assistance,
+        resistanceBand: band,
+        resistanceMode: weight != null
+            ? ResistanceMode.externalWeight
+            : assistance != null
+            ? ResistanceMode.assisted
+            : band != null
+            ? ResistanceMode.band
+            : null,
+        repetitions: metric('reps', SetField.repetitions),
+        durationSeconds: metric('s', SetField.duration)?.toInt(),
+        distanceMeters: metric('m', SetField.distance)?.toDouble(),
+        speedKmh: metric('kmh', SetField.speed)?.toDouble(),
+        cadenceRpm: metric('rpm', SetField.cadence)?.toDouble(),
+        restSeconds: metric('rest', SetField.rest)?.toInt(),
+        averageHeartRateBpm: whole('bpm'),
+        energyKcal: decimal('kcal'),
+        boxHeightCm: metric('box', SetField.boxHeight)?.toDouble(),
+        jumpHeightCm: metric('jump', SetField.jumpHeight)?.toDouble(),
+        carryKettlebellCount: bells,
+        carryLaterality: side == null
+            ? null
+            : CarryLaterality.values.byName(side),
+        carryPosition: position == null
+            ? null
+            : CarryPosition.values.byName(position),
+      );
+      if (!hasMeasurement(set)) {
+        throw const _ParseException(ImportProblem.unsupportedMeasurements);
+      }
+      add((_) => set);
+    }
+    return values;
+  }
+
   switch (profile) {
     case MeasurementProfile.strength:
       strength(text, allowUnweighted: false);
@@ -420,7 +536,7 @@ String workoutNotesCsv(Iterable<ImportRow> rows) {
       '${value.month.toString().padLeft(2, '0')}-'
       '${value.day.toString().padLeft(2, '0')}';
   final buffer = StringBuffer(
-    'date;exercise_id;exercise_name;set;weight_kg;repetitions;duration_seconds;distance_m\r\n',
+    'date;exercise_id;exercise_name;set;weight_kg;repetitions;duration_seconds;distance_m;speed_kmh;cadence_rpm;rest_seconds;assistance_kg;resistance_band;heart_rate_bpm;energy_kcal;box_cm;jump_cm;kettlebells;laterality;position\r\n',
   );
   final nextSet = <(String, String), int>{};
   for (final row in rows) {
@@ -437,6 +553,18 @@ String workoutNotesCsv(Iterable<ImportRow> rows) {
           set.repetitions ?? '',
           set.durationSeconds ?? '',
           set.distanceMeters ?? '',
+          set.speedKmh ?? '',
+          set.cadenceRpm ?? '',
+          set.restSeconds ?? '',
+          set.assistanceKg ?? '',
+          cell(set.resistanceBand ?? ''),
+          set.averageHeartRateBpm ?? '',
+          set.energyKcal ?? '',
+          set.boxHeightCm ?? '',
+          set.jumpHeightCm ?? '',
+          set.carryKettlebellCount ?? '',
+          set.carryLaterality?.name ?? '',
+          set.carryPosition?.name ?? '',
         ].join(';'),
       );
     }

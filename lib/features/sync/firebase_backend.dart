@@ -7,6 +7,9 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/backend.dart';
 import '../workout/workout_session.dart';
+import '../workout/exercise.dart';
+import '../workout/custom_exercise.dart';
+import '../workout/custom_catalog_store.dart';
 import '../health/health_record.dart';
 import '../health/health_sync.dart';
 import '../trainer/trainer_roster.dart';
@@ -120,7 +123,8 @@ class _FirebaseAccounts
         TrainerRosterSource,
         CoachingWorkspaceSource,
         AccountRegistrationSource,
-        CoachingLinkSource {
+        CoachingLinkSource,
+        CustomCatalogSource {
   _FirebaseAccounts(this._auth, this._firestore);
 
   final FirebaseAuth _auth;
@@ -201,6 +205,107 @@ class _FirebaseAccounts
     }
     return ClientProfile.fromWire(data, uid: uid, id: snapshot.id);
   }
+
+  CollectionReference<Map<String, dynamic>> _customCatalog(String uid) =>
+      _firestore.collection('users').doc(uid).collection('customExercises');
+
+  Exercise _readCustomExercise(
+    DocumentSnapshot<Map<String, dynamic>> snapshot,
+    String uid,
+  ) {
+    final data = <String, Object?>{...?snapshot.data()};
+    if (data.remove('ownerUid') != uid ||
+        data.remove('createdAt') is! Timestamp) {
+      throw const FormatException('Invalid catalog owner or timestamp');
+    }
+    return decodeCustomExercise(data, snapshot.id);
+  }
+
+  @override
+  Future<List<Exercise>?> readCustomCatalog(
+    String uid,
+    void Function() check,
+  ) => _call(() async {
+    check();
+    _user(uid);
+    final gate = await _firestore
+        .collection('syncAccess')
+        .doc(uid)
+        .get(_server);
+    check();
+    _user(uid);
+    if (gate.metadata.isFromCache || gate.metadata.hasPendingWrites) {
+      throw const BackendFailure(BackendFailureKind.network);
+    }
+    if (gate.data()?['enabled'] != true) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    if (gate.data()?['customExercises'] != true) return null;
+    final catalog = <Exercise>[];
+    DocumentSnapshot<Map<String, dynamic>>? cursor;
+    while (true) {
+      check();
+      Query<Map<String, dynamic>> query = _customCatalog(uid)
+          .orderBy(FieldPath.documentId)
+          .limit(_pageSize);
+      if (cursor != null) query = query.startAfterDocument(cursor);
+      final page = await query.get(_server);
+      check();
+      _user(uid);
+      if (page.metadata.isFromCache || page.metadata.hasPendingWrites) {
+        throw const BackendFailure(BackendFailureKind.network);
+      }
+      catalog.addAll(page.docs.map((doc) => _readCustomExercise(doc, uid)));
+      if (catalog.length > 1000) {
+        throw const FormatException('Catalog too large');
+      }
+      if (page.docs.length < _pageSize) break;
+      cursor = page.docs.last;
+    }
+    return List.unmodifiable(catalog);
+  }, bounded: false);
+
+  @override
+  Future<Exercise> createCustomExercise(
+    String uid,
+    Exercise proposed,
+    void Function() check,
+  ) => _call(() async {
+    final key = customExerciseKey(proposed);
+    final doc = _customCatalog(uid).doc(key);
+    check();
+    _user(uid);
+    final result = await _firestore.runTransaction((transaction) async {
+      check();
+      _user(uid);
+      final gate = await transaction.get(
+        _firestore.collection('syncAccess').doc(uid),
+      );
+      check();
+      _user(uid);
+      if (gate.data()?['enabled'] != true ||
+          gate.data()?['customExercises'] != true) {
+        throw const BackendFailure(BackendFailureKind.access);
+      }
+      final existing = await transaction.get(doc);
+      check();
+      _user(uid);
+      if (existing.exists) {
+        final saved = _readCustomExercise(existing, uid);
+        if (saved.id != proposed.id) throw const CustomExerciseConflict();
+        return saved;
+      }
+      transaction.set(doc, {
+        ...encodeCustomExercise(proposed),
+        'ownerUid': uid,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      return proposed;
+    });
+    check();
+    _user(uid);
+    return result;
+  });
 
   @override
   Future<TrainerRoster> readRoster(

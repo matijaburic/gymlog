@@ -791,3 +791,33 @@ test('explicit consent atomically links exact subject, isolates personal data, a
     await setAdmission('A',true); await setAdmission('B',true);
   }
 });
+
+test('custom catalog is owner-only, default-off, bounded and immutable', async () => {
+  const nameKey = 'c'.repeat(32);
+  const own = doc(clients.A, 'users', 'A', 'customExercises', nameKey);
+  const data = {
+    schemaVersion: 1, id: 'custom-v1:cardio:fullBody:' + nameKey,
+    name: 'Synthetic interval', nameKey, profile: 'cardio', muscleGroup: 'fullBody',
+    ownerUid: 'A', createdAt: serverTimestamp(),
+  };
+  await setAdmission('A', true);
+  await assertFails(setDoc(own, data));
+  await env.withSecurityRulesDisabled(async (admin) => {
+    await updateDoc(doc(admin.firestore(), 'syncAccess', 'A'), {customExercises: true});
+  });
+  await assertFails(setDoc(own, {...data, id: 'wrong'}));
+  await assertFails(setDoc(own, {...data, ownerUid: 'B'}));
+  await assertFails(setDoc(own, {...data, name: '   '}));
+  await assertSucceeds(setDoc(own, data));
+  await assertSucceeds(getDoc(own));
+  await assertSucceeds(getDocs(query(collection(clients.A, 'users','A','customExercises'), limit(50))));
+  await assertFails(getDocs(collection(clients.A, 'users','A','customExercises')));
+  await assertFails(getDocs(query(collection(clients.A, 'users','A','customExercises'), limit(51))));
+  await assertFails(getDoc(doc(clients.B, 'users','A','customExercises',nameKey)));
+  await assertFails(getDoc(doc(clients.unsigned, 'users','A','customExercises',nameKey)));
+  await assertFails(setDoc(doc(clients.B,'users','A','customExercises','d'.repeat(32)), data));
+  await assertFails(updateDoc(own, {name: 'changed'}));
+  await assertFails(deleteDoc(own));
+  await setAdmission('A', true);
+  await assertFails(getDoc(own));
+});

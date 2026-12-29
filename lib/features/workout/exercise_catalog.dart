@@ -1,9 +1,19 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../sync/account_controller.dart';
+import 'custom_catalog_service.dart';
 import 'exercise.dart';
 
-/// Future per-user storage can supply custom entries through this provider.
-final customExercisesProvider = Provider<List<Exercise>>((ref) => const []);
+/// The actor's private catalog never follows the selected client's identity.
+final customExercisesProvider = Provider<List<Exercise>>((ref) {
+  final personal = ref.watch(personalWorkoutAccessProvider);
+  return ref
+          .watch(customCatalogSnapshotProvider(personal))
+          .asData
+          ?.value
+          .exercises ??
+      const [];
+});
 
 final exerciseCatalogProvider = Provider<List<Exercise>>(
   (ref) => List.unmodifiable([

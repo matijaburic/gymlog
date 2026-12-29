@@ -728,3 +728,10 @@ add missing custom exercises before confirming. Reuse scoped local-first
 history, preserve actual dates and measurements, and never send notes to
 external parsing services or public artifacts. The initial local foundation
 is documented in [WORKOUT_IMPORT.md](WORKOUT_IMPORT.md); it is not released.
+
+Custom exercises use an immutable normalized-name key in an actor-private
+catalog, with descriptive measurement metadata in the stable exercise ID
+for linked history. New signed-in definitions require confirmed server
+creation; local-only definitions remain local. The import dialog captures
+the exact personal/client activation and preflights duplicate dates before
+creating any new definitions or inserting a bounded atomic workout batch.

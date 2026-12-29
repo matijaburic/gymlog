@@ -11,6 +11,7 @@ import '../progress/modality_progress.dart';
 import '../progress/progress_screen.dart';
 import '../sync/account_controller.dart';
 import '../workout/exercise_catalog.dart';
+import '../workout/custom_exercise.dart';
 import '../workout/workout_controller.dart';
 import 'coaching_link.dart';
 import 'trainer_roster.dart';
@@ -557,7 +558,12 @@ class _SharedHistoryViewState extends ConsumerState<_SharedHistoryView> {
   Widget build(BuildContext context) {
     final history = widget.history;
     final locale = MaterialLocalizations.of(context);
-    final catalog = ref.watch(exerciseCatalogProvider);
+    // The linked reader can reconstruct custom metadata only from records
+    // this particular shared-history response has already authorized.
+    final catalog = [
+      ...predefinedExercises,
+      ...customExercisesInHistory(history.workouts),
+    ];
     final used = {
       for (final session in history.workouts)
         for (final exercise in session.exercises)
