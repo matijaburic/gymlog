@@ -150,3 +150,18 @@ never deploy rules, indexes, Functions or a broader resource set to fix Hosting.
   separation; it does not pretend to be a physical Android↔Web device test.
   Android-to-Web and reverse physical-device acceptance, independent key
   backup and production origin verification remain explicit release gates.
+
+## Supplemental Android-emulator acceptance (draft validation only)
+
+The separate opt-in public `Build Web` job `phase7_android_web=true` runs
+a disposable, debug-only Android emulator (KVM, API 35) and real Chrome
+against one fresh **demo-gymlog** Auth/Firestore emulator. This is not a
+production Android APK release: no signing secret, upload or deployment is
+used. Three sequential stages exercise actual Android SQLite and Web
+IndexedDB with fresh scopes: Android creates synthetic personal/coaching
+workouts and body records, Chrome recovers and creates reverse records,
+Android recovers both sets. Fractional repetitions, original IDs, weight,
+rest, custom catalog identity, client B isolation and account B denial are
+asserted. Actual Firestore network disable/enable surrounds local pending
+writes. The test job cannot operate a physical phone; owner acceptance
+remains separate. Record actual CI outcome, not a conditional success claim.
