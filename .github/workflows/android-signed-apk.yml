@@ -80,6 +80,7 @@ jobs:
           esac
           printf 'build_number=%s\n' "$number" >> "$GITHUB_OUTPUT"
       - run: python3 tool/test_pilot_delivery.py
+      - run: python3 tool/prepare_phase7_android_test.py --check
       - run: flutter pub get --enforce-lockfile
       - run: dart format --output=none --set-exit-if-changed lib test
       - run: flutter analyze --no-pub

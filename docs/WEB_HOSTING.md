@@ -165,3 +165,14 @@ rest, custom catalog identity, client B isolation and account B denial are
 asserted. Actual Firestore network disable/enable surrounds local pending
 writes. The test job cannot operate a physical phone; owner acceptance
 remains separate. Record actual CI outcome, not a conditional success claim.
+
+### Release dependency isolation
+
+The native integration test plugin is not part of the production package
+manifest/lock. The opt-in disposable debug acceptance job materializes the
+reviewed identical test fixture and the locked test-only dependency overlay
+with `tool/prepare_phase7_android_test.py`; ordinary releases check that the
+overlay adds only the six integration dependencies and that the production
+lock is unchanged. The real emulator test assertions and sequence remain
+unchanged. This prevents a generated Java release registrant from referencing
+a debug-only plugin excluded by Android Gradle.
