@@ -8,6 +8,9 @@ import 'dart:js_interop';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gymlog/features/health/health_record.dart';
 import 'package:gymlog/features/health/health_store.dart';
+import 'package:gymlog/features/import/workout_import_plan.dart';
+import 'package:gymlog/features/import/workout_notes.dart';
+import 'package:gymlog/features/workout/exercise_catalog.dart';
 import 'package:gymlog/features/workout/storage/workout_store.dart';
 import 'package:gymlog/features/workout/storage/workout_store_codec.dart';
 import 'package:gymlog/features/workout/storage/workout_store_web.dart';
@@ -94,6 +97,22 @@ Future<String?> _oldReaderError(int version) {
 void main() {
   setUp(_deleteDatabase);
   tearDown(_deleteDatabase);
+
+  // This suite is explicitly run in Chrome by the existing manual Web CI.
+  test(
+    'Chrome agrees with the native canonical import fingerprint fixture',
+    () {
+      final rows = parseWorkoutNotes(
+        '2020-10-14\nBench press 40x8;7.5',
+        predefinedExercises,
+        commaMode: ImportCommaMode.setSeparator,
+      );
+      expect(
+        WorkoutImportPlan.fromRows(rows).sessions.single.id,
+        '5b890605b933e0f3d4be42a5c717949b',
+      );
+    },
+  );
 
   test(
     'real IndexedDB rejects a stale scoped import snapshot in one transaction',
