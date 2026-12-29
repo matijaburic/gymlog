@@ -75,6 +75,20 @@ class TemplateStore {
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   }
 
+  /// A library selection is not an immutable assignment. Reject a stale,
+  /// archived or missing entry before starting an actual workout.
+  Future<void> requireCurrent(WorkoutTemplate expected) async {
+    check();
+    final row = (await store.readRecords())[expected.id];
+    check();
+    if (expected.archived ||
+        row == null ||
+        jsonEncode(_decode(expected.id, row).toMap()) !=
+            jsonEncode(expected.toMap())) {
+      throw const StaleWorkout();
+    }
+  }
+
   Future<void> save(WorkoutTemplate next, {WorkoutTemplate? expected}) async {
     check();
     if (expected != null && expected.id != next.id) throw const StaleWorkout();

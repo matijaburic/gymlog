@@ -98,6 +98,72 @@ void main() {
   });
 
   test(
+    'two library views reject an edited, archived or missing selection',
+    () async {
+      final memory = MemoryWorkoutStore();
+      final first = TemplateStore(memory, () {});
+      final second = TemplateStore(memory, () {});
+      final original = plan();
+      await expectLater(
+        first.requireCurrent(original),
+        throwsA(isA<StaleWorkout>()),
+      );
+      await second.save(original);
+      await first.requireCurrent(original);
+      final revised = original.copy(name: 'Revised');
+      await second.save(revised, expected: original);
+      await expectLater(
+        first.requireCurrent(original),
+        throwsA(isA<StaleWorkout>()),
+      );
+      await first.requireCurrent(revised);
+      await second.save(revised.copy(archived: true), expected: revised);
+      await expectLater(
+        first.requireCurrent(revised),
+        throwsA(isA<StaleWorkout>()),
+      );
+    },
+  );
+
+  testWidgets(
+    'stale library dialog refreshes instead of starting archived template',
+    (tester) async {
+      final memory = MemoryWorkoutStore();
+      final templates = MemoryWorkoutStore();
+      final library = TemplateStore(templates, () {});
+      final original = plan();
+      await library.save(original);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1200, 900);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            workoutRepositoryProvider.overrideWithValue(
+              LocalWorkoutRepository(store: memory),
+            ),
+            scopedStoreFactoryProvider.overrideWithValue((_) => templates),
+          ],
+          child: const GymLog(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.text('Trening').last);
+      await tapVisible(tester, find.text('Predlošci treninga'));
+      await TemplateStore(
+        templates,
+        () {},
+      ).save(original.copy(archived: true), expected: original);
+      await tapVisible(tester, find.text('Započni iz predloška'));
+      expect(find.text('Nema predložaka.'), findsOneWidget);
+      expect(
+        (await LocalWorkoutRepository(store: memory).loadDraft()).draft,
+        isNull,
+      );
+    },
+  );
+
+  test(
     'start atomically captures the plan and never saves it as actual',
     () async {
       final store = MemoryWorkoutStore();

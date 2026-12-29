@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../sync/account_controller.dart';
 import '../programs/workout_template.dart';
+import '../programs/template_store.dart';
 import '../sync/workout_sync.dart';
 import 'exercise_catalog.dart';
 import 'storage/workout_store.dart';
@@ -402,6 +403,13 @@ class WorkoutController extends Notifier<WorkoutView> {
     if (!template.canStartWith(ref.read(exerciseCatalogProvider))) {
       throw const InvalidWorkout();
     }
+    final backend = ref.read(backendBootstrapProvider).backend;
+    final store = ref.read(scopedStoreFactoryProvider)(
+      templateStorageKey(backend?.environment, backend?.project, _access?.uid),
+    );
+    await TemplateStore(store, () {
+      if (!_active || _transitioning) throw const SyncCancelled();
+    }).requireCurrent(template);
     _committed = await _repository.startFromTemplate(_committed!, template);
     _draft = _committed!.draft;
     _finished = false;

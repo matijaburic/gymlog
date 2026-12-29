@@ -126,6 +126,28 @@ class _TemplateListState extends ConsumerState<_TemplateList> {
     );
   }
 
+  Future<void> _start(WorkoutTemplate template) async {
+    if (!_active || _busy) return;
+    setState(() => _busy = true);
+    try {
+      await ref
+          .read(templateStoreProvider(widget.access))
+          .requireCurrent(template);
+      if (mounted && _active) Navigator.pop(context, template);
+    } catch (_) {
+      if (mounted && _active) {
+        ref.invalidate(templatesProvider(widget.access));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Predložak je promijenjen. Odaberi ponovno.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _archive(WorkoutTemplate template) async {
     if (!_active || _busy) return;
     setState(() => _busy = true);
@@ -229,10 +251,7 @@ class _TemplateListState extends ConsumerState<_TemplateList> {
                                                     catalog,
                                                   )
                                               ? null
-                                              : () => Navigator.pop(
-                                                  context,
-                                                  template,
-                                                ),
+                                              : () => _start(template),
                                           child: const Text(
                                             'Započni iz predloška',
                                           ),

@@ -136,13 +136,26 @@ void main() {
       library.save(plan.copy(name: 'Stale'), expected: plan),
       throwsA(isA<StaleWorkout>()),
     );
+    await expectLater(
+      library.requireCurrent(plan),
+      throwsA(isA<StaleWorkout>()),
+    );
+    final revised = plan.copy(name: 'Changed');
+    await first.requireCurrent(revised);
+    await first.save(revised.copy(archived: true), expected: revised);
+    await expectLater(
+      library.requireCurrent(revised),
+      throwsA(isA<StaleWorkout>()),
+    );
+    await first.save(revised, expected: revised.copy(archived: true));
+    await library.requireCurrent(revised);
     final workouts = createWorkoutStore('synthetic-A');
     final repository = LocalWorkoutRepository(store: workouts);
-    await repository.startFromTemplate(await repository.loadDraft(), plan);
+    await repository.startFromTemplate(await repository.loadDraft(), revised);
     final restored = (await LocalWorkoutRepository(
       store: createWorkoutStore('synthetic-A'),
     ).loadDraft()).draft!;
-    expect(restored.plannedTemplate!.name, 'Synthetic');
+    expect(restored.plannedTemplate!.name, 'Changed');
     expect(restored.session.exercises.single.sets, isEmpty);
     expect(restored.canFinish, isFalse);
     expect(await repository.loadHistory(), isEmpty);
