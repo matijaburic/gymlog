@@ -4,6 +4,7 @@ import 'package:gymlog/app/gym_log.dart';
 import 'package:gymlog/features/sync/account_controller.dart';
 import 'package:gymlog/features/sync/workout_sync.dart';
 import 'package:gymlog/features/workout/workout_repository.dart';
+import 'package:gymlog/features/workout/custom_catalog_store.dart';
 import 'package:gymlog/features/workout/workout_session.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -43,8 +44,11 @@ void main() {
       await accountA.writeAdmission(true);
       await accountB.writeAdmission(true);
       final scopes = <String>[];
+      final localCatalog = MemoryWorkoutStore();
+      final catalogKey = customCatalogStorageKey(null, null, null);
       final stores = {
         'local-only': local,
+        catalogKey: localCatalog,
         accountStorageKey('firebase', 'synthetic-project', 'A'): accountA,
         accountStorageKey('firebase', 'synthetic-project', 'B'): accountB,
       };
@@ -158,7 +162,9 @@ void main() {
       expect(await accountB.readDraft(), bDraftBefore);
       expect(await accountA.readAdmission(), isTrue);
       expect(await accountB.readAdmission(), isTrue);
-      expect(scopes, ['local-only', 'local-only']);
+      expect(scopes.where((scope) => scope == 'local-only'), hasLength(2));
+      expect(scopes.toSet(), {'local-only', catalogKey});
+      expect(await localCatalog.readRecords(), isEmpty);
       expect(tester.takeException(), isNull);
     },
   );
