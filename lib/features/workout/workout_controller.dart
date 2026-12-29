@@ -60,6 +60,27 @@ final workoutReferenceHistoryProvider = FutureProvider.autoDispose
       return history;
     });
 
+// Program availability uses a single scoped record snapshot, including
+// hidden IDs. Refresh for both history updates and state-only conflicts.
+final assignedWorkoutHistoryProvider = FutureProvider.autoDispose
+    .family<AssignedHistorySnapshot, WorkoutAccess>((ref, access) async {
+      if (!identical(ref.watch(workoutAccessProvider), access) ||
+          access.closed ||
+          access.coaching == null) {
+        throw const SyncCancelled();
+      }
+      ref.listen(syncViewProvider, (previous, next) {
+        final after = next.asData?.value;
+        if (after != null && identical(after.access, access)) {
+          ref.invalidateSelf();
+        }
+      });
+      final result = await LocalWorkoutRepository(store: access.store)
+          .loadAssignedHistory();
+      access.check();
+      return result;
+    });
+
 // A pending upload can become a conflict without changing historyVersion.
 // Compare only conflict membership, not routine pending/confirmed updates.
 bool _conflictingWorkoutIdsChanged(
@@ -117,6 +138,9 @@ final deleteCompletedWorkoutProvider =
         }
         ref.invalidate(workoutHistoryProvider);
         ref.invalidate(workoutReferenceHistoryProvider(access));
+        if (access != null) {
+          ref.invalidate(assignedWorkoutHistoryProvider(access));
+        }
         ref.invalidate(workoutPendingDeletionsProvider);
         if (access?.uid != null) {
           unawaited(ref.read(workoutSyncProvider)?.request());
@@ -156,6 +180,9 @@ final editCompletedWorkoutProvider =
         }
         ref.invalidate(workoutHistoryProvider);
         ref.invalidate(workoutReferenceHistoryProvider(access));
+        if (access != null) {
+          ref.invalidate(assignedWorkoutHistoryProvider(access));
+        }
         if (access?.uid != null) {
           unawaited(ref.read(workoutSyncProvider)?.request());
         }
@@ -398,23 +425,43 @@ class WorkoutController extends Notifier<WorkoutView> {
     _showValidation = false;
   }, retry: start);
 
-  Future<void> startFromTemplate(WorkoutTemplate template) => _run(() async {
-    if (_draft != null) return;
-    if (!template.canStartWith(ref.read(exerciseCatalogProvider))) {
-      throw const InvalidWorkout();
-    }
-    final backend = ref.read(backendBootstrapProvider).backend;
-    final store = ref.read(scopedStoreFactoryProvider)(
-      templateStorageKey(backend?.environment, backend?.project, _access?.uid),
-    );
-    await TemplateStore(store, () {
-      if (!_active || _transitioning) throw const SyncCancelled();
-    }).requireCurrent(template);
-    _committed = await _repository.startFromTemplate(_committed!, template);
-    _draft = _committed!.draft;
-    _finished = false;
-    _showValidation = false;
-  }, retry: () => startFromTemplate(template));
+  Future<void> startFromTemplate(
+    WorkoutTemplate template, {
+    String? assignedWorkoutId,
+  }) => _run(
+    () async {
+      if (_draft != null) return;
+      if (!template.canStartWith(ref.read(exerciseCatalogProvider))) {
+        throw const InvalidWorkout();
+      }
+      if (assignedWorkoutId != null && _access?.coaching == null) {
+        throw const InvalidWorkout();
+      }
+      if (assignedWorkoutId == null) {
+        final backend = ref.read(backendBootstrapProvider).backend;
+        final store = ref.read(scopedStoreFactoryProvider)(
+          templateStorageKey(
+            backend?.environment,
+            backend?.project,
+            _access?.uid,
+          ),
+        );
+        await TemplateStore(store, () {
+          if (!_active || _transitioning) throw const SyncCancelled();
+        }).requireCurrent(template);
+      }
+      _committed = await _repository.startFromTemplate(
+        _committed!,
+        template,
+        assignedWorkoutId: assignedWorkoutId,
+      );
+      _draft = _committed!.draft;
+      _finished = false;
+      _showValidation = false;
+    },
+    retry: () =>
+        startFromTemplate(template, assignedWorkoutId: assignedWorkoutId),
+  );
 
   Future<void> replaceExercises(Iterable<String> selectedIds) => _run(() async {
     final draft = _draft;
@@ -723,6 +770,9 @@ class WorkoutController extends Notifier<WorkoutView> {
     if (_active) {
       ref.invalidate(workoutHistoryProvider);
       ref.invalidate(workoutReferenceHistoryProvider(_access));
+      if (_access != null) {
+        ref.invalidate(assignedWorkoutHistoryProvider(_access));
+      }
       if (_access?.uid != null &&
           identical(ref.read(workoutAccessProvider), _access)) {
         unawaited(ref.read(workoutSyncProvider)?.request());

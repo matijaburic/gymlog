@@ -3,6 +3,10 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gymlog/app/gym_log.dart';
+import 'package:gymlog/features/programs/template_store.dart';
+import 'package:gymlog/features/programs/program_store.dart';
+import 'package:gymlog/features/programs/workout_template.dart';
+import 'package:gymlog/features/workout/workout_session.dart';
 import 'package:gymlog/core/backend.dart';
 import 'package:gymlog/features/health/health_record.dart';
 import 'package:gymlog/features/health/health_store.dart';
@@ -577,6 +581,104 @@ void main() {
       for (final store in stores.values) {
         expect(await store.readRecords(), isEmpty);
       }
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'coach assigns two planned days and only actual client result completes a day',
+    (tester) async {
+      final auth = _Auth();
+      final personal = _Remote();
+      final stores = <String, MemoryWorkoutStore>{};
+      await _open(tester, auth, personal, stores);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(GymLog)),
+      );
+      final templateStorage = stores.putIfAbsent(
+        templateStorageKey(_env, _project, 'A'),
+        MemoryWorkoutStore.new,
+      );
+      await TemplateStore(templateStorage, () {}).save(
+        WorkoutTemplate(
+          id: 'template',
+          name: 'Synthetic bench day',
+          exercises: [
+            WorkoutExercise(
+              exerciseId: 'bench-press',
+              exerciseName: 'Bench press',
+              sets: const [
+                WorkoutSet(id: 'plan', weightKg: 60, repetitions: 7.5),
+              ],
+            ),
+          ],
+        ),
+      );
+      await _nav(tester, 'Profil');
+      await tapVisible(tester, find.text('Moji programi'));
+      await tapVisible(tester, find.text('Novi program'));
+      await tester.enterText(input('Naziv programa'), 'Synthetic program');
+      await tapVisible(tester, find.text('Dodaj dan: Synthetic bench day'));
+      await tapVisible(tester, find.text('Dodaj dan: Synthetic bench day'));
+      await tapVisible(tester, find.text('Spremi program'));
+      await tapVisible(tester, find.byTooltip('Zatvori').last);
+      await _choose(tester, _a);
+      final selected = container.read(workoutAccessProvider)!;
+      await _nav(tester, 'Trening');
+      await tapVisible(tester, find.text('Programi treninga'));
+      await tapVisible(tester, find.text('Dodijeli klijentu'));
+      await tapVisible(tester, find.text('Dodijeli'));
+      expect(find.text('0 / 2 završeno'), findsOneWidget);
+      await tapVisible(tester, find.text('0 / 2 završeno'));
+      await tapVisible(tester, find.text('Započni dan programa').first);
+      expect(
+        find.text('Predložak: Synthetic bench day · planirano'),
+        findsOneWidget,
+      );
+      await tester.enterText(input('kg'), '55');
+      await tester.enterText(input('1'), '6,5');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.text('Završi trening'));
+      final history = await LocalWorkoutRepository(
+        store: stores[selected.coaching!.scopeKey(_env, _project)]!,
+      ).loadHistory();
+      expect(history.single.exercises.single.sets.single.repetitions, 6.5);
+      await tapVisible(tester, find.text('Programi treninga'));
+      expect(find.text('1 / 2 završeno'), findsOneWidget);
+      await tapVisible(tester, find.byTooltip('Zatvori').last);
+      final assignment = (await ProgramStore(
+        stores[programsKey(_env, _project, 'A')]!,
+        stores[assignmentsKey(_env, _project, 'A', _a.id)]!,
+        trainerUid: 'A',
+        clientId: _a.id,
+        check: () {},
+      ).assignments()).single;
+      final blocked = assignment.workoutIds.values.singleWhere(
+        (id) => id != history.single.id,
+      );
+      await selected.store.applyRecords({
+        blocked: (
+          expected: null,
+          next: (payload: null, state: WorkoutSyncState.deleted, issue: null),
+        ),
+      });
+      await tapVisible(tester, find.text('Programi treninga'));
+      await tapVisible(tester, find.text('1 / 2 završeno'));
+      expect(
+        find.text('Trening nije dostupan (izbrisan ili u sukobu).'),
+        findsOneWidget,
+      );
+      expect(find.text('Započni dan programa'), findsNothing);
+      await tapVisible(tester, find.byTooltip('Zatvori').last);
+      await _choose(tester, _b);
+      await _nav(tester, 'Trening');
+      await tapVisible(tester, find.text('Programi treninga'));
+      expect(find.text('Nema dodijeljenih programa.'), findsOneWidget);
+      expect(find.text('1 / 2 završeno'), findsNothing);
+      expect(
+        (await stores[assignmentsKey(_env, _project, 'A', _b.id)]!
+            .readRecords()),
+        isEmpty,
+      );
       expect(tester.takeException(), isNull);
     },
   );

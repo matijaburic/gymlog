@@ -19,6 +19,7 @@ abstract interface class WorkoutStore {
     required String? id,
     required String? draft,
     String? completed,
+    String? requireUnusedRecordId,
   });
 }
 

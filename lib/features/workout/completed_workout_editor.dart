@@ -74,8 +74,9 @@ class CompletedEditDraftRepository implements WorkoutRepository {
   @override
   Future<DraftSnapshot> startFromTemplate(
     DraftSnapshot expected,
-    WorkoutTemplate template,
-  ) => throw const InvalidWorkout();
+    WorkoutTemplate template, {
+    String? assignedWorkoutId,
+  }) => throw const InvalidWorkout();
   @override
   Future<List<WorkoutSession>> loadHistory() => throw const InvalidWorkout();
   @override

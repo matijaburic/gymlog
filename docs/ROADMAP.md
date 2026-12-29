@@ -381,12 +381,13 @@ Give the active client a separate label and prominent full-name heading in
 the shared workspace banner. Keep existing access and return controls.
 No data, schema, or rollout change.
 
-## Phase 7 — Web and training programs (approved, not released)
+## Phase 7 — Web and training programs (reviewed, merge approved)
 
 Baseline: integrated +16 (PR #64, main `dd1ff784`) includes private workout
 notes import, custom catalog and clearer coaching workspace. The owner
 reports historical import success; repeat import is not a pending task.
-A separate device recovery check is still required.
+Synthetic Android emulator → Chrome → Android recovery passed in CI #19.
+Physical handset acceptance and a verified independent signing backup remain pending.
 
 - [#65](https://github.com/matijaburic/gymlog/issues/65): prepare static
   Hosting on existing Spark project and synthetic cross-platform acceptance;
@@ -397,7 +398,7 @@ A separate device recovery check is still required.
   trainer-owned templates, distinct planned values and safe start.
 - [#67](https://github.com/matijaburic/gymlog/issues/67): immutable program/day
   snapshots assigned to coaching clients, planned versus actual completion;
-  linked client reads and future logging ownership/security review.
+  linked client access design only; future logging needs security review.
 
 Separate focused PRs and independent reviews. No merge, rules deployment,
 new APK or hosting deployment without explicit owner approval.
@@ -413,3 +414,14 @@ reviewed; preserve full existing workout and health recovery. Multi-day
 coaching assignments and linked access design are a dependent separate PR
 (#67). Web Hosting (#65) is independent. The owner approved merge and private +17 builds; rule changes and
 Hosting publication remain separately gated.
+
+## Phase 7B2 — multi-day program assignments (#67, reviewed)
+
+Trainer can create a multi-day reusable program, edit and reorder days, assign
+an immutable copy to a selected authorized coaching client and start one day
+using the existing blank-actual compact editor. Completion is derived from
+matching actual history; planned and actual results stay separate.
+Templates/programs/assignments explicitly local-only; future cloud / linked
+client reads and independently logged client workout ownership are planned in
+[the design](WORKOUT_PROGRAMS.md). No new wire/schema/rule rollout. Owner approved private +17 artifacts;
+Hosting publication remains separately gated.

@@ -130,6 +130,7 @@ class _BrowserWorkoutStore extends SyncWorkoutStore {
   Future<T> _transaction<T>(
     List<String> stores, {
     bool writable = false,
+    IDBRequest Function(IDBTransaction)? requireAbsent,
     required IDBRequest Function(IDBTransaction) read,
     required T Function(IDBTransaction, JSAny?) useResult,
   }) async {
@@ -159,16 +160,32 @@ class _BrowserWorkoutStore extends SyncWorkoutStore {
         committed.complete(value);
       }).toJS;
       try {
-        final request = read(transaction);
-        request.onsuccess = ((Event _) {
-          // Enqueue dependent writes inside the request's active callback.
-          try {
-            value = useResult(transaction, request.result);
-          } catch (error) {
-            failure = error;
-            transaction.abort();
-          }
-        }).toJS;
+        void readAndWrite() {
+          final request = read(transaction);
+          request.onsuccess = ((Event _) {
+            try {
+              value = useResult(transaction, request.result);
+            } catch (error) {
+              failure = error;
+              transaction.abort();
+            }
+          }).toJS;
+        }
+
+        if (requireAbsent == null) {
+          readAndWrite();
+        } else {
+          final guard = requireAbsent(transaction);
+          guard.onsuccess = ((Event _) {
+            try {
+              if (guard.result != null) throw const StaleWorkout();
+              readAndWrite();
+            } catch (error) {
+              failure = error;
+              transaction.abort();
+            }
+          }).toJS;
+        }
       } catch (error) {
         failure = error;
         transaction.abort();
@@ -247,8 +264,14 @@ class _BrowserWorkoutStore extends SyncWorkoutStore {
     required String? id,
     required String? draft,
     String? completed,
+    String? requireUnusedRecordId,
   }) => _transaction<void>(
-    [_drafts, if (completed != null) _history],
+    [_drafts, if (completed != null || requireUnusedRecordId != null) _history],
+    requireAbsent: requireUnusedRecordId == null
+        ? null
+        : (transaction) => transaction
+              .objectStore(_history)
+              .get(_recordKey(_scope, requireUnusedRecordId)),
     writable: true,
     read: (transaction) => transaction.objectStore(_drafts).get(_scope.toJS),
     useResult: (transaction, data) {

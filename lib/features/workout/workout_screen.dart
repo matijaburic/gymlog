@@ -6,6 +6,7 @@ import '../../app/destination.dart';
 import '../../shared/empty_panel.dart';
 import '../profile/account_status.dart';
 import '../programs/template_dialog.dart';
+import '../programs/program_dialog.dart';
 import '../sync/account_controller.dart';
 import 'exercise_catalog.dart';
 import 'exercise.dart';
@@ -220,6 +221,31 @@ class _WorkoutScreenState extends ConsumerState<_ActiveWorkoutScreen> {
                   : null,
               icon: const Icon(Icons.list_alt),
               label: const Text('Predlošci treninga'),
+            ),
+          ),
+        if (widget.access case final access? when access.coaching != null)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: OutlinedButton.icon(
+              onPressed: view.writable
+                  ? () async {
+                      final assigned = await showTrainingPrograms(
+                        context,
+                        access,
+                        canStart: draft == null,
+                      );
+                      if (_canEdit &&
+                          assigned != null &&
+                          identical(ref.read(workoutAccessProvider), access)) {
+                        await controller.startFromTemplate(
+                          assigned.plan,
+                          assignedWorkoutId: assigned.workoutId,
+                        );
+                      }
+                    }
+                  : null,
+              icon: const Icon(Icons.calendar_today),
+              label: const Text('Programi treninga'),
             ),
           ),
         if (draft?.plannedTemplate case final plan?)

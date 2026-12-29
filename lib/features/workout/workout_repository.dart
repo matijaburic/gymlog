@@ -11,6 +11,11 @@ import 'storage/workout_store_native.dart'
 import 'workout_draft.dart';
 import 'workout_session.dart';
 
+typedef AssignedHistorySnapshot = ({
+  Set<String> occupiedIds,
+  List<WorkoutSession> completed,
+});
+
 typedef DraftSnapshot = ({int revision, WorkoutDraft? draft});
 
 abstract interface class WorkoutRepository {
@@ -32,8 +37,9 @@ abstract interface class WorkoutRepository {
   Future<DraftSnapshot> start(DraftSnapshot expected);
   Future<DraftSnapshot> startFromTemplate(
     DraftSnapshot expected,
-    WorkoutTemplate template,
-  );
+    WorkoutTemplate template, {
+    String? assignedWorkoutId,
+  });
   Future<DraftSnapshot> save(DraftSnapshot expected, WorkoutDraft draft);
   Future<DraftSnapshot> finish(DraftSnapshot expected);
   Future<List<WorkoutExercise>> prefill(List<Exercise> exercises);
@@ -70,11 +76,33 @@ class LocalWorkoutRepository implements WorkoutRepository {
   Future<List<WorkoutSession>> loadReferenceHistory() =>
       _loadHistory(forPrefill: true);
 
-  Future<List<WorkoutSession>> _loadHistory({bool forPrefill = false}) async {
+  /// One scoped snapshot distinguishes missing rows from hidden/conflicting
+  /// records. Unknown or invalid records also occupy their reserved IDs.
+  Future<AssignedHistorySnapshot> loadAssignedHistory() async {
+    final store = _store;
+    if (store is! SyncWorkoutStore) throw const InvalidWorkout();
+    final rows = await store.readRecords();
+    return (
+      occupiedIds: Set.unmodifiable(rows.keys),
+      completed: await _loadHistory(
+        forPrefill: true,
+        snapshot: {
+          for (final entry in rows.entries)
+            if (entry.value.state != WorkoutSyncState.rejected)
+              entry.key: entry.value,
+        },
+      ),
+    );
+  }
+
+  Future<List<WorkoutSession>> _loadHistory({
+    bool forPrefill = false,
+    Map<String, StoredWorkout>? snapshot,
+  }) async {
     final store = _store;
     final sessions = <WorkoutSession>[];
     if (store is SyncWorkoutStore) {
-      for (final entry in (await store.readRecords()).entries) {
+      for (final entry in (snapshot ?? await store.readRecords()).entries) {
         final row = entry.value;
         if (row.state.hidden ||
             row.issue == 'local-invalid' ||
@@ -243,19 +271,26 @@ class LocalWorkoutRepository implements WorkoutRepository {
   @override
   Future<DraftSnapshot> startFromTemplate(
     DraftSnapshot expected,
-    WorkoutTemplate template,
-  ) {
+    WorkoutTemplate template, {
+    String? assignedWorkoutId,
+  }) async {
     if (expected.draft != null || template.archived) throw const StaleWorkout();
+    if (assignedWorkoutId != null) {
+      if (assignedWorkoutId.isEmpty || _store is! SyncWorkoutStore) {
+        throw const StaleWorkout();
+      }
+    }
     return _write(
       expected,
       WorkoutDraft(
         WorkoutSession(
-          id: newWorkoutId(),
+          id: assignedWorkoutId ?? newWorkoutId(),
           startedAt: _now(),
           exercises: template.blankActualExercises(),
         ),
         plannedTemplate: template,
       ),
+      requireUnusedRecordId: assignedWorkoutId,
     );
   }
 
@@ -294,6 +329,7 @@ class LocalWorkoutRepository implements WorkoutRepository {
     DraftSnapshot expected,
     WorkoutDraft? draft, {
     WorkoutSession? completed,
+    String? requireUnusedRecordId,
   }) async {
     await _store.write(
       expected: (
@@ -304,6 +340,7 @@ class LocalWorkoutRepository implements WorkoutRepository {
       id: draft?.session.id,
       draft: draft == null ? null : jsonEncode(draft.toMap()),
       completed: completed == null ? null : jsonEncode(completed.toMap()),
+      requireUnusedRecordId: requireUnusedRecordId,
     );
     return (revision: expected.revision + 1, draft: draft);
   }

@@ -8,6 +8,8 @@ import 'dart:js_interop';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gymlog/features/health/health_record.dart';
 import 'package:gymlog/features/programs/template_store.dart';
+import 'package:gymlog/features/programs/program_store.dart';
+import 'package:gymlog/features/programs/training_program.dart';
 import 'package:gymlog/features/programs/workout_template.dart';
 import 'package:gymlog/features/health/health_store.dart';
 import 'package:gymlog/features/import/workout_import_plan.dart';
@@ -159,6 +161,84 @@ void main() {
     expect(restored.session.exercises.single.sets, isEmpty);
     expect(restored.canFinish, isFalse);
     expect(await repository.loadHistory(), isEmpty);
+  });
+
+  test(
+    'IndexedDB assigned draft transaction rejects recovered reserved row',
+    () async {
+      final first = createWorkoutStore('reserved-test');
+      final second = createWorkoutStore('reserved-test');
+      final expected = await first.readDraft();
+      expect((await first.readRecords()).containsKey('reserved'), isFalse);
+      const marker = (
+        payload: null,
+        state: WorkoutSyncState.deleted,
+        issue: null,
+      );
+      await second.applyRecords({'reserved': (expected: null, next: marker)});
+      await expectLater(
+        first.write(
+          expected: expected,
+          id: 'reserved',
+          draft: 'synthetic',
+          requireUnusedRecordId: 'reserved',
+        ),
+        throwsA(isA<StaleWorkout>()),
+      );
+      expect(await first.readDraft(), expected);
+      expect((await first.readRecords())['reserved'], marker);
+      await first.write(
+        expected: expected,
+        id: 'fresh',
+        draft: 'synthetic',
+        requireUnusedRecordId: 'fresh',
+      );
+      expect((await first.readDraft()).id, 'fresh');
+    },
+  );
+
+  test('real IndexedDB preserves immutable assigned days and client isolation after reopening', () async {
+    final libKey = programsKey('firebase', 'synthetic', 'coach');
+    final aKey = assignmentsKey('firebase', 'synthetic', 'coach', 'A');
+    final bKey = assignmentsKey('firebase', 'synthetic', 'coach', 'B');
+    ProgramStore store(String key, String client) => ProgramStore(
+      createWorkoutStore(libKey),
+      createWorkoutStore(key),
+      trainerUid: 'coach',
+      clientId: client,
+      check: () {},
+    );
+    final library = store(aKey, 'A');
+    final template = WorkoutTemplate(
+      id: 'template',
+      name: 'Plan',
+      exercises: [
+        WorkoutExercise(
+          exerciseId: 'bench-press',
+          exerciseName: 'Bench press',
+          sets: const [WorkoutSet(id: 'planned', repetitions: 7.5)],
+        ),
+      ],
+    );
+    final program = TrainingProgram(
+      id: 'program',
+      name: 'Synthetic',
+      days: [ProgramDay(id: 'day', name: 'Day one', plan: template)],
+    );
+    await library.save(program);
+    final assignment = await library.assign(program);
+    await library.save(
+      TrainingProgram(id: 'program', name: 'Updated', days: program.days),
+      expected: program,
+    );
+    final reopened = store(aKey, 'A');
+    expect((await reopened.assignments()).single.program.name, 'Synthetic');
+    expect(
+      (await reopened.assignments()).single.workoutIds,
+      assignment.workoutIds,
+    );
+    expect(await store(bKey, 'B').assignments(), isEmpty);
+    expect((await reopened.programs()).single.name, 'Updated');
   });
 
   // This suite is explicitly run in Chrome by the existing manual Web CI.
