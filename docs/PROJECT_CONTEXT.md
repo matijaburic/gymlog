@@ -735,3 +735,11 @@ for linked history. New signed-in definitions require confirmed server
 creation; local-only definitions remain local. The import dialog captures
 the exact personal/client activation and preflights duplicate dates before
 creating any new definitions or inserting a bounded atomic workout batch.
+
+### Coaching workspace clarity (issue #60)
+
+The active coaching client must be visually unmistakable across tabs.
+Use a distinct client label and prominent full-name heading in the active
+workspace banner, including narrow phones and both themes. Do not expose
+the name when access is unavailable or revoked; retain the explicit
+return-to-personal control.

@@ -371,3 +371,9 @@ confirmation are proposed on the foundation. The customExercises rules
 capability is default off; display/analytics for shared custom records
 reconstruct from authorized workout metadata. Independent review, scoped
 tests, and separate owner-approved release/rules rollout are required.
+
+### Coaching workspace clarity (#60, candidate)
+
+Give the active client a separate label and prominent full-name heading in
+the shared workspace banner. Keep existing access and return controls.
+No data, schema, or rollout change.
