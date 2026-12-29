@@ -23,6 +23,8 @@ dependencies:
   web: ^1.1.2
 
 dev_dependencies:
+  integration_test:
+    sdk: flutter
   # Browser tests explicitly register the locked real FlutterFire adapters.
   cloud_firestore_web: 5.10.0
   firebase_auth_web: 6.5.0
