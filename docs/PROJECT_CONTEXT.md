@@ -719,3 +719,12 @@ running bundle's Flutter-injected build name and number, including CLI
 release overrides rather than hard-coding the manifest version or fetching
 a potentially newer deployment's version.json. Failure hides the footer;
 no estimated build number, dependency, network or signing changes.
+
+### Private historical workout import (issue #59)
+
+Allow users and trainers to paste their dated workout notes, inspect the
+normalized CSV and exact destination, correct ambiguous measurements and
+add missing custom exercises before confirming. Reuse scoped local-first
+history, preserve actual dates and measurements, and never send notes to
+external parsing services or public artifacts. The initial local foundation
+is documented in [WORKOUT_IMPORT.md](WORKOUT_IMPORT.md); it is not released.

@@ -439,9 +439,14 @@ List<Exercise> findExercises(
   MuscleGroup? muscleGroup,
   ExerciseType? type,
 }) {
-  final terms = _searchKey(query).split(' ').where((term) => term.isNotEmpty);
+  final terms = normalizeExerciseName(query)
+      .split(' ')
+      .where((term) => term.isNotEmpty);
   final matches = catalog.where((exercise) {
-    final names = [exercise.name, ...exercise.aliases].map(_searchKey);
+    final names = [
+      exercise.name,
+      ...exercise.aliases,
+    ].map(normalizeExerciseName);
     return (muscleGroup == null || exercise.muscleGroup == muscleGroup) &&
         (type == null || exercise.type == type) &&
         names.any((name) => terms.every(name.contains));
@@ -524,7 +529,7 @@ final _foldedLetters = {
 final _combiningMarks = RegExp(r'[\u0300-\u036f]');
 final _separators = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
 
-String _searchKey(String value) => value
+String normalizeExerciseName(String value) => value
     .toLowerCase()
     .replaceAll(_combiningMarks, '')
     .split('')

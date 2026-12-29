@@ -355,3 +355,11 @@ reads are server-only, trainer retains scoped logging while authorized,
 and personal account stores remain isolated. Pilot admission and link
 capability remain administrator-controlled. Revocation and synthetic
 multi-account tests precede integration and separately approved rollout.
+
+### Historical workout notes import (#59, foundation candidate)
+
+Owner requested paste-to-CSV import for personal and coaching-client
+workspaces, with new exercise creation. The first candidate adds the
+local parser, CSV preview data and bounded atomic plan; UI and persistent
+owner-scoped custom catalog are subsequent slices before release.
+See [import design](WORKOUT_IMPORT.md).
