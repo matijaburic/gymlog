@@ -70,6 +70,7 @@ class _AndroidWorkoutStore extends SyncWorkoutStore {
     required String? id,
     required String? draft,
     String? completed,
+    String? requireUnusedRecordId,
   }) async {
     final committed = await _channel.invokeMethod<bool>('write', {
       'scope': _scope,
@@ -77,6 +78,7 @@ class _AndroidWorkoutStore extends SyncWorkoutStore {
       'expectedId': expected.id,
       'id': id,
       'draft': draft,
+      'requireUnusedRecordId': ?requireUnusedRecordId,
       'completed': completed == null
           ? null
           : encodeStoredWorkout((

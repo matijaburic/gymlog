@@ -64,12 +64,17 @@ class MemoryWorkoutStore extends SyncWorkoutStore {
     required String? id,
     required String? draft,
     String? completed,
+    String? requireUnusedRecordId,
   }) async {
     await holdWrites?.future;
     if (expected.revision != _draft.revision || expected.id != _draft.id) {
       throw const StaleWorkout();
     }
     if (failWrites) throw StateError('Synthetic write failure');
+    if (requireUnusedRecordId != null &&
+        _completed.containsKey(requireUnusedRecordId)) {
+      throw const StaleWorkout();
+    }
     if (completed != null) {
       if (_completed.containsKey(expected.id)) throw const StaleWorkout();
       _completed[expected.id!] = (

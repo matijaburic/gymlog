@@ -70,6 +70,7 @@ class MainActivity : FlutterActivity() {
                                 call.argument<String>("id"),
                                 call.argument<String>("draft"),
                                 call.argument<String>("completed"),
+                                call.argument<String>("requireUnusedRecordId"),
                             )
                         }
                     }

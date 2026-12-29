@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/backend.dart';
 import '../sync/account_controller.dart';
 import '../workout/workout_repository.dart';
+import '../programs/program_dialog.dart';
 import '../workout/workout_controller.dart';
 import 'trainer_roster.dart';
 import 'coaching_workspace_controls.dart';
@@ -284,6 +285,18 @@ class _TrainerPanelState extends ConsumerState<TrainerPanel> {
               icon: Icon(_expanded ? Icons.expand_less : Icons.groups_outlined),
               label: const Text('Klijenti'),
             ),
+            if (identical(ref.watch(workoutAccessProvider), widget.access))
+              TextButton.icon(
+                onPressed: _busy || _editId != null
+                    ? null
+                    : () => showTrainingPrograms(
+                        context,
+                        widget.access,
+                        canStart: false,
+                      ),
+                icon: const Icon(Icons.calendar_today),
+                label: const Text('Moji programi'),
+              ),
             if (_expanded) ...[
               const Text(
                 'Tvoji klijenti',

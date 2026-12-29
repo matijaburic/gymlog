@@ -181,6 +181,7 @@ internal class WorkoutDatabase(context: Context) : SQLiteOpenHelper(
         id: String?,
         draft: String?,
         completed: String?,
+        requireUnusedRecordId: String? = null,
     ): Boolean {
         val db = writableDatabase
         db.beginTransaction()
@@ -189,6 +190,12 @@ internal class WorkoutDatabase(context: Context) : SQLiteOpenHelper(
             if (current["revision"] != expectedRevision || current["id"] != expectedId) {
                 return false
             }
+            // The recovered row/tombstone check and draft CAS share the
+            // same write transaction. Never replace a reserved workout ID.
+            if (requireUnusedRecordId != null && db.rawQuery(
+                    "SELECT 1 FROM scoped_completed WHERE scope = ? AND session_id = ?",
+                    arrayOf(scope, requireUnusedRecordId),
+                ).use { it.moveToFirst() }) return false
             if (completed != null) {
                 putRecord(db, scope, checkNotNull(expectedId), completed, SQLiteDatabase.CONFLICT_ABORT)
             }

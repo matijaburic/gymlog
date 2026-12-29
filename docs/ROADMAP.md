@@ -392,3 +392,14 @@ reviewed; preserve full existing workout and health recovery. Multi-day
 coaching assignments and linked access design are a dependent separate PR
 (#67). Web Hosting (#65) is independent. No rollout, rule changes or APK
 are authorized by this candidate.
+
+## Phase 7B2 — multi-day program assignments (#67, dependent candidate)
+
+Trainer can create a multi-day reusable program, edit and reorder days, assign
+an immutable copy to a selected authorized coaching client and start one day
+using the existing blank-actual compact editor. Completion is derived from
+matching actual history; planned and actual results stay separate.
+Templates/programs/assignments explicitly local-only; future cloud / linked
+client reads and independently logged client workout ownership are planned in
+[the design](WORKOUT_PROGRAMS.md). No new wire/schema/rule rollout or APK;
+review #66 before this dependent PR and preserve separate Hosting #65.

@@ -763,3 +763,16 @@ Templates can be created, edited, duplicated, reordered, archived/restored and
 copied from completed history. Template cloud sync is not claimed or enabled;
 local-only status is explicit in the UI. A separate program assignment and
 linked access proposal will need its own reviewed ownership/storage rules.
+
+## Phase 7B2 — trainer program candidate (#67)
+
+Adds a trainer-owned reusable multi-day program library, immutable program/day
+assignment snapshot for the exact current coaching subject and collision-safe
+reserved actual workout IDs. Actual completion is derived only from saved
+non-conflicting completed history for that subject; editing plans or viewing
+an assignment never records a result. Trainer creation from Profile, client
+assignment and starting from the compact editor are separate from personal
+workouts. Planned templates/programs remain local-only; the
+[linked client and cloud authorization proposal](WORKOUT_PROGRAMS.md) is
+explicitly design-only. No production rules/wire changes or independent client
+logging are included. Owner approval and independent review remain required.
