@@ -50,7 +50,7 @@ class ImportRow {
     ImportCommaMode mode, {
     String? correctedMeasurements,
   }) {
-    if (date == null) return this;
+    if (date == null || problem == ImportProblem.retiredExercise) return this;
     final text = correctedMeasurements ?? measurementText;
     if (!selected.selectable ||
         selected.measurementProfile == MeasurementProfile.assessment) {
@@ -536,7 +536,7 @@ String workoutNotesCsv(Iterable<ImportRow> rows) {
       '${value.month.toString().padLeft(2, '0')}-'
       '${value.day.toString().padLeft(2, '0')}';
   final buffer = StringBuffer(
-    'date;exercise_id;exercise_name;set;weight_kg;repetitions;duration_seconds;distance_m;speed_kmh;cadence_rpm;rest_seconds;assistance_kg;resistance_band;heart_rate_bpm;energy_kcal;box_cm;jump_cm;kettlebells;laterality;position\r\n',
+    'date;exercise_id;exercise_name;set;weight_kg;resistance_mode;repetitions;duration_seconds;distance_m;speed_kmh;cadence_rpm;rest_seconds;assistance_kg;resistance_band;heart_rate_bpm;energy_kcal;box_cm;jump_cm;kettlebells;laterality;position\r\n',
   );
   final nextSet = <(String, String), int>{};
   for (final row in rows) {
@@ -550,6 +550,7 @@ String workoutNotesCsv(Iterable<ImportRow> rows) {
           cell(row.exercise!.name),
           index,
           set.weightKg ?? '',
+          set.resistanceMode?.name ?? '',
           set.repetitions ?? '',
           set.durationSeconds ?? '',
           set.distanceMeters ?? '',
