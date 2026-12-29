@@ -1,3 +1,4 @@
+import '../programs/workout_template.dart';
 import 'workout_session.dart';
 
 enum SetField {
@@ -159,6 +160,7 @@ class WorkoutDraft {
     this.session, {
     Map<String, Map<String, String>> inputs = const {},
     Map<String, CompactExerciseInput> compactInputs = const {},
+    this.plannedTemplate,
   }) : compactInputs = Map.unmodifiable(compactInputs),
        inputs = Map.unmodifiable({
          for (final entry in inputs.entries)
@@ -166,6 +168,9 @@ class WorkoutDraft {
        });
 
   final WorkoutSession session;
+
+  /// Immutable local plan snapshot; never serialized in completed history.
+  final WorkoutTemplate? plannedTemplate;
 
   /// Unfinished editor text is local metadata, outside the session map.
   final Map<String, Map<String, String>> inputs;
@@ -175,6 +180,11 @@ class WorkoutDraft {
 
   factory WorkoutDraft.fromMap(Map<String, Object?> map) => WorkoutDraft(
     WorkoutSession.fromMap(map['session'] as Map<String, Object?>),
+    plannedTemplate: map['plannedTemplate'] == null
+        ? null
+        : WorkoutTemplate.fromMap(
+            map['plannedTemplate'] as Map<String, Object?>,
+          ),
     inputs: (map['inputs'] as Map<String, Object?>? ?? const {}).map(
       (id, fields) => MapEntry(id, Map<String, String>.from(fields as Map)),
     ),
@@ -189,6 +199,7 @@ class WorkoutDraft {
 
   Map<String, Object?> toMap() => {
     'session': session.toMap(),
+    if (plannedTemplate != null) 'plannedTemplate': plannedTemplate!.toMap(),
     'inputs': inputs,
     if (compactInputs.isNotEmpty)
       'compactInputs': compactInputs.map(
@@ -356,6 +367,7 @@ class WorkoutDraft {
         notes: session.notes,
         exercises: exercises,
       ),
+      plannedTemplate: plannedTemplate,
       inputs: {
         for (final entry in (editedInputs ?? inputs).entries)
           if (ids.contains(entry.key)) entry.key: entry.value,

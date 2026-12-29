@@ -391,7 +391,7 @@ A separate device recovery check is still required.
 - [#65](https://github.com/matijaburic/gymlog/issues/65): prepare static
   Hosting on existing Spark project and synthetic cross-platform acceptance;
   [runbook](WEB_HOSTING.md). Production publication, signing recovery gate and
-  actual Android/Web round trip require concrete confirmation. No hosting or
+  physical Android/Web round trip require concrete confirmation. No hosting or
   Firebase rule rollout authorized by this preparation.
 - [#66](https://github.com/matijaburic/gymlog/issues/66): reusable personal /
   trainer-owned templates, distinct planned values and safe start.
@@ -401,3 +401,15 @@ A separate device recovery check is still required.
 
 Separate focused PRs and independent reviews. No merge, rules deployment,
 new APK or hosting deployment without explicit owner approval.
+
+## Phase 7B1 — reusable templates (#66, reviewed)
+
+Owner reports successful historical import on merged +16 (#64); no repeat
+import. The implementation adds local actor-scoped reusable planned templates,
+copy from completed workouts and atomic start of blank actual measurements.
+Immutable plan snapshot is separate from results and existing cloud schema.
+Personal/trainer library remains local-only until secure sync is independently
+reviewed; preserve full existing workout and health recovery. Multi-day
+coaching assignments and linked access design are a dependent separate PR
+(#67). Web Hosting (#65) is independent. The owner approved merge and private +17 builds; rule changes and
+Hosting publication remain separately gated.

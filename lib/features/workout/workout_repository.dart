@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import '../sync/workout_wire.dart';
+import '../programs/workout_template.dart';
 import 'exercise.dart';
 import 'workout_edit_intent.dart';
 import 'storage/workout_store.dart';
@@ -29,6 +30,10 @@ abstract interface class WorkoutRepository {
     required void Function() check,
   });
   Future<DraftSnapshot> start(DraftSnapshot expected);
+  Future<DraftSnapshot> startFromTemplate(
+    DraftSnapshot expected,
+    WorkoutTemplate template,
+  );
   Future<DraftSnapshot> save(DraftSnapshot expected, WorkoutDraft draft);
   Future<DraftSnapshot> finish(DraftSnapshot expected);
   Future<List<WorkoutExercise>> prefill(List<Exercise> exercises);
@@ -232,6 +237,25 @@ class LocalWorkoutRepository implements WorkoutRepository {
     return _write(
       expected,
       WorkoutDraft(WorkoutSession(id: newWorkoutId(), startedAt: _now())),
+    );
+  }
+
+  @override
+  Future<DraftSnapshot> startFromTemplate(
+    DraftSnapshot expected,
+    WorkoutTemplate template,
+  ) {
+    if (expected.draft != null || template.archived) throw const StaleWorkout();
+    return _write(
+      expected,
+      WorkoutDraft(
+        WorkoutSession(
+          id: newWorkoutId(),
+          startedAt: _now(),
+          exercises: template.blankActualExercises(),
+        ),
+        plannedTemplate: template,
+      ),
     );
   }
 
