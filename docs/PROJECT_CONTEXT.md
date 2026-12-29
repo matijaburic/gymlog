@@ -748,7 +748,22 @@ workspace banner, including narrow phones and both themes. Do not expose
 the name when access is unavailable or revoked; retain the explicit
 return-to-personal control.
 
-## Phase 7B1 — reusable template candidate (#66)
+## Phase 7 — owner-approved scope (2026-12-29)
+
+The +16 integration in PR #64 is merged (main `dd1ff784`). The owner reports
+successful historical workout import; do not duplicate that import. No real
+workout data or user-specific details belong in validation or the public repo.
+Independent workstreams: Web Hosting/sync acceptance (issue #65) and personal /
+trainer workout templates then immutable multi-day client assignments (issues
+#66 and #67). Hosting must remain on the existing free Spark project, maintain
+verified closed admission, use a separate static Hosting config and preserve
+all existing data. See [Hosting acceptance](WEB_HOSTING.md). Publication,
+production rules, any new APK, and merging remain owner-gated. Independent
+signing backup and physical cross-platform recovery need actual evidence.
+Planned measurements must never implicitly become completed results; linked
+client write access requires a separate ownership and authorization review.
+
+## Phase 7B1 — reusable template reviewed implementation (#66)
 
 Grounded on merged +16. Personal and trainer-owned template plans are distinct
 from actual sessions, stored under a versioned actor-private local namespace in
