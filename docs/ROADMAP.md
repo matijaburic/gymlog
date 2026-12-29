@@ -380,3 +380,24 @@ catalog admission withdrawal. Focused re-review is required before merge.
 Give the active client a separate label and prominent full-name heading in
 the shared workspace banner. Keep existing access and return controls.
 No data, schema, or rollout change.
+
+## Phase 7 — Web and training programs (approved, not released)
+
+Baseline: integrated +16 (PR #64, main `dd1ff784`) includes private workout
+notes import, custom catalog and clearer coaching workspace. The owner
+reports historical import success; repeat import is not a pending task.
+A separate device recovery check is still required.
+
+- [#65](https://github.com/matijaburic/gymlog/issues/65): prepare static
+  Hosting on existing Spark project and synthetic cross-platform acceptance;
+  [runbook](WEB_HOSTING.md). Production publication, signing recovery gate and
+  actual Android/Web round trip require concrete confirmation. No hosting or
+  Firebase rule rollout authorized by this preparation.
+- [#66](https://github.com/matijaburic/gymlog/issues/66): reusable personal /
+  trainer-owned templates, distinct planned values and safe start.
+- [#67](https://github.com/matijaburic/gymlog/issues/67): immutable program/day
+  snapshots assigned to coaching clients, planned versus actual completion;
+  linked client reads and future logging ownership/security review.
+
+Separate focused PRs and independent reviews. No merge, rules deployment,
+new APK or hosting deployment without explicit owner approval.
