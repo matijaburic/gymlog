@@ -3,6 +3,10 @@ name: Build encrypted Firebase pilot Web
 on:
   workflow_dispatch:
     inputs:
+      build_number:
+        description: Explicit approved Web build number (matching the reviewed source release)
+        required: true
+        type: string
       delivery_certificate:
         description: Base64 DER public recipient certificate
         required: true
@@ -36,17 +40,22 @@ jobs:
         env:
           GYMLOG_PILOT_FIREBASE_JSON: ${{ secrets.GYMLOG_WEB_PILOT_FIREBASE_JSON }}
           GYMLOG_DELIVERY_CERT_B64: ${{ inputs.delivery_certificate }}
+          GYMLOG_WEB_BUILD_NUMBER: ${{ inputs.build_number }}
         run: |
           set -euo pipefail
           set +x
           umask 077
+          if [[ ! "$GYMLOG_WEB_BUILD_NUMBER" =~ ^[1-9][0-9]{0,8}$ ]]; then
+            echo 'Invalid approved Web build number.' >&2
+            exit 1
+          fi
           tmp=$(mktemp -d "$RUNNER_TEMP/gymlog-web-pilot.XXXXXXXX")
           trap 'rm -rf -- "$tmp" build/web' EXIT
           trap 'exit 130' INT
           trap 'exit 143' TERM
           python3 tool/write_pilot_defines.py web "$tmp/firebase.json"
           unset GYMLOG_PILOT_FIREBASE_JSON
-          flutter build web --release --no-pub --no-web-resources-cdn --dart-define-from-file "$tmp/firebase.json"
+          flutter build web --release --no-pub --no-web-resources-cdn --build-number "$GYMLOG_WEB_BUILD_NUMBER" --dart-define-from-file "$tmp/firebase.json"
           tar -C build/web -czf "$tmp/web.tar.gz" .
           bash tool/encrypt_pilot_artifact.sh "$tmp/web.tar.gz" "$RUNNER_TEMP/gymlog-firebase-web.tar.gz.cms"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
