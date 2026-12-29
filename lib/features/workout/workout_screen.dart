@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/destination.dart';
 import '../../shared/empty_panel.dart';
 import '../profile/account_status.dart';
+import '../programs/template_dialog.dart';
 import '../sync/account_controller.dart';
 import 'exercise_catalog.dart';
 import 'exercise.dart';
@@ -197,6 +198,35 @@ class _WorkoutScreenState extends ConsumerState<_ActiveWorkoutScreen> {
               ),
             ),
           ),
+        if (draft == null && view.failure == null)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: OutlinedButton.icon(
+              onPressed: view.writable
+                  ? () async {
+                      final template = await showWorkoutTemplates(
+                        context,
+                        widget.access,
+                      );
+                      if (_canEdit &&
+                          template != null &&
+                          identical(
+                            ref.read(workoutAccessProvider),
+                            widget.access,
+                          )) {
+                        await controller.startFromTemplate(template);
+                      }
+                    }
+                  : null,
+              icon: const Icon(Icons.list_alt),
+              label: const Text('Predlošci treninga'),
+            ),
+          ),
+        if (draft?.plannedTemplate case final plan?)
+          Text(
+            'Predložak: ${plan.name} · planirano',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
         if (exercises.isEmpty && (draft != null || view.failure == null)) ...[
           const SizedBox(height: 16),
           EmptyPanel(
@@ -208,7 +238,12 @@ class _WorkoutScreenState extends ConsumerState<_ActiveWorkoutScreen> {
           ),
         ],
         if (draft != null) ...[
-          for (final exercise in exercises)
+          for (final exercise in exercises) ...[
+            if (draft.plannedTemplate?.exercises
+                    .where((item) => item.exerciseId == exercise.exerciseId)
+                    .firstOrNull
+                case final planned?)
+              PlannedExerciseSummary(exercise: planned),
             WorkoutExerciseEditor(
               key: ValueKey((draft.session.id, exercise.exerciseId)),
               exercise: exercise,
@@ -229,6 +264,7 @@ class _WorkoutScreenState extends ConsumerState<_ActiveWorkoutScreen> {
               controller: controller,
               onRemove: () => _remove(draft, exercise),
             ),
+          ],
           if (previous?.hasError ?? false)
             const Padding(
               padding: EdgeInsets.only(top: 8),

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../sync/account_controller.dart';
+import '../programs/workout_template.dart';
 import '../sync/workout_sync.dart';
 import 'exercise_catalog.dart';
 import 'storage/workout_store.dart';
@@ -396,6 +397,17 @@ class WorkoutController extends Notifier<WorkoutView> {
     _showValidation = false;
   }, retry: start);
 
+  Future<void> startFromTemplate(WorkoutTemplate template) => _run(() async {
+    if (_draft != null) return;
+    if (!template.canStartWith(ref.read(exerciseCatalogProvider))) {
+      throw const InvalidWorkout();
+    }
+    _committed = await _repository.startFromTemplate(_committed!, template);
+    _draft = _committed!.draft;
+    _finished = false;
+    _showValidation = false;
+  }, retry: () => startFromTemplate(template));
+
   Future<void> replaceExercises(Iterable<String> selectedIds) => _run(() async {
     final draft = _draft;
     if (draft == null) return;
@@ -682,6 +694,7 @@ class WorkoutController extends Notifier<WorkoutView> {
       ),
       inputs: draft.inputs,
       compactInputs: draft.compactInputs,
+      plannedTemplate: draft.plannedTemplate,
     );
     unawaited(_queueSave());
   }

@@ -7,6 +7,8 @@ import 'dart:js_interop';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gymlog/features/health/health_record.dart';
+import 'package:gymlog/features/programs/template_store.dart';
+import 'package:gymlog/features/programs/workout_template.dart';
 import 'package:gymlog/features/health/health_store.dart';
 import 'package:gymlog/features/import/workout_import_plan.dart';
 import 'package:gymlog/features/import/workout_notes.dart';
@@ -97,6 +99,54 @@ Future<String?> _oldReaderError(int version) {
 void main() {
   setUp(_deleteDatabase);
   tearDown(_deleteDatabase);
+
+  test('real IndexedDB keeps a template snapshot separate and compare-and-saves edits', () async {
+    final memory = createWorkoutStore(
+      templateStorageKey('firebase', 'synthetic', 'A'),
+    );
+    final other = createWorkoutStore(
+      templateStorageKey('firebase', 'synthetic', 'B'),
+    );
+    final library = TemplateStore(memory, () {});
+    final plan = WorkoutTemplate(
+      id: 'template',
+      name: 'Synthetic',
+      exercises: [
+        WorkoutExercise(
+          exerciseId: 'bench-press',
+          exerciseName: 'Bench press',
+          sets: const [
+            WorkoutSet(id: 'target', repetitions: 7.5, weightKg: 20),
+          ],
+        ),
+      ],
+    );
+    await library.save(plan);
+    expect(await TemplateStore(other, () {}).read(), isEmpty);
+    final first = TemplateStore(
+      createWorkoutStore(templateStorageKey('firebase', 'synthetic', 'A')),
+      () {},
+    );
+    expect(
+      (await first.read()).single.exercises.single.sets.single.repetitions,
+      7.5,
+    );
+    await first.save(plan.copy(name: 'Changed'), expected: plan);
+    await expectLater(
+      library.save(plan.copy(name: 'Stale'), expected: plan),
+      throwsA(isA<StaleWorkout>()),
+    );
+    final workouts = createWorkoutStore('synthetic-A');
+    final repository = LocalWorkoutRepository(store: workouts);
+    await repository.startFromTemplate(await repository.loadDraft(), plan);
+    final restored = (await LocalWorkoutRepository(
+      store: createWorkoutStore('synthetic-A'),
+    ).loadDraft()).draft!;
+    expect(restored.plannedTemplate!.name, 'Synthetic');
+    expect(restored.session.exercises.single.sets, isEmpty);
+    expect(restored.canFinish, isFalse);
+    expect(await repository.loadHistory(), isEmpty);
+  });
 
   // This suite is explicitly run in Chrome by the existing manual Web CI.
   test(

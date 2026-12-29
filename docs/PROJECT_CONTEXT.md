@@ -747,3 +747,19 @@ Use a distinct client label and prominent full-name heading in the active
 workspace banner, including narrow phones and both themes. Do not expose
 the name when access is unavailable or revoked; retain the explicit
 return-to-personal control.
+
+## Phase 7B1 — reusable template candidate (#66)
+
+Grounded on merged +16. Personal and trainer-owned template plans are distinct
+from actual sessions, stored under a versioned actor-private local namespace in
+existing transactional SQLite/IndexedDB. Trainer templates follow the actor,
+not the selected coaching subject. All access captures the active workspace
+and rejects late actions following account/subject changes. Existing workout,
+health and custom catalog stores and cloud wire/rules remain unchanged.
+A template start creates the normal draft atomically with blank actual sets and
+an immutable, local planned snapshot shown separately in the existing editor.
+No target becomes a completed result without deliberate actual input.
+Templates can be created, edited, duplicated, reordered, archived/restored and
+copied from completed history. Template cloud sync is not claimed or enabled;
+local-only status is explicit in the UI. A separate program assignment and
+linked access proposal will need its own reviewed ownership/storage rules.

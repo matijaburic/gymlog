@@ -380,3 +380,15 @@ catalog admission withdrawal. Focused re-review is required before merge.
 Give the active client a separate label and prominent full-name heading in
 the shared workspace banner. Keep existing access and return controls.
 No data, schema, or rollout change.
+
+## Phase 7B1 — reusable templates (#66, candidate)
+
+Owner reports successful historical import on merged +16 (#64); no repeat
+import. The candidate adds local actor-scoped reusable planned templates,
+copy from completed workouts and atomic start of blank actual measurements.
+Immutable plan snapshot is separate from results and existing cloud schema.
+Personal/trainer library remains local-only until secure sync is independently
+reviewed; preserve full existing workout and health recovery. Multi-day
+coaching assignments and linked access design are a dependent separate PR
+(#67). Web Hosting (#65) is independent. No rollout, rule changes or APK
+are authorized by this candidate.

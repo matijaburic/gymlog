@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/destination.dart';
 import '../../shared/empty_panel.dart';
 import '../profile/account_status.dart';
+import '../programs/template_dialog.dart';
 import '../sync/account_controller.dart';
 import '../sync/workout_sync.dart';
 import '../workout/completed_workout_editor.dart';
@@ -283,6 +284,14 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                               WorkoutSyncState.editPending
                       ? null
                       : () => _delete(session, access),
+                  onCopy:
+                      transitioning ||
+                          _deleting.contains(session.id) ||
+                          (sync?.records[session.id]?.editingBlocked ??
+                              false) ||
+                          session.exercises.isEmpty
+                      ? null
+                      : () => copyWorkoutToTemplate(context, access, session),
                   onEdit:
                       transitioning ||
                           _deleting.contains(session.id) ||
@@ -303,12 +312,14 @@ class _SessionCard extends StatelessWidget {
     this.status,
     this.onDelete,
     this.onEdit,
+    this.onCopy,
   });
 
   final WorkoutSession session;
   final WorkoutSyncState? status;
   final VoidCallback? onDelete;
   final VoidCallback? onEdit;
+  final VoidCallback? onCopy;
 
   @override
   Widget build(BuildContext context) {
@@ -327,6 +338,14 @@ class _SessionCard extends StatelessWidget {
         children: [
           HistoryWorkoutSummary(session: session),
           const Divider(),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: onCopy,
+              icon: const Icon(Icons.copy),
+              label: const Text('Spremi kao predložak'),
+            ),
+          ),
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: TextButton.icon(

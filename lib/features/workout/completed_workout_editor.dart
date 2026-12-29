@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../sync/account_controller.dart';
+import '../programs/workout_template.dart';
 import 'editor_profile.dart';
 import 'exercise.dart';
 import 'exercise_catalog.dart';
@@ -70,6 +71,11 @@ class CompletedEditDraftRepository implements WorkoutRepository {
   @override
   Future<DraftSnapshot> start(DraftSnapshot expected) =>
       throw const InvalidWorkout();
+  @override
+  Future<DraftSnapshot> startFromTemplate(
+    DraftSnapshot expected,
+    WorkoutTemplate template,
+  ) => throw const InvalidWorkout();
   @override
   Future<List<WorkoutSession>> loadHistory() => throw const InvalidWorkout();
   @override
