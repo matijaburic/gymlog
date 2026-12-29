@@ -80,8 +80,7 @@ String _problem(ImportProblem problem) => switch (problem) {
   ImportProblem.missingMeasurements => 'Nedostaju mjerenja.',
   ImportProblem.unknownExercise => 'Vježba nije pronađena u katalogu.',
   ImportProblem.ambiguousExercise => 'Više mogućih vježbi. Odaberi točnu.',
-  ImportProblem.retiredExercise =>
-    'Ovo nije vježba za unos treninga. Mjerenja i testove unesi odvojeno.',
+  ImportProblem.retiredExercise => 'Ovo nije vježba za unos treninga. Ukloni taj redak iz popisa, a mjerenja i testove unesi odvojeno.',
   ImportProblem.ambiguousComma =>
     'Nije jasno označava li zarez decimalu ili novu seriju.',
   ImportProblem.unsupportedMeasurements =>
@@ -168,7 +167,10 @@ class _WorkoutImportState extends ConsumerState<_WorkoutImport> {
 
   void _edit(int index) {
     final row = _rows![index];
-    if (row.date == null || row.name.isEmpty) return;
+    if (row.date == null ||
+        row.name.isEmpty ||
+        row.problem == ImportProblem.retiredExercise)
+      return;
     setState(() {
       _editing = index;
       _selected = row.exercise?.selectable == true ? row.exercise : null;
@@ -569,7 +571,9 @@ class _WorkoutImportState extends ConsumerState<_WorkoutImport> {
                         color: Theme.of(context).colorScheme.error,
                       ),
                     ),
-                  if (row.date != null && row.name.isNotEmpty)
+                  if (row.date != null &&
+                      row.name.isNotEmpty &&
+                      row.problem != ImportProblem.retiredExercise)
                     TextButton(
                       onPressed: () => _edit(i),
                       child: const Text('Ispravi / odaberi vježbu'),

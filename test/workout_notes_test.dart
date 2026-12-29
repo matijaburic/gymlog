@@ -149,4 +149,18 @@ void main() {
       contains('speed_kmh;cadence_rpm;rest_seconds'),
     );
   });
+  test('retired assessment cannot be remapped into a workout exercise', () {
+    final row = parseWorkoutNotes(
+      '14.10.2020.\nKF1 test 15',
+      predefinedExercises,
+    ).single;
+    expect(row.problem, ImportProblem.retiredExercise);
+    final remapped = row.resolve(
+      predefinedExercises.firstWhere((e) => e.id == 'bench-press'),
+      ImportCommaMode.unconfirmed,
+      correctedMeasurements: '40x8',
+    );
+    expect(remapped.problem, ImportProblem.retiredExercise);
+    expect(remapped.sets, isEmpty);
+  });
 }
