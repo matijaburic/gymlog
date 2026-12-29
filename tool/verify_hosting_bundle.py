@@ -23,6 +23,8 @@ ALLOWED_FILES = frozenset(REQUIRED + (
     'assets/AssetManifest.bin', 'assets/AssetManifest.bin.json',
     'assets/FontManifest.json', 'assets/NOTICES', 'assets/NOTICES.Z',
     'assets/fonts/MaterialIcons-Regular.otf',
+    'assets/fonts/fallback/Roboto-Regular.ttf',
+    'assets/packages/material_ui/shaders/ink_sparkle.frag',
     'assets/shaders/ink_sparkle.frag', 'assets/shaders/stretch_effect.frag',
     'assets/assets/images/dumbbell.webp',
     'assets/assets/fonts/OFL.txt', 'assets/assets/fonts/Manrope.ttf',
