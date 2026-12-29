@@ -97,7 +97,11 @@ jobs:
           set -euo pipefail
           test -c /dev/kvm
           sudo chmod a+rw /dev/kvm
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator "system-images;android-35;default;x86_64"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install platform-tools emulator "system-images;android-35;default;x86_64"
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          "$ANDROID_HOME/platform-tools/adb" version
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          "$ANDROID_HOME/emulator/emulator" -accel-check
           echo "ANDROID_AVD_HOME=$RUNNER_TEMP/gymlog-phase7-avd" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/gymlog-phase7-avd"
       - name: Real Android and Chrome synthetic round trip
@@ -108,8 +112,8 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force --name gymlog-phase7 --package "system-images;android-35;default;x86_64" <<< no
           "$ANDROID_HOME/emulator/emulator" -avd gymlog-phase7 -port 5554 -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 2048 > "$RUNNER_TEMP/gymlog-emulator.log" 2>&1 &
           emulator_pid=$!
-          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
-          timeout 180 adb -s emulator-5554 wait-for-device
+          trap 'result=$?; if [[ $result != 0 ]]; then tail -n 100 "$RUNNER_TEMP/gymlog-emulator.log" || true; fi; kill "$emulator_pid" 2>/dev/null || true' EXIT
+          timeout 180 "$ANDROID_HOME/platform-tools/adb" -s emulator-5554 wait-for-device
           for attempt in $(seq 1 90); do
             if [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
             sleep 2
