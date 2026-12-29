@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
@@ -90,17 +91,40 @@ String _fingerprint(DateTime date, Iterable<WorkoutExercise> exercises) {
       .convert(
         utf8.encode(
           jsonEncode([
-            'gymlog-import-v1',
+            'gymlog-import-v2',
             _civilDate(date),
             for (final exercise in ordered)
               [
                 exercise.exerciseId,
-                for (final set in exercise.sets) set.toMap()..remove('id'),
+                for (final set in exercise.sets) _fingerprintSet(set),
               ],
           ]),
         ),
       )
       .toString();
+}
+
+// Numeric JSON rendering differs between Dart VM and JS. Encode each numeric
+// measurement as the same IEEE-754 binary64 bytes, using hex strings rather
+// than 64-bit integer conversions (which would lose bits on JS).
+Map<String, Object?> _fingerprintSet(WorkoutSet set) => {
+  for (final entry in set.toMap().entries)
+    if (entry.key != 'id')
+      entry.key: entry.value is num
+          ? _fingerprintNumber(entry.value as num)
+          : entry.value,
+};
+
+List<String> _fingerprintNumber(num value) {
+  final bytes = ByteData(8)
+    ..setFloat64(0, value == 0 ? 0.0 : value.toDouble(), Endian.big);
+  return [
+    'f64',
+    List.generate(
+      8,
+      (i) => bytes.getUint8(i).toRadixString(16).padLeft(2, '0'),
+    ).join(),
+  ];
 }
 
 enum ImportConflict { existingDate, deletedOrConflicted }
@@ -113,7 +137,12 @@ class WorkoutImportConflict implements Exception {
 /// The captured store must belong to the same personal/coaching activation
 /// that displayed the preview. Check after reading and before committing.
 /// A retry never overwrites a workout, including tombstones.
-Future<Map<String, WorkoutChange>> _prepareWorkoutImport(
+typedef _PreparedImport = ({
+  Map<String, StoredWorkout> snapshot,
+  Map<String, WorkoutChange> changes,
+});
+
+Future<_PreparedImport> _prepareWorkoutImport(
   SyncWorkoutStore store,
   WorkoutImportPlan plan, {
   required bool sync,
@@ -175,7 +204,10 @@ Future<Map<String, WorkoutChange>> _prepareWorkoutImport(
     throw WorkoutImportConflict(Map.unmodifiable(conflicts));
   }
   check();
-  return changes;
+  return (
+    snapshot: Map<String, StoredWorkout>.unmodifiable(records),
+    changes: changes,
+  );
 }
 
 Future<void> validateWorkoutImport(
@@ -192,16 +224,20 @@ Future<int> persistWorkoutImport(
   required bool sync,
   required void Function() check,
 }) async {
-  final changes = await _prepareWorkoutImport(
+  final prepared = await _prepareWorkoutImport(
     store,
     plan,
     sync: sync,
     check: check,
   );
   check();
-  if (changes.isEmpty) return 0;
-  if (!await store.applyRecords(changes)) throw const StaleWorkout();
+  if (!await store.applyRecords(
+    prepared.changes,
+    expectedSnapshot: prepared.snapshot,
+  )) {
+    throw const StaleWorkout();
+  }
   // Returning after a scope switch must not invalidate or display the new
   // account's data; the old store's completed atomic batch remains durable.
-  return changes.length;
+  return prepared.changes.length;
 }

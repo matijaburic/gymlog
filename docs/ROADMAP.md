@@ -371,6 +371,9 @@ confirmation are proposed on the foundation. The customExercises rules
 capability is default off; display/analytics for shared custom records
 reconstruct from authorized workout metadata. Independent review, scoped
 tests, and separate owner-approved release/rules rollout are required.
+The initial review identified three blockers; the focused correction adds
+cross-runtime canonical identities, scoped snapshot CAS and immediate cached
+catalog admission withdrawal. Focused re-review is required before merge.
 
 ### Coaching workspace clarity (#60, candidate)
 

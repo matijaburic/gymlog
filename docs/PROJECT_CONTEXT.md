@@ -735,6 +735,10 @@ for linked history. New signed-in definitions require confirmed server
 creation; local-only definitions remain local. The import dialog captures
 the exact personal/client activation and preflights duplicate dates before
 creating any new definitions or inserting a bounded atomic workout batch.
+The pre-release fingerprint uses byte-canonical numbers across native and
+Web; import CAS also checks the entire scoped history snapshot transactionally.
+Explicit catalog creation denial suppresses offline admission while retaining
+private definition bytes.
 
 ### Coaching workspace clarity (issue #60)
 

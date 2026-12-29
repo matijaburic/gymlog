@@ -54,7 +54,14 @@ abstract class SyncWorkoutStore implements WorkoutStore {
   Future<Map<String, StoredWorkout>> readRecords();
 
   /// Apply a reconciliation page only if every affected row still matches.
-  Future<bool> applyRecords(Map<String, WorkoutChange> changes);
+  ///
+  /// Import preflight also depends on every existing row, including other
+  /// IDs on the same date. When supplied, verify the entire scoped snapshot
+  /// inside the same transaction before any write.
+  Future<bool> applyRecords(
+    Map<String, WorkoutChange> changes, {
+    Map<String, StoredWorkout>? expectedSnapshot,
+  });
 
   Future<bool> readAdmission();
   Future<void> writeAdmission(bool admitted);
@@ -68,6 +75,13 @@ abstract class SyncWorkoutStore implements WorkoutStore {
         ?record.payload,
   ];
 }
+
+bool matchesWorkoutSnapshot(
+  Map<String, StoredWorkout> current,
+  Map<String, StoredWorkout> expected,
+) =>
+    current.length == expected.length &&
+    expected.entries.every((entry) => current[entry.key] == entry.value);
 
 class BlockedWorkoutUpgrade implements Exception {
   const BlockedWorkoutUpgrade();

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gymlog/core/backend.dart';
 import 'package:gymlog/features/workout/custom_catalog_service.dart';
@@ -15,6 +17,7 @@ class _Remote implements CustomCatalogSource {
   final definitions = <String, Map<String, Exercise>>{};
   bool available = true;
   bool enabled = true;
+  Completer<void>? holdRead;
   @override
   Future<List<Exercise>?> readCustomCatalog(
     String uid,
@@ -23,7 +26,9 @@ class _Remote implements CustomCatalogSource {
     check();
     if (!available) throw const BackendFailure(BackendFailureKind.network);
     if (!enabled) return null;
-    return (definitions[uid] ?? {}).values.toList();
+    final confirmed = (definitions[uid] ?? {}).values.toList();
+    await holdRead?.future;
+    return confirmed;
   }
 
   @override
@@ -149,6 +154,56 @@ void main() {
     expect((await restored.load()).exercises, isEmpty);
     remote.available = false;
     expect((await restored.load()).exercises, isEmpty);
+  });
+
+  test('explicit creation denial disables offline admission and keeps private bytes', () async {
+    final remote = _Remote();
+    final store = MemoryWorkoutStore();
+    final service = CustomCatalogService(
+      CustomCatalogStore(store, check: () {}),
+      'A',
+      remote,
+      () {},
+    );
+    await service.add(custom());
+    expect((await service.load()).exercises, hasLength(1));
+    expect(await store.readAdmission(), isTrue);
+    final bytes = await store.readRecords();
+
+    // A previous allowed load cannot resurrect admission after a later denial.
+    remote.holdRead = Completer<void>();
+    final previous = service.load();
+    remote.enabled = false;
+    await expectLater(
+      service.add(custom('Blocked interval')),
+      throwsA(
+        isA<BackendFailure>().having(
+          (e) => e.kind,
+          'kind',
+          BackendFailureKind.access,
+        ),
+      ),
+    );
+    remote.available = false;
+    expect(await store.readAdmission(), isFalse);
+    remote.holdRead!.complete();
+    expect((await previous).exercises, isEmpty);
+    final offline = await service.load();
+    expect(offline.exercises, isEmpty);
+    expect(offline.canCreate, isFalse);
+    expect(await store.readRecords(), bytes);
+    final recreated = CustomCatalogService(
+      CustomCatalogStore(store, check: () {}),
+      'A',
+      remote,
+      () {},
+    );
+    expect((await recreated.load()).exercises, isEmpty);
+
+    // Explicit, new confirmation restores only the originally stored catalog.
+    remote.available = true;
+    remote.enabled = true;
+    expect((await recreated.load()).exercises.single.id, custom().id);
   });
 
   test('linked analytics reconstruct only valid custom IDs from authorized history', () {

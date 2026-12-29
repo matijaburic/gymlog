@@ -91,8 +91,10 @@ internal class WorkoutDatabase(context: Context) : SQLiteOpenHelper(
             }
         }
 
-    fun readHistory(scope: String): Map<String, String> =
-        readableDatabase.rawQuery(
+    fun readHistory(scope: String): Map<String, String> = readHistory(readableDatabase, scope)
+
+    private fun readHistory(db: SQLiteDatabase, scope: String): Map<String, String> =
+        db.rawQuery(
             "SELECT session_id, record FROM scoped_completed WHERE scope = ?",
             arrayOf(scope),
         ).use { rows ->
@@ -128,10 +130,34 @@ internal class WorkoutDatabase(context: Context) : SQLiteOpenHelper(
         check(result != -1L)
     }
 
-    fun applyRecords(scope: String, changes: List<Map<String, String?>>): Boolean {
+    // Match the decoded row fields, not wrapper JSON spelling: legacy Android
+    // migration used JSONObject instead of Dart's JSON encoder.
+    private fun sameRecord(current: String, expected: String): Boolean {
+        if (current == expected) return true
+        val a = JSONObject(current)
+        val b = JSONObject(expected)
+        return listOf("payload", "state", "issue").all { field ->
+            (if (a.isNull(field)) null else a.getString(field)) ==
+                (if (b.isNull(field)) null else b.getString(field))
+        }
+    }
+
+    fun applyRecords(
+        scope: String,
+        changes: List<Map<String, String?>>,
+        expectedSnapshot: Map<String, String>? = null,
+    ): Boolean {
         val db = writableDatabase
         db.beginTransaction()
         try {
+            if (expectedSnapshot != null) {
+                val current = readHistory(db, scope)
+                if (current.keys != expectedSnapshot.keys ||
+                    expectedSnapshot.any { (id, expected) ->
+                        !sameRecord(checkNotNull(current[id]), expected)
+                    }
+                ) return false
+            }
             for (change in changes) {
                 val id = checkNotNull(change["id"])
                 val current = db.rawQuery(

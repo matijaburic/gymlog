@@ -33,20 +33,26 @@ class _AndroidWorkoutStore extends SyncWorkoutStore {
   }
 
   @override
-  Future<bool> applyRecords(Map<String, WorkoutChange> changes) async =>
-      (await _channel.invokeMethod<bool>('apply', {
-        'scope': _scope,
-        'changes': [
-          for (final row in changes.entries)
-            {
-              'id': row.key,
-              'expected': row.value.expected == null
-                  ? null
-                  : encodeStoredWorkout(row.value.expected!),
-              'next': encodeStoredWorkout(row.value.next),
-            },
-        ],
-      }))!;
+  Future<bool> applyRecords(
+    Map<String, WorkoutChange> changes, {
+    Map<String, StoredWorkout>? expectedSnapshot,
+  }) async => (await _channel.invokeMethod<bool>('apply', {
+    'scope': _scope,
+    if (expectedSnapshot != null)
+      'expectedSnapshot': expectedSnapshot.map(
+        (id, row) => MapEntry(id, encodeStoredWorkout(row)),
+      ),
+    'changes': [
+      for (final row in changes.entries)
+        {
+          'id': row.key,
+          'expected': row.value.expected == null
+              ? null
+              : encodeStoredWorkout(row.value.expected!),
+          'next': encodeStoredWorkout(row.value.next),
+        },
+    ],
+  }))!;
 
   @override
   Future<bool> readAdmission() async =>

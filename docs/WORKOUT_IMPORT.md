@@ -45,7 +45,12 @@ exercise notes; no network parsing, telemetry or public real data.
 
 An import plan validates each session against the existing strict workout wire
 schema. A deterministic SHA-256-derived 128-bit workout ID is based on the
-canonical dated measured contents, not exercise aliases or provenance. Set IDs
+canonical dated measured contents, not exercise aliases or provenance.
+Before the first release, fingerprint v2 encodes every numerical measurement
+as a tagged, fixed-width hexadecimal IEEE-754 binary64 value using big-endian
+bytes. Whole values and fractional values are identical across native Dart
+and JavaScript; missing measurements remain distinct from explicit zero.
+The stored workout wire format is unchanged. Set IDs
 are unique within each workout. Duplicate rows for an exercise on a date
 preserve their recorded order in that session. An identical existing
 deterministic ID is acknowledged without a write. A different existing record
@@ -54,7 +59,11 @@ blocks the whole batch; the preview must resolve the conflict before retrying.
 No existing workout or active draft is overwritten.
 
 The atomic import uses the existing store compare-and-swap transaction with
-every affected ID expected absent, bounded to 100 workouts. Newly committed
+every affected ID expected absent, bounded to 100 workouts. In addition,
+import compares the complete captured scoped history snapshot inside the
+same SQLite or IndexedDB write transaction, including other workout IDs,
+pending states and tombstones. A stale snapshot rejects the entire batch;
+retry requires a fresh conflict preflight. Newly committed
 rows are only local or pending sync. The future UI must capture the exact
 access activation and workspace, explicitly confirm the target, revalidate
 before/after reads and before committing, invalidate history only for the
@@ -108,7 +117,10 @@ name is rejected, not silently reclassified. Both local and remote creation
 are idempotent for the same definition. Signed-in new definitions require
 an acknowledged online transaction; previously confirmed definitions are
 cached privately for offline use after an admitted catalog confirmation.
-An explicit server denial withdraws that cached admission. New application
+An explicit server denial, including a rejected creation request, withdraws
+that exact actor's cached admission without deleting immutable definitions.
+An earlier in-flight catalog result in the same activation cannot restore
+admission after a denial; a fresh positive server confirmation is required. New application
 versions must deploy the reviewed default-off rules and enable the capability
 for the intended pilot accounts only after owner approval.
 

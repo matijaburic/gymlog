@@ -95,6 +95,44 @@ void main() {
   setUp(_deleteDatabase);
   tearDown(_deleteDatabase);
 
+  test(
+    'real IndexedDB rejects a stale scoped import snapshot in one transaction',
+    () async {
+      final a = createWorkoutStore('synthetic-A');
+      final b = createWorkoutStore('synthetic-A');
+      final other = createWorkoutStore('synthetic-B');
+      final aSnapshot = await a.readRecords();
+      final bSnapshot = await b.readRecords();
+      Map<String, WorkoutChange> batch(String prefix, num reps) => {
+        for (final suffix in ['1', '2'])
+          '$prefix-$suffix': (
+            expected: null,
+            next: (
+              payload: jsonEncode(_session('$prefix-$suffix', reps).toMap()),
+              state: WorkoutSyncState.pending,
+              issue: null,
+            ),
+          ),
+      };
+      final aBatch = batch('A', 8);
+      final bBatch = batch('B', 9);
+      final results = await Future.wait([
+        a.applyRecords(aBatch, expectedSnapshot: aSnapshot),
+        b.applyRecords(bBatch, expectedSnapshot: bSnapshot),
+        // A distinct scoped store must not interfere with either snapshot.
+        other.applyRecords(batch('other', 8), expectedSnapshot: {}),
+      ]);
+      expect(results.take(2), unorderedEquals([true, false]));
+      expect(results.last, isTrue);
+      final winner = results.first ? aBatch : bBatch;
+      expect((await a.readRecords()).keys, unorderedEquals(winner.keys));
+      expect(
+        (await other.readRecords()).keys,
+        unorderedEquals(['other-1', 'other-2']),
+      );
+    },
+  );
+
   test('real IndexedDB keeps health records separate from workout and account scopes', () async {
     final a = createWorkoutStore('synthetic-A');
     final workout = _session('synthetic-workout', 4.5);

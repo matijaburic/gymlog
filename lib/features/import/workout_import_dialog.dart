@@ -320,6 +320,13 @@ class _WorkoutImportState extends ConsumerState<_WorkoutImport> {
               'Postojeći ili obrisani trening na datum: ${error.conflicts.keys.join(', ')}. Ništa nije prepisano. Ispravi popis.',
         );
       }
+    } on StaleWorkout {
+      if (_active()) {
+        setState(() {
+          _confirming = false;
+          _message = 'Povijest treninga promijenila se ili čeka sinkronizaciju. Provjeri stanje i ponovno potvrdi uvoz. Ništa nije prepisano.';
+        });
+      }
     } catch (_) {
       if (_active()) {
         setState(

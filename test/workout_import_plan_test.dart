@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gymlog/features/import/workout_import_plan.dart';
 import 'package:gymlog/features/import/workout_notes.dart';
@@ -20,7 +22,81 @@ const source =
     'Bench press 45x6\nAir bike 3x30 s\n'
     '2020-10-16\nČučanj 50x8';
 
+// Force both preflight reads to observe the same snapshot before either
+// competing import enters its compare-and-swap transaction.
+class _ConcurrentImportStore extends MemoryWorkoutStore {
+  final _bothRead = Completer<void>();
+  int _readers = 0;
+
+  @override
+  Future<Map<String, StoredWorkout>> readRecords() async {
+    final snapshot = await super.readRecords();
+    if (++_readers <= 2) {
+      if (_readers == 2) _bothRead.complete();
+      await _bothRead.future;
+    }
+    return snapshot;
+  }
+}
+
 void main() {
+  test('fixed canonical ID is identical on native and Chrome', () {
+    final first = plan('2020-10-14\nBench press 40x8;7.5').sessions.single;
+    expect(first.id, '5b890605b933e0f3d4be42a5c717949b');
+    expect(
+      plan('2020-10-14\nBench press 40.0x8.0;7.5').sessions.single.id,
+      first.id,
+    );
+    expect(
+      plan('2020-10-14\nBench press 40x8;7.500000000000001').sessions.single.id,
+      isNot(first.id),
+    );
+    expect(
+      plan('2020-10-14\nAir bike s=30 rest=0').sessions.single.id,
+      isNot(plan('2020-10-14\nAir bike s=30').sessions.single.id),
+    );
+  });
+
+  test(
+    'concurrent different-ID same-day import rejects an entire batch',
+    () async {
+      final store = _ConcurrentImportStore();
+      final a = plan(
+        '2020-10-14\nBench press 20x8\n2020-10-15\nBench press 20x9',
+      );
+      final b = plan(
+        '2020-10-14\nBench press 30x8\n2020-10-16\nBench press 30x9',
+      );
+
+      Future<int> attempt(WorkoutImportPlan candidate) async {
+        try {
+          return await persistWorkoutImport(
+            store,
+            candidate,
+            sync: true,
+            check: () {},
+          );
+        } on StaleWorkout {
+          return -1;
+        }
+      }
+
+      final results = await Future.wait([attempt(a), attempt(b)]);
+      expect(results, unorderedEquals([2, -1]));
+      final winner = results.first == 2 ? a : b;
+      final loser = results.first == 2 ? b : a;
+      expect(
+        (await store.readRecords()).keys,
+        unorderedEquals(winner.sessions.map((s) => s.id)),
+      );
+      await expectLater(
+        persistWorkoutImport(store, loser, sync: true, check: () {}),
+        throwsA(isA<WorkoutImportConflict>()),
+      );
+      expect(await store.readRecords(), hasLength(2));
+    },
+  );
+
   test(
     'plans unique sets and stable workout identities, preserving source',
     () {

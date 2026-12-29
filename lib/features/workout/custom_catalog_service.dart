@@ -20,6 +20,38 @@ class CustomCatalogService {
   final CustomCatalogSource? remote;
   final void Function() check;
 
+  // A denial also invalidates a concurrent, earlier observation in this
+  // activation so its delayed server result cannot restore offline admission.
+  int _admissionEpoch = 0;
+  bool _admissionWithdrawn = false;
+  Future<void> _admissionWrites = Future.value();
+
+  Future<void> _writeAdmission(bool value, int epoch) {
+    final write = _admissionWrites.then((_) async {
+      if (!value || epoch == _admissionEpoch) {
+        if (value) check();
+        await local.store.writeAdmission(value);
+        if (value && epoch == _admissionEpoch) _admissionWithdrawn = false;
+      }
+    });
+    // Order reads' acknowledgments and denials even when opening IndexedDB
+    // transactions asynchronously. A failed write does not poison the queue.
+    _admissionWrites = write.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return write;
+  }
+
+  Future<void> _withdrawAdmission() async {
+    _admissionEpoch++;
+    _admissionWithdrawn = true;
+    // The local store is captured for this exact actor, even if the UI has
+    // since switched accounts. Never preserve offline admission after denial.
+    await _writeAdmission(false, _admissionEpoch);
+    check();
+  }
+
   Future<CustomCatalogSnapshot> load() async {
     check();
     if (uid == null) {
@@ -31,38 +63,53 @@ class CustomCatalogService {
     if (source == null) {
       return const CustomCatalogSnapshot([], canCreate: false);
     }
+    final epoch = _admissionEpoch;
     try {
       final confirmed = await source.readCustomCatalog(uid!, check);
-      check();
       if (confirmed == null) {
-        await local.store.writeAdmission(false);
-        check();
+        await _withdrawAdmission();
+        return const CustomCatalogSnapshot([], canCreate: false);
+      }
+      check();
+      if (epoch != _admissionEpoch) {
         return const CustomCatalogSnapshot([], canCreate: false);
       }
       await local.remember(confirmed);
       check();
-      await local.store.writeAdmission(true);
+      if (epoch != _admissionEpoch) {
+        return const CustomCatalogSnapshot([], canCreate: false);
+      }
+      await _writeAdmission(true, epoch);
       check();
+      if (epoch != _admissionEpoch) {
+        return const CustomCatalogSnapshot([], canCreate: false);
+      }
       // Immutable server catalog is authoritative. Never expose stale
       // local-only entries when the capability is disabled.
       return CustomCatalogSnapshot(confirmed, canCreate: true);
     } on BackendFailure catch (error) {
-      check();
-      if (error.kind != BackendFailureKind.network) {
-        if (error.kind == BackendFailureKind.access) {
-          await local.store.writeAdmission(false);
-          check();
-        }
+      if (error.kind == BackendFailureKind.access) {
+        await _withdrawAdmission();
         rethrow;
       }
+      check();
+      if (error.kind != BackendFailureKind.network) rethrow;
+      if (epoch != _admissionEpoch) {
+        return const CustomCatalogSnapshot([], canCreate: false);
+      }
+      await _admissionWrites;
       final admitted = await local.store.readAdmission();
       check();
-      if (!admitted) return const CustomCatalogSnapshot([], canCreate: false);
+      if (!admitted || _admissionWithdrawn || epoch != _admissionEpoch) {
+        return const CustomCatalogSnapshot([], canCreate: false);
+      }
       // Existing server-confirmed exercises remain usable offline, but
       // creating a new signed-in name requires an acknowledged transaction.
       final values = await local.read();
       check();
-      return CustomCatalogSnapshot(values, canCreate: false);
+      return epoch == _admissionEpoch
+          ? CustomCatalogSnapshot(values, canCreate: false)
+          : const CustomCatalogSnapshot([], canCreate: false);
     }
   }
 
@@ -71,12 +118,21 @@ class CustomCatalogService {
     customExerciseKey(proposed);
     final source = remote;
     final Exercise confirmed;
+    final epoch = _admissionEpoch;
     if (uid == null) {
       confirmed = proposed;
     } else {
       if (source == null) throw const BackendFailure(BackendFailureKind.access);
-      confirmed = await source.createCustomExercise(uid!, proposed, check);
+      try {
+        confirmed = await source.createCustomExercise(uid!, proposed, check);
+      } on BackendFailure catch (error) {
+        if (error.kind == BackendFailureKind.access) await _withdrawAdmission();
+        rethrow;
+      }
       check();
+      if (epoch != _admissionEpoch) {
+        throw const BackendFailure(BackendFailureKind.access);
+      }
       if (confirmed.id != proposed.id ||
           customExerciseKey(confirmed) != customExerciseKey(proposed)) {
         throw const CustomExerciseConflict();
@@ -85,8 +141,14 @@ class CustomCatalogService {
     await local.remember([confirmed]);
     check();
     if (uid != null) {
-      await local.store.writeAdmission(true);
+      if (epoch != _admissionEpoch) {
+        throw const BackendFailure(BackendFailureKind.access);
+      }
+      await _writeAdmission(true, epoch);
       check();
+      if (epoch != _admissionEpoch) {
+        throw const BackendFailure(BackendFailureKind.access);
+      }
     }
     return confirmed;
   }
