@@ -719,3 +719,11 @@ running bundle's Flutter-injected build name and number, including CLI
 release overrides rather than hard-coding the manifest version or fetching
 a potentially newer deployment's version.json. Failure hides the footer;
 no estimated build number, dependency, network or signing changes.
+
+### Coaching workspace clarity (issue #60)
+
+The active coaching client must be visually unmistakable across tabs.
+Use a distinct client label and prominent full-name heading in the active
+workspace banner, including narrow phones and both themes. Do not expose
+the name when access is unavailable or revoked; retain the explicit
+return-to-personal control.

@@ -29,7 +29,17 @@ import 'workout_sync_test.dart' show FakeAccounts, FakeRemote;
 const _env = 'emulator';
 const _project = 'demo-gymlog';
 final _a = ClientProfile(id: 'a' * 32, name: 'Synthetic client A');
-final _b = ClientProfile(id: 'b' * 32, name: 'Synthetic client B');
+final _b = ClientProfile(
+  id: 'b' * 32,
+  name: 'Synthetic client B with an intentionally long name for narrow phone layouts',
+);
+
+Finder _clientHeading(String name) => find.byWidgetPredicate(
+  (widget) =>
+      widget is Text &&
+      widget.key == const ValueKey('active-coaching-client-name') &&
+      widget.data == name,
+);
 
 void main() {
   test('coaching storage keys cannot collide with personal or other actors/clients', () {
@@ -88,7 +98,19 @@ void main() {
       final originalDraft = await stores[personalKey]!.readDraft();
 
       await _choose(tester, _a);
-      expect(find.text('Klijent: ${_a.name}'), findsOneWidget);
+      expect(_clientHeading(_a.name), findsOneWidget);
+      expect(find.text('Klijent'), findsOneWidget);
+      final name = tester.widget<Text>(
+        find.byKey(const ValueKey('active-coaching-client-name')),
+      );
+      final nameTheme = Theme.of(
+        tester.element(
+          find.byKey(const ValueKey('active-coaching-client-name')),
+        ),
+      );
+      expect(name.style?.fontWeight, FontWeight.w800);
+      expect(name.style?.color, nameTheme.colorScheme.primary);
+      expect(name.style?.fontSize, greaterThan(18));
       expect(find.text('Započni trening'), findsOneWidget);
       final accessA = container.read(workoutAccessProvider)!;
       final keyA = accessA.coaching!.scopeKey(_env, _project);
@@ -147,7 +169,9 @@ void main() {
       expect(accessA.closed, isTrue);
 
       await _choose(tester, _b);
-      expect(find.text('Klijent: ${_b.name}'), findsOneWidget);
+      expect(_clientHeading(_b.name), findsOneWidget);
+      expect(tester.getSize(_clientHeading(_b.name)).height, greaterThan(30));
+      expect(tester.takeException(), isNull);
       final accessB = container.read(workoutAccessProvider)!;
       final keyB = accessB.coaching!.scopeKey(_env, _project);
       expect(keyB, isNot(keyA));
@@ -176,7 +200,7 @@ void main() {
       stores.remove('health-v1:$keyA');
       await _choose(tester, _a);
       expect(accessB.closed, isTrue);
-      expect(find.text('Klijent: ${_a.name}'), findsOneWidget);
+      expect(_clientHeading(_a.name), findsOneWidget);
       await _startBench(tester);
       expect(tester.widget<TextField>(input('kg')).controller!.text, '65');
       expect(tester.widget<TextField>(input('1')).controller!.text, '5,5');
@@ -189,7 +213,7 @@ void main() {
       auth.emit('B');
       await tester.pumpAndSettle();
       expect(activeA.closed, isTrue);
-      expect(find.text('Klijent: ${_a.name}'), findsNothing);
+      expect(_clientHeading(_a.name), findsNothing);
       expect(input('kg'), findsNothing);
       expect(container.read(coachingWorkspaceProvider), isNull);
       expect(await stores[personalKey]!.readDraft(), originalDraft);
@@ -250,7 +274,7 @@ void main() {
       expect(container.read(coachingWorkspaceProvider), isNull);
       expect(container.read(workoutAccessProvider)?.uid, 'B');
       expect(auth.remotes, isEmpty);
-      expect(find.text('Klijent: ${_a.name}'), findsNothing);
+      expect(_clientHeading(_a.name), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -307,7 +331,7 @@ void main() {
       await tapVisible(tester, find.text('Odjavi se'));
       expect(container.read(coachingWorkspaceProvider), isNull);
       expect(container.read(workoutAccessProvider), isNull);
-      expect(find.text('Klijent: ${_a.name}'), findsNothing);
+      expect(_clientHeading(_a.name), findsNothing);
       expect(await stores[key]!.readDraft(), draft);
       expect(tester.takeException(), isNull);
     },
@@ -423,7 +447,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(auth.openCalls, calls + 1);
       expect(container.read(workoutAccessProvider)?.coaching, isNull);
-      expect(find.text('Klijent: ${_a.name}'), findsNothing);
+      expect(_clientHeading(_a.name), findsNothing);
       final draft = (await LocalWorkoutRepository(
         store: stores[key]!,
       ).loadDraft()).draft!;
@@ -514,7 +538,7 @@ Future<void> _nav(WidgetTester tester, String label) => tapVisible(
 
 Future<void> _choose(WidgetTester tester, ClientProfile profile) async {
   await _nav(tester, 'Profil');
-  if (find.text(profile.name).evaluate().isEmpty) {
+  if (find.widgetWithText(ListTile, profile.name).evaluate().isEmpty) {
     await tapVisible(tester, find.text('Klijenti'));
   }
   final row = find.widgetWithText(ListTile, profile.name);

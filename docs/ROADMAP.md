@@ -355,3 +355,9 @@ reads are server-only, trainer retains scoped logging while authorized,
 and personal account stores remain isolated. Pilot admission and link
 capability remain administrator-controlled. Revocation and synthetic
 multi-account tests precede integration and separately approved rollout.
+
+### Coaching workspace clarity (#60, candidate)
+
+Give the active client a separate label and prominent full-name heading in
+the shared workspace banner. Keep existing access and return controls.
+No data, schema, or rollout change.
