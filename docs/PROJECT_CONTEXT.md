@@ -797,3 +797,11 @@ logging are included. Independent review passed; owner approved merge and privat
 Keep the native integration-test SDK plugin outside the normal release
 manifest and lock, and materialize it only in disposable debug acceptance CI
 with a verified test-only lock overlay. The real tests remain unchanged.
+
+### Android in-app Back navigation (issue #74, candidate)
+
+Android system Back should unwind the visited top-level destinations before
+exiting GymLog. Record only destination paths, leaving one active shell and
+preserving existing account/workspace authorization, the draft store, and
+normal dialog navigation. Web keeps GoRouter's existing browser navigation;
+reselecting the same destination does not add a history entry.
