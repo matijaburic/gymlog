@@ -364,6 +364,78 @@ service cloud.firestore {
       // Immutable receipt; no write, delete or collection-group access.
     }
 
+    // Phase 8C authorization foundation. Neither rollout flag is granted by
+    // the client. A historical read-only ACL is not execution consent.
+    function linkedExecutionGate(uid) {
+      let access = get(/databases/$(database)/documents/syncAccess/$(uid)).data;
+      return access.enabled == true && access.get('linkedExecution', false) == true;
+    }
+
+    function executionEligible(d, uid, clientId) {
+      return request.auth != null && verifiedOwner(request.auth.uid)
+        && validLinkedSubject(d, uid, clientId) && d.state == 'linked'
+        && d.linkedUid == request.auth.uid
+        && linkGate(request.auth.uid) && linkedExecutionGate(request.auth.uid)
+        && linkGate(uid) && linkedExecutionGate(uid)
+        && get(/databases/$(database)/documents/syncAccess/$(uid)).data.get('planSync', false) == true
+        && coachingTrainerActive(uid, clientId);
+    }
+
+    function executionConsentPath(uid, clientId, inviteId) {
+      return /databases/$(database)/documents/trainerProfiles/$(uid)/coachingSubjects/$(clientId)/executionConsents/$(inviteId);
+    }
+
+    function consentIdentity(c, uid, clientId, inviteId, clientUid) {
+      let fields = ['schemaVersion','trainerUid','clientId','inviteId','clientUid','enabled','createdAt','updatedAt'];
+      return c.keys().hasAll(fields) && c.keys().hasOnly(fields)
+        && c.schemaVersion is int && c.schemaVersion == 1
+        && c.trainerUid == uid && c.clientId == clientId && c.inviteId == inviteId
+        && inviteId.matches('^[0-9a-f]{32}$') && c.clientUid == clientUid
+        && c.enabled is bool && c.createdAt is timestamp && c.updatedAt is timestamp;
+    }
+
+    function acceptedExecutionConsent(d, uid, clientId) {
+      let c = get(executionConsentPath(uid, clientId, d.inviteId)).data;
+      return consentIdentity(c,uid,clientId,d.inviteId,d.linkedUid) && c.enabled == true;
+    }
+
+    function linkedPlanReader(uid, clientId) {
+      let d = get(subjectPath(uid,clientId)).data;
+      return executionEligible(d,uid,clientId) && acceptedExecutionConsent(d,uid,clientId);
+    }
+
+    function assignmentPath(uid, clientId, assignmentId) {
+      return /databases/$(database)/documents/trainerProfiles/$(uid)/coachingSubjects/$(clientId)/programAssignments/$(assignmentId);
+    }
+
+    function assignmentDayPath(uid, clientId, assignmentId, dayId) {
+      return /databases/$(database)/documents/trainerProfiles/$(uid)/coachingSubjects/$(clientId)/programAssignments/$(assignmentId)/days/$(dayId);
+    }
+
+    function dayGrantPath(uid, clientId, workoutId) {
+      return /databases/$(database)/documents/trainerProfiles/$(uid)/coachingSubjects/$(clientId)/assignedDayGrants/$(workoutId);
+    }
+
+    function bindingIdentity(d, uid, clientId, assignmentId, dayId, workoutId) {
+      let fields = ['schemaVersion','trainerUid','clientId','assignmentId','dayId','workoutId','serverCreatedAt'];
+      return d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+        && d.schemaVersion is int && d.schemaVersion == 1
+        && d.trainerUid == uid && d.clientId == clientId && d.assignmentId == assignmentId
+        && d.dayId == dayId && d.workoutId == workoutId
+        && assignmentId.matches('^[0-9a-f]{32}$') && dayId.matches('^[0-9a-f]{32}$')
+        && workoutId.matches('^[0-9a-f]{32}$') && d.serverCreatedAt is timestamp;
+    }
+
+    function immutableAssignmentExists(uid, clientId, assignmentId) {
+      let a = get(assignmentPath(uid,clientId,assignmentId)).data;
+      return a.schemaVersion == 1 && a.ownerUid == uid && a.kind == 'assignment'
+        && a.id == assignmentId && a.revision == 1;
+    }
+
+    function mayPublishBinding(uid, clientId) {
+      return planSyncEnabled(uid) && linkedExecutionGate(uid) && coachingAllowed(uid,clientId);
+    }
+
     function planSyncEnabled(uid) {
       return admitted(uid)
         && get(/databases/$(database)/documents/syncAccess/$(uid)).data.get('planSync', false) == true;
@@ -455,14 +527,54 @@ service cloud.firestore {
             && request.resource.data.state == 'revoked'
             && request.resource.data.revokedAt == request.time);
 
-        // A separate immutable snapshot; the client may not write or read
-        // assigned plans until the ownership/consent architecture is reviewed.
+        // The approved link remains read-only until exact client consent is
+        // recorded. This foundation does not enable any client workout writes.
+        match /executionConsents/{inviteId} {
+          allow get: if (coachingAllowed(uid,clientId) || linkedClientRead(uid,clientId))
+            && get(subjectPath(uid,clientId)).data.inviteId == inviteId;
+          allow create: if executionEligible(get(subjectPath(uid,clientId)).data,uid,clientId)
+            && get(subjectPath(uid,clientId)).data.inviteId == inviteId
+            && consentIdentity(request.resource.data,uid,clientId,inviteId,request.auth.uid)
+            && request.resource.data.enabled == true
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.updatedAt == request.time;
+          allow update: if request.auth != null && verifiedOwner(request.auth.uid)
+            && validLinkedSubject(get(subjectPath(uid,clientId)).data,uid,clientId)
+            && get(subjectPath(uid,clientId)).data.inviteId == inviteId
+            && get(subjectPath(uid,clientId)).data.linkedUid == request.auth.uid
+            && consentIdentity(resource.data,uid,clientId,inviteId,request.auth.uid)
+            && consentIdentity(request.resource.data,uid,clientId,inviteId,request.auth.uid)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['enabled','updatedAt'])
+            && request.resource.data.enabled != resource.data.enabled
+            && request.resource.data.updatedAt == request.time
+            && (!request.resource.data.enabled || executionEligible(get(subjectPath(uid,clientId)).data,uid,clientId));
+        }
+
+        // A separate immutable snapshot. The trainer remains its owner;
+        // consent grants only read access within the exact linked subject.
         match /programAssignments/{id} {
-          allow get: if planSyncEnabled(uid) && coachingAllowed(uid, clientId);
-          allow list: if planSyncEnabled(uid) && coachingAllowed(uid, clientId)
+          allow get: if (planSyncEnabled(uid) && coachingAllowed(uid,clientId)) || linkedPlanReader(uid,clientId);
+          allow list: if ((planSyncEnabled(uid) && coachingAllowed(uid,clientId)) || linkedPlanReader(uid,clientId))
             && request.query.limit <= 50;
           allow create: if planSyncEnabled(uid) && coachingAllowed(uid, clientId)
             && validPlan(uid,id,'assignment') && request.resource.data.revision == 1;
+          match /days/{dayId} {
+            allow get: if mayPublishBinding(uid,clientId) || linkedPlanReader(uid,clientId);
+            allow create: if mayPublishBinding(uid,clientId)
+              && bindingIdentity(request.resource.data,uid,clientId,id,dayId,request.resource.data.workoutId)
+              && immutableAssignmentExists(uid,clientId,id)
+              && request.resource.data.serverCreatedAt == request.time
+              && getAfter(dayGrantPath(uid,clientId,request.resource.data.workoutId)).data == request.resource.data;
+          }
+        }
+
+        match /assignedDayGrants/{workoutId} {
+          allow get: if mayPublishBinding(uid,clientId) || linkedPlanReader(uid,clientId);
+          allow create: if mayPublishBinding(uid,clientId)
+            && bindingIdentity(request.resource.data,uid,clientId,request.resource.data.assignmentId,request.resource.data.dayId,workoutId)
+            && immutableAssignmentExists(uid,clientId,request.resource.data.assignmentId)
+            && request.resource.data.serverCreatedAt == request.time
+            && getAfter(assignmentDayPath(uid,clientId,request.resource.data.assignmentId,request.resource.data.dayId)).data == request.resource.data;
         }
 
         match /workouts/{sessionId} {

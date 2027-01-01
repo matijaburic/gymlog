@@ -7,6 +7,7 @@ import 'package:gymlog/features/programs/plan_sync.dart';
 import 'package:gymlog/features/programs/program_store.dart';
 import 'package:gymlog/features/programs/template_store.dart';
 import 'package:gymlog/features/programs/training_program.dart';
+import 'package:gymlog/features/workout/storage/workout_store.dart';
 import 'package:gymlog/features/workout/workout_session.dart';
 
 import 'support/memory_workout_store.dart';
@@ -46,9 +47,8 @@ class FakePlans implements PlanCloudSource {
     required void Function() check,
   }) async {
     check();
-    if (!enabled || denied) {
-      throw const BackendFailure(BackendFailureKind.access);
-    }
+    if (denied) throw const BackendFailure(BackendFailureKind.access);
+    if (!enabled) throw const CloudPlanDisabled();
     if (offline) throw const BackendFailure(BackendFailureKind.network);
     final records = forScope(scope);
     beforeWrite?.call();
@@ -303,7 +303,20 @@ void main() {
     );
     await pa.save(revised, expected: program);
     await pa.programs();
-    expect((await pb.programs()).single.name, 'Updated');
+    final remoteProgram = (await pb.programs()).single;
+    expect(remoteProgram.name, 'Updated');
+    final editedOnB = TrainingProgram(
+      id: remoteProgram.id,
+      name: 'Edited on second device',
+      days: remoteProgram.days,
+    );
+    await pb.save(editedOnB, expected: remoteProgram);
+    await pb.programs();
+    expect((await pa.programs()).single.name, 'Edited on second device');
+    await expectLater(
+      pb.save(revised, expected: remoteProgram),
+      throwsA(isA<StaleWorkout>()),
+    );
     expect((await pb.assignments()).single.program.name, 'Plan');
     final otherClient = MemoryWorkoutStore();
     final other = PlanSync(
@@ -324,6 +337,129 @@ void main() {
       throwsFormatException,
     );
   });
+
+  test(
+    'authoritative denial persists across offline retry, recreation and scopes',
+    () async {
+      final cloud = FakePlans();
+      final local = MemoryWorkoutStore(), mirror = MemoryWorkoutStore();
+      final subject = PlanScope(
+        'coach',
+        PlanCollection.assignment,
+        clientId: id('c'),
+      );
+      final program = TrainingProgram(
+        id: id('f'),
+        name: 'Plan',
+        days: [
+          ProgramDay(
+            id: id('d'),
+            name: 'Day',
+            plan: plan(id: id('a')),
+          ),
+        ],
+      );
+      final programs = MemoryWorkoutStore();
+      var denied = 0;
+      ProgramStore make({bool online = true}) => ProgramStore(
+        programs,
+        local,
+        trainerUid: 'coach',
+        clientId: id('c'),
+        check: () {},
+        clientSync: PlanSync(
+          local,
+          mirror,
+          subject,
+          cloud,
+          () {},
+          canAttempt: () => online,
+          authorizationFailed: (_) async {
+            denied++;
+          },
+        ),
+      );
+      final initial = make();
+      await initial.save(program);
+      await initial.assign(program);
+      final original = await initial.assignments();
+      final stored = await local.readRecords();
+      cloud.denied = true;
+      await expectLater(initial.assignments(), throwsA(isA<BackendFailure>()));
+      expect(denied, 1);
+      cloud.denied = false;
+      cloud.offline = true;
+      await expectLater(
+        initial.assignments(),
+        throwsA(isA<PlanAccessBlocked>()),
+      );
+      await expectLater(
+        make().assignments(),
+        throwsA(isA<PlanAccessBlocked>()),
+      );
+      await expectLater(
+        make(online: false).assignments(),
+        throwsA(isA<PlanAccessBlocked>()),
+      );
+      await expectLater(
+        make().assign(program),
+        throwsA(isA<PlanAccessBlocked>()),
+      );
+      expect(await local.readRecords(), stored);
+      expect(denied, 1);
+      final otherLocal = MemoryWorkoutStore();
+      final other = PlanSync(
+        otherLocal,
+        MemoryWorkoutStore(),
+        PlanScope('other', PlanCollection.assignment, clientId: id('c')),
+        cloud,
+        () {},
+      );
+      expect(await other.reconcile(), PlanSyncOutcome.pending);
+      final otherSubject = PlanSync(
+        otherLocal,
+        MemoryWorkoutStore(),
+        PlanScope('coach', PlanCollection.assignment, clientId: id('b')),
+        cloud,
+        () {},
+      );
+      expect(await otherSubject.reconcile(), PlanSyncOutcome.pending);
+      cloud.offline = false;
+      cloud.enabled = false;
+      await expectLater(
+        make().assignments(),
+        throwsA(isA<PlanAccessBlocked>()),
+      );
+      cloud.enabled = true;
+      expect((await make().assignments()).single.id, original.single.id);
+      expect(await local.readRecords(), stored);
+      expect(cloud.writes, 1);
+    },
+  );
+
+  test(
+    'write-time rollout disable does not create authorization denial',
+    () async {
+      final cloud = FakePlans();
+      final local = MemoryWorkoutStore(), mirror = MemoryWorkoutStore();
+      final sync = PlanSync(
+        local,
+        mirror,
+        PlanScope('coach', PlanCollection.template),
+        cloud,
+        () {},
+      );
+      final library = TemplateStore(local, () {}, sync: sync);
+      await library.save(plan(id: id('a')));
+      cloud.beforeWrite = () => throw const CloudPlanDisabled();
+      expect(await library.read(), hasLength(1));
+      expect(sync.outcome, PlanSyncOutcome.localOnly);
+      expect(await mirror.readRecords(), isEmpty);
+      cloud.beforeWrite = null;
+      expect(await library.read(), hasLength(1));
+      expect(sync.outcome, PlanSyncOutcome.confirmed);
+    },
+  );
 
   test('malformed remote payload cannot replace local data; explicit access denial is not offline success', () async {
     final cloud = FakePlans();

@@ -282,7 +282,7 @@ class _FirebaseAccounts
           throw const BackendFailure(BackendFailureKind.network);
         }
         if (gate.data()?['enabled'] != true) {
-          throw const BackendFailure(BackendFailureKind.access);
+          throw const PlanAccountDenied();
         }
         if (gate.data()?['planSync'] != true) return null;
         final result = <CloudPlan>[];
@@ -341,9 +341,10 @@ class _FirebaseAccounts
       );
       check();
       _user(scope.ownerUid);
-      if (gate.data()?['enabled'] != true || gate.data()?['planSync'] != true) {
-        throw const BackendFailure(BackendFailureKind.access);
+      if (gate.data()?['enabled'] != true) {
+        throw const PlanAccountDenied();
       }
+      if (gate.data()?['planSync'] != true) throw const CloudPlanDisabled();
       final existing = await transaction.get(doc);
       check();
       _user(scope.ownerUid);

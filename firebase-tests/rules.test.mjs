@@ -890,3 +890,103 @@ test('plan sync is default-off, owner-scoped, bounded CAS; assignments immutable
     await assertFails(getDoc(program(a,'A')));
   } finally { await env.clearFirestore(); }
 });
+
+test('linked execution foundation requires current consent and reciprocal immutable assignment-day bindings', async () => {
+  const a = clients.A, b = clients.B;
+  const cid = 'a1'.repeat(16), aid = 'a2'.repeat(16), invite = 'a3'.repeat(16);
+  const day = 'a4'.repeat(16), wid = 'a5'.repeat(16), day2 = 'a6'.repeat(16), wid2 = 'a7'.repeat(16);
+  const role = db => doc(db,'trainerProfiles','A');
+  const roster = db => doc(role(db),'clients',cid);
+  const subject = db => doc(role(db),'coachingSubjects',cid);
+  const assignment = (db,id = aid) => doc(subject(db),'programAssignments',id);
+  const binding = (db,d = day,id = aid) => doc(assignment(db,id),'days',d);
+  const grant = (db,w = wid) => doc(subject(db),'assignedDayGrants',w);
+  const consent = (db,i = invite) => doc(subject(db),'executionConsents',i);
+  const history = (db,w = wid) => doc(subject(db),'workouts',w);
+  const now = serverTimestamp;
+  const gate = (db,owner) => doc(db,'syncAccess',owner);
+  const record = (d = day,w = wid,id = aid) => ({schemaVersion:1,trainerUid:'A',clientId:cid,
+    assignmentId:id,dayId:d,workoutId:w,serverCreatedAt:now()});
+  const permission = () => ({schemaVersion:1,trainerUid:'A',clientId:cid,inviteId:invite,clientUid:'B',
+    enabled:true,createdAt:now(),updatedAt:now()});
+  const pair = (db,d = day,w = wid,id = aid,reverse = record(d,w,id)) => {
+    const batch = writeBatch(db);
+    batch.set(binding(db,d,id),record(d,w,id));
+    batch.set(grant(db,w),reverse);
+    return batch.commit();
+  };
+  try {
+    await env.withSecurityRulesDisabled(async admin => {
+      const db = admin.firestore();
+      await setDoc(gate(db,'A'),{enabled:true,trainerRoster:true,coachingWorkspace:true,coachingLink:true,planSync:true});
+      await setDoc(gate(db,'B'),{enabled:true,coachingLink:true});
+      await setDoc(role(db),{schemaVersion:1,ownerUid:'A',role:'trainer',createdAt:now()});
+      await setDoc(roster(db),{schemaVersion:1,trainerUid:'A',id:cid,name:'Synthetic',contact:null,notes:null,
+        archived:false,revision:0,createdAt:now(),updatedAt:now()});
+      await setDoc(subject(db),{schemaVersion:2,trainerUid:'A',clientId:cid,state:'linked',linkedUid:'B',
+        inviteId:invite,createdAt:now(),linkedAt:now(),revokedAt:null});
+      await setDoc(assignment(db),{schemaVersion:1,ownerUid:'A',kind:'assignment',id:aid,revision:1,
+        payload:'{"synthetic":true}',serverUpdatedAt:now()});
+      await setDoc(history(db,wid2),workout('A',wid2));
+    });
+    await assertFails(getDoc(assignment(b)));
+    await assertFails(pair(a)); // default-off even for trainer
+    await assertFails(setDoc(consent(b),permission()));
+    await env.withSecurityRulesDisabled(async admin => {
+      const db = admin.firestore();
+      await updateDoc(gate(db,'A'),{linkedExecution:true});
+      await updateDoc(gate(db,'B'),{linkedExecution:true});
+    });
+    await assertFails(setDoc(binding(a),record()));
+    await assertFails(setDoc(grant(a),record()));
+    await assertFails(pair(a,day,wid,day2)); // missing assignment
+    await assertFails(pair(a,day,wid,aid,record(day2,wid)));
+    await assertFails(pair(b)); // no client publication
+    await assertSucceeds(pair(a));
+    await assertSucceeds(getDoc(binding(a)));
+    await assertSucceeds(getDoc(grant(a)));
+    await assertFails(pair(a,day,wid2)); // same day, different reserved ID
+    await assertFails(pair(a,day2,wid)); // same reserved ID, different day
+    await assertFails(updateDoc(grant(a),{dayId:day2}));
+    await assertFails(deleteDoc(binding(a)));
+    await assertFails(getDoc(assignment(b)));
+    await assertFails(getDoc(binding(b)));
+    await assertFails(setDoc(consent(a),permission())); // coach cannot consent as client
+    await assertFails(setDoc(consent(b,day2),{...permission(),inviteId:day2}));
+    await assertFails(setDoc(consent(b),{...permission(),clientUid:'A'}));
+    await assertFails(setDoc(consent(b),{...permission(),extra:true}));
+    await assertSucceeds(setDoc(consent(b),permission()));
+    await assertSucceeds(getDoc(assignment(b)));
+    await assertSucceeds(getDocs(query(collection(subject(b),'programAssignments'),limit(50))));
+    await assertFails(getDocs(collection(subject(b),'programAssignments')));
+    await assertSucceeds(getDoc(binding(b)));
+    await assertSucceeds(getDoc(grant(b)));
+    await assertFails(getDoc(assignment(clients.unverified)));
+    await assertFails(getDoc(assignment(clients.unsigned)));
+    await assertFails(setDoc(history(b),workout('A',wid))); // actual writes are next slice
+    await assertFails(updateDoc(assignment(b),{payload:'changed'}));
+    await assertFails(updateDoc(consent(a),{enabled:false,updatedAt:now()}));
+    await assertSucceeds(updateDoc(consent(b),{enabled:false,updatedAt:now()}));
+    await assertFails(getDoc(grant(b)));
+    await assertFails(getDoc(assignment(b)));
+    await assertSucceeds(getDoc(history(b,wid2))); // existing historical read contract
+    await assertSucceeds(updateDoc(consent(b),{enabled:true,updatedAt:now()}));
+    await assertSucceeds(getDoc(assignment(b)));
+    await env.withSecurityRulesDisabled(async admin => {
+      await updateDoc(gate(admin.firestore(),'B'),{linkedExecution:false});
+    });
+    await assertFails(getDoc(assignment(b)));
+    // The client may withdraw consent even while execution rollout is off.
+    await assertSucceeds(updateDoc(consent(b),{enabled:false,updatedAt:now()}));
+    await assertFails(updateDoc(consent(b),{enabled:true,updatedAt:now()}));
+    await env.withSecurityRulesDisabled(async admin => {
+      await updateDoc(gate(admin.firestore(),'B'),{linkedExecution:true});
+    });
+    await assertSucceeds(updateDoc(consent(b),{enabled:true,updatedAt:now()}));
+    await assertSucceeds(updateDoc(subject(b),{state:'revoked',revokedAt:now()}));
+    await assertFails(getDoc(assignment(b)));
+    await assertFails(getDoc(assignment(a)));
+    await assertFails(getDoc(grant(b)));
+    await assertSucceeds(getDoc(history(b,wid2)));
+  } finally { await env.clearFirestore(); }
+});

@@ -825,3 +825,16 @@ and conflict-safe retry. Completion is derived from actual workout history,
 with pending results explicitly labeled. See WORKOUT_PROGRAMS.md for limits,
 rules and rollback boundary. Linked-client writes remain a distinct reviewed
 design/implementation in #77.
+
+Authoritative plan access/session denial writes a scope-specific durable
+barrier in the mirror and retires the applicable live account/coaching
+activation. Offline or disabled rollout cannot clear a known denial; only a
+successful server collection read can release its exact barrier. Existing
+local plans and confirmed mirror values are not deleted or overwritten.
+
+Phase 8C authorization foundation (#77, design independently approved):
+create-only reciprocal typed day/reserved-workout bindings, exact current
+client consent at the immutable invitation identity, and dual default-off
+linkedExecution gates. The foundation grants only authorized linked plan
+reads; client workout creation remains denied until the separate execution
+slice and mixed-version reconciliation are verified. No production rollout.

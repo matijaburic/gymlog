@@ -474,3 +474,17 @@ deleted or migrated destructively; unknown cloud data is rejected. Emulator
 rules and unit tests required, plus the synthetic debug-only Android/Web
 round trip. No linked-client reads/writes before #77 design review. No
 production rollout or release before owner approval.
+
+Independent review correction: persist an exact-scope denial barrier and
+route authoritative account/subject failures to existing activation retirement.
+Verify denial, offline retry, provider recreation, account/subject switch,
+server reauthorization and separate ordinary rollout-disable behavior.
+
+### Phase 8C — linked execution authorization foundation (#77, draft)
+
+The independently reviewed design specifies reciprocal immutable day bindings,
+separate exact client consent, dual rollout gates and compatible-reader
+rollout. The first implementation slice adds the Rules and synthetic emulator
+matrix for consent, revocation, unique atomic pairs and read isolation;
+client workout writes remain denied. Next: typed source/UI, canonical v6
+actual completion and mixed-version recovery, then trainer feedback (#78).
