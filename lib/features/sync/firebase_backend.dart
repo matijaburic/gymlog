@@ -20,6 +20,7 @@ import '../workout/workout_repository.dart' show newWorkoutId;
 import '../profile/registration_role.dart';
 import '../programs/plan_sync.dart';
 import '../programs/linked_programs.dart';
+import '../programs/linked_workouts.dart';
 import '../programs/training_program.dart';
 import 'sync_backend.dart';
 import 'workout_wire.dart';
@@ -133,7 +134,8 @@ class _FirebaseAccounts
         CoachingLinkSource,
         CustomCatalogSource,
         PlanCloudSource,
-        LinkedProgramSource {
+        LinkedProgramSource,
+        LinkedWorkoutSource {
   _FirebaseAccounts(this._auth, this._firestore);
 
   final FirebaseAuth _auth;
@@ -1258,6 +1260,134 @@ class _FirebaseAccounts
     return b;
   });
 
+  DocumentReference<Map<String, dynamic>> _linkedActualDoc(
+    AssignmentDayBinding b,
+  ) => _coaching(
+    b.trainerUid,
+    b.clientId,
+  ).collection('workouts').doc(b.workoutId);
+
+  @override
+  Future<bool> canExecuteLinkedWorkouts(
+    String clientUid,
+    void Function() check,
+  ) => _call(() async {
+    final gate = await _linkGet(
+      _firestore.collection('syncAccess').doc(clientUid),
+      clientUid,
+      check,
+    );
+    return gate.data()?['enabled'] == true &&
+        gate.data()?['linkedExecution'] == true &&
+        gate.data()?['linkedWorkoutWrite'] == true;
+  });
+
+  @override
+  Future<List<WorkoutSession>> readLinkedActualHistory(
+    String clientUid,
+    CoachingMembership membership,
+    void Function() check,
+  ) => _call(() async {
+    final initial = await linkedPlanAccess(clientUid, membership, check);
+    if (!initial.available || !initial.consented) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    final rows = <WorkoutSession>[];
+    for (final row in await _linkedRows(
+      _coaching(
+        membership.trainerUid,
+        membership.clientId,
+      ).collection('workouts').orderBy('completedAtMs', descending: true),
+      clientUid,
+      check,
+    )) {
+      final decoded = _FirestoreWorkouts._decodeShared(
+        row,
+        membership.trainerUid,
+      );
+      if (decoded != null) rows.add(decoded);
+    }
+    final finalAccess = await linkedPlanAccess(clientUid, membership, check);
+    if (!finalAccess.available || !finalAccess.consented) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    return List.unmodifiable(rows);
+  });
+
+  @override
+  Future<LinkedDayTarget> prepareLinkedWorkout(
+    String clientUid,
+    CoachingMembership membership,
+    AssignedProgram assignment,
+    String dayId,
+    void Function() check,
+  ) => _call(() async {
+    final b = await verifyLinkedDay(
+      clientUid,
+      membership,
+      assignment,
+      dayId,
+      check,
+    );
+    final snap = await _linkGet(_linkedActualDoc(b), clientUid, check);
+    _linkCheck(clientUid, check);
+    return (
+      binding: b,
+      occupied: snap.exists,
+      actual: snap.exists
+          ? _FirestoreWorkouts._decodeShared(snap, b.trainerUid)
+          : null,
+    );
+  });
+
+  @override
+  Future<LinkedActualResult> uploadLinkedActual(
+    String clientUid,
+    CoachingMembership membership,
+    AssignedProgram assignment,
+    WorkoutSession session,
+    void Function() check,
+  ) => _call(() async {
+    final a = session.linkedAuthor;
+    if (a == null ||
+        a.clientUid != clientUid ||
+        a.trainerUid != membership.trainerUid ||
+        a.clientId != membership.clientId ||
+        a.assignmentId != assignment.id) {
+      throw const FormatException('Wrong linked author');
+    }
+    final b = await verifyLinkedDay(
+      clientUid,
+      membership,
+      assignment,
+      a.dayId,
+      check,
+    );
+    if (b.workoutId != session.id) {
+      throw const FormatException('Wrong linked workout ID');
+    }
+    final content = encodeLinkedWorkout(session);
+    return _firestore.runTransaction((tx) async {
+      _linkCheck(clientUid, check);
+      final doc = _linkedActualDoc(b);
+      final existing = await tx.get(doc);
+      _linkCheck(clientUid, check);
+      if (existing.exists) {
+        final remote = _FirestoreWorkouts._decodeShared(existing, b.trainerUid);
+        return remote != null && equivalentWorkouts(session, remote)
+            ? LinkedActualResult.confirmed
+            : LinkedActualResult.conflict;
+      }
+      // Rules validate both gates, current link/consent, and reciprocal
+      // immutable binding at commit; revocation between read and write fails.
+      tx.set(doc, {
+        ...content,
+        'serverCreatedAt': FieldValue.serverTimestamp(),
+      });
+      return LinkedActualResult.confirmed;
+    }, timeout: _deadline);
+  });
+
   @override
   Future<CoachingMembership> claimInvitation(
     String clientUid,
@@ -1845,6 +1975,20 @@ class _FirestoreWorkouts
       if (fields['schemaVersion'] == editedWorkoutSchema &&
           fields.remove('serverEditedAt') is! Timestamp) {
         return null;
+      }
+      if (fields['schemaVersion'] == linkedWorkoutSchema) {
+        final subject = doc.reference.parent.parent;
+        if (subject == null ||
+            subject.parent.id != 'coachingSubjects' ||
+            subject.parent.parent?.id != uid) {
+          return null;
+        }
+        return decodeLinkedWorkout(
+          fields,
+          uid: uid,
+          clientId: subject.id,
+          id: doc.id,
+        );
       }
       return decodeWorkout(fields, uid: uid, id: doc.id);
     } catch (_) {

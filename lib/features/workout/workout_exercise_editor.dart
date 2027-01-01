@@ -39,7 +39,7 @@ class WorkoutExerciseEditor extends StatefulWidget {
   final WorkoutDraft draft;
   final WorkoutView view;
   final WorkoutController controller;
-  final VoidCallback onRemove;
+  final VoidCallback? onRemove;
   final PreviousExerciseResult? previousResult;
 
   @override
@@ -128,7 +128,7 @@ class _WorkoutExerciseEditorState extends State<WorkoutExerciseEditor> {
                   Row(
                     children: [
                       Expanded(child: toggle),
-                      if (_expanded)
+                      if (_expanded && widget.onRemove != null)
                         IconButton(
                           tooltip: 'Ukloni vježbu $name',
                           onPressed: view.writable ? widget.onRemove : null,
@@ -458,7 +458,7 @@ class _SetEditor extends StatefulWidget {
   final bool showValidation;
   final void Function(SetField, String) onChanged;
   final void Function(String, String?) onMetadata;
-  final VoidCallback onRemove;
+  final VoidCallback? onRemove;
 
   @override
   State<_SetEditor> createState() => _SetEditorState();

@@ -9,10 +9,13 @@ import 'package:gymlog/features/profile/registration_role.dart';
 import 'package:gymlog/features/sync/account_controller.dart';
 import 'package:gymlog/features/trainer/coaching_link.dart';
 import 'package:gymlog/features/programs/linked_programs.dart';
+import 'package:gymlog/features/programs/linked_workouts.dart';
+import 'package:gymlog/features/programs/linked_workout_editor.dart';
 import 'package:gymlog/features/programs/training_program.dart';
 import 'package:gymlog/features/trainer/coaching_link_panel.dart';
 import 'package:gymlog/features/trainer/trainer_roster.dart';
 import 'package:gymlog/features/workout/workout_repository.dart';
+import 'package:gymlog/features/workout/storage/workout_store.dart';
 import 'package:gymlog/features/workout/workout_controller.dart';
 import 'package:gymlog/features/workout/workout_session.dart';
 import 'package:material_ui/material_ui.dart';
@@ -133,6 +136,110 @@ void main() {
       auth.emit('C');
       await tester.pumpAndSettle();
       expect(find.text('Synthetic assigned plan'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Linked client actual entry, pending retry and canonical completion without personal import',
+    (tester) async {
+      final auth = _LinkAccounts()
+        ..executionAvailable = true
+        ..executionConsent = true
+        ..writeAvailable = true
+        ..failUpload = true;
+      addTearDown(auth.identities.close);
+      final member = CoachingMembership(
+        token: _token,
+        clientUid: 'B',
+        trainerUid: 'A',
+        clientId: _profile.id,
+        linkedAt: DateTime.utc(2026),
+      );
+      auth.members.add(member);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      final stores = <String, MemoryWorkoutStore>{};
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            registrationRoleStoreProvider.overrideWithValue(
+              MemoryRegistrationRoleStore(),
+            ),
+            backendBootstrapProvider.overrideWithValue((
+              configured: true,
+              backend: (
+                environment: 'emulator',
+                project: 'demo-gymlog',
+                accounts: auth,
+                workouts: FakeRemote(),
+              ),
+            )),
+            scopedStoreFactoryProvider.overrideWithValue(
+              (key) => stores.putIfAbsent(
+                key,
+                () => MemoryWorkoutStore()
+                  ..completionState = key.startsWith('linked-actual-v1:')
+                      ? WorkoutSyncState.pending
+                      : WorkoutSyncState.local,
+              ),
+            ),
+            workoutRepositoryProvider.overrideWithValue(
+              LocalWorkoutRepository(store: MemoryWorkoutStore()),
+            ),
+          ],
+          child: const GymLog(),
+        ),
+      );
+      auth.emit('B');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.text('Profil'));
+      await tapVisible(tester, find.text('Treninzi s trenerom'));
+      await tapVisible(tester, find.text('Dodijeljeni programi'));
+      await tapVisible(tester, find.text('Synthetic assigned plan'));
+      await tapVisible(tester, find.text('Započni dan programa'));
+      final editor = find.byType(LinkedWorkoutEditor);
+      expect(editor, findsOneWidget);
+      final weights = find.descendant(of: editor, matching: input('kg'));
+      final reps = find.descendant(of: editor, matching: input('1'));
+      expect(tester.widget<TextField>(weights.first).controller!.text, isEmpty);
+      expect(tester.widget<TextField>(reps.first).controller!.text, isEmpty);
+      await tester.enterText(weights.first, '55');
+      await tester.pumpAndSettle();
+      await tester.enterText(reps.first, '8,5');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.byTooltip('Zatvori i zadrži trening'));
+      await tapVisible(tester, find.text('Započni dan programa'));
+      expect(tester.widget<TextField>(reps.first).controller!.text, '8,5');
+      await tester.ensureVisible(reps.last);
+      await tester.enterText(reps.last, '1:20');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.text('Završi trening'));
+      expect(auth.linkedActual, isNull);
+      if (find.text('Ponovno sinkroniziraj').evaluate().isEmpty) {
+        await tapVisible(tester, find.text('Synthetic assigned plan'));
+      }
+      expect(find.text('Ponovno sinkroniziraj'), findsOneWidget);
+      auth.failUpload = false;
+      await tapVisible(tester, find.text('Ponovno sinkroniziraj'));
+      expect(auth.linkedActual!.exercises.first.sets.first.repetitions, 8.5);
+      expect(auth.linkedActual!.exercises.first.sets.first.weightKg, 55);
+      expect(auth.linkedActual!.exercises.last.sets.first.durationSeconds, 80);
+      expect(auth.linkedActual!.linkedAuthor!.clientUid, 'B');
+      expect(find.text('1 / 1 završeno'), findsOneWidget);
+      if (find.text('Stvarno odrađeno').evaluate().isEmpty) {
+        await tapVisible(tester, find.text('Synthetic assigned plan'));
+      }
+      expect(find.text('Stvarno odrađeno'), findsOneWidget);
+      expect(
+        await stores[accountStorageKey('emulator', 'demo-gymlog', 'B')]!
+            .readRecords(),
+        isEmpty,
+      );
+      auth.emit('C');
+      await tester.pumpAndSettle();
+      expect(find.text('Stvarno odrađeno'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -297,7 +404,65 @@ AssignedProgram _syntheticAssignment() => AssignedProgram(
 );
 
 class _LinkAccounts extends FakeAccounts
-    implements CoachingLinkSource, TrainerRosterSource, LinkedProgramSource {
+    implements
+        CoachingLinkSource,
+        TrainerRosterSource,
+        LinkedProgramSource,
+        LinkedWorkoutSource {
+  bool writeAvailable = false;
+  bool failUpload = false;
+  WorkoutSession? linkedActual;
+  @override
+  Future<bool> canExecuteLinkedWorkouts(
+    String clientUid,
+    void Function() check,
+  ) async {
+    check();
+    return writeAvailable;
+  }
+
+  @override
+  Future<List<WorkoutSession>> readLinkedActualHistory(
+    String clientUid,
+    CoachingMembership membership,
+    void Function() check,
+  ) async {
+    await readLinkedPrograms(clientUid, membership, check);
+    return [?linkedActual];
+  }
+
+  @override
+  Future<LinkedDayTarget> prepareLinkedWorkout(
+    String clientUid,
+    CoachingMembership membership,
+    AssignedProgram assignment,
+    String dayId,
+    void Function() check,
+  ) async {
+    final b = await verifyLinkedDay(
+      clientUid,
+      membership,
+      assignment,
+      dayId,
+      check,
+    );
+    return (binding: b, occupied: linkedActual != null, actual: linkedActual);
+  }
+
+  @override
+  Future<LinkedActualResult> uploadLinkedActual(
+    String clientUid,
+    CoachingMembership membership,
+    AssignedProgram assignment,
+    WorkoutSession session,
+    void Function() check,
+  ) async {
+    await readLinkedPrograms(clientUid, membership, check);
+    if (failUpload) throw const BackendFailure(BackendFailureKind.access);
+    linkedActual = session;
+    return LinkedActualResult.confirmed;
+  }
+
   bool executionAvailable = false;
   bool executionConsent = false;
   bool failPlanRead = false;

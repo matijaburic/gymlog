@@ -186,3 +186,38 @@ assignments do not change retroactively.
 - On review PASS build focused PR, exact head tests and independent code
   review. Final separate owner approval for merge, Firebase Rules/indexes,
   gating, Hosting and APK.
+
+## Phase 8C actual execution candidate (#77B)
+
+The linked editor uses the ordinary compact measurement fields and a distinct
+actor-scoped draft/queue. Planned measurements and previous results appear
+only as references following fresh server authorization; actual fields start
+empty. A previously started draft can be reopened locally from Profile while
+offline, with sync retried only after the current relationship is verified.
+Completed client results carry immutable actor, assignment and day identity.
+The v6 outer envelope contains the fully validated legacy actual (schemas
+1–3), not planned data or an edit overlay. Both linkedExecution and the
+separate linkedWorkoutWrite capabilities must be enabled for both parties.
+They remain disabled in production. Existing results keep their prior wire
+schema. A trainer's competing payload is retained atomically in the
+subject-local recovery namespace, not counted as another completed workout.
+Neither a tombstone nor an occupied canonical ID is overwritten.
+
+The synthetic legacy regression ran against the exact APK +18 source
+commit 3e8827fa9bcf45b67c5cc992775ad5aa734e144b. The old decoder rejects
+the v6 envelope, and a 52-row mixed paginated history (51 supported legacy
+rows plus v6) preserves the old competing pending payload as remote-invalid
+without upload or deletion; the result is excluded from assignment history.
+The test-only fixture is in scripts/compatibility/legacy_v6_acceptance_test.dart.txt;
+copy it into test/legacy_v6_acceptance_test.dart of that detached old checkout
+and run Flutter 3.50.4 with locked dependencies. This verifies old-reader
+behavior, not compatibility of an old client with live v6 creation; the
+upgraded reader is a rollout prerequisite.
+
+The opt-in linked Firebase browser acceptance uses only demo-gymlog Auth and
+Firestore emulators and fresh synthetic users. The existing Web workflow
+has a targeted phase8_linked_acceptance option (no production deployment,
+APK, or release bundle). The local attempt started both emulators and seeded
+synthetic users, but Chromium's launcher had no installed browser binary;
+it could not execute the browser test. The browser test is therefore pending
+a supported runner, not a local PASS.

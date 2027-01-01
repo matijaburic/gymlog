@@ -364,6 +364,7 @@ class WorkoutDraft {
       WorkoutSession(
         id: session.id,
         startedAt: session.startedAt,
+        linkedAuthor: session.linkedAuthor,
         notes: session.notes,
         exercises: exercises,
       ),

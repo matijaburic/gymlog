@@ -55,6 +55,7 @@ const fractionalWorkoutSchema = 2;
 const advancedWorkoutSchema = 3;
 const deletedWorkoutSchema = 4;
 const editedWorkoutSchema = 5;
+const linkedWorkoutSchema = 6;
 
 /// Validate the original local completed-workout envelope without allowing
 /// the permissive local decoder to fill missing fields or strip extra fields.
@@ -74,6 +75,9 @@ WorkoutSession decodeDeletionIntent(
   if (uid.isEmpty || !_sameValue(original, reconstructed.toMap())) {
     throw const FormatException('Noncanonical local deletion envelope');
   }
+  if (reconstructed.linkedAuthor != null) {
+    throw const FormatException('Linked actual is immutable');
+  }
   _validateDeletionSession(reconstructed, id);
   _validateEditMetadata(reconstructed);
   return reconstructed;
@@ -83,6 +87,9 @@ WorkoutSession decodeDeletionIntent(
 // set-count limits: an older valid local workout can be too large to upload
 // yet is still a legitimate deletion intent.
 void _validateDeletionSession(WorkoutSession session, String id) {
+  if (session.linkedAuthor != null) {
+    throw const FormatException('Linked actual is immutable');
+  }
   final start = session.startedAt.millisecondsSinceEpoch;
   final end = session.completedAt?.millisecondsSinceEpoch;
   if (!_sessionId.hasMatch(id) ||
@@ -161,6 +168,9 @@ const _maxPayloadBytes = 512 * 1024;
 final _sessionId = RegExp(r'^[0-9a-f]{32}$');
 
 Map<String, Object?> encodeWorkout(WorkoutSession session, String uid) {
+  if (session.linkedAuthor != null) {
+    throw const FormatException('Linked actual requires linked encoder');
+  }
   final hasFraction = session.exercises.any(
     (exercise) =>
         exercise.sets.any((set) => fractionalRepetitions(set.repetitions)),
@@ -194,6 +204,100 @@ Map<String, Object?> encodeWorkout(WorkoutSession session, String uid) {
     return edited;
   }
   return fields;
+}
+
+/// v6 nests an exact legacy measurement envelope, with immutable actor and
+/// assigned-day identity. It is never writable through the legacy encoder.
+Map<String, Object?> encodeLinkedWorkout(WorkoutSession session) {
+  final a = session.linkedAuthor;
+  if (a == null ||
+      session.editRevision != 0 ||
+      session.originalWorkout != null ||
+      session.completedAt == null) {
+    throw const FormatException('Invalid linked actual');
+  }
+  readLinkedWorkoutAuthor(linkedWorkoutAuthorMap(a));
+  final actual = encodeWorkout(
+    WorkoutSession.fromMap(session.contentMap()),
+    a.trainerUid,
+  );
+  final outer = <String, Object?>{
+    'schemaVersion': linkedWorkoutSchema,
+    'ownerUid': a.trainerUid,
+    'clientId': a.clientId,
+    'id': session.id,
+    'completedAtMs': session.completedAt!.millisecondsSinceEpoch,
+    'recordedByUid': a.clientUid,
+    'recordedByRole': 'client',
+    'assignmentId': a.assignmentId,
+    'dayId': a.dayId,
+    'actual': actual,
+  };
+  decodeLinkedWorkout(
+    outer,
+    uid: a.trainerUid,
+    clientId: a.clientId,
+    id: session.id,
+  );
+  return outer;
+}
+
+WorkoutSession decodeLinkedWorkout(
+  Map<String, Object?> fields, {
+  required String uid,
+  required String clientId,
+  required String id,
+}) {
+  _requireFields(fields, {
+    'schemaVersion',
+    'ownerUid',
+    'clientId',
+    'id',
+    'completedAtMs',
+    'recordedByUid',
+    'recordedByRole',
+    'assignmentId',
+    'dayId',
+    'actual',
+  });
+  if (fields['schemaVersion'] is! int ||
+      fields['schemaVersion'] != linkedWorkoutSchema ||
+      fields['ownerUid'] != uid ||
+      fields['clientId'] != clientId ||
+      fields['id'] != id ||
+      fields['recordedByRole'] != 'client' ||
+      fields['completedAtMs'] is! int) {
+    throw const FormatException('Wrong linked actual scope');
+  }
+  final author = readLinkedWorkoutAuthor({
+    'trainerUid': uid,
+    'clientId': clientId,
+    'clientUid': fields['recordedByUid'],
+    'assignmentId': fields['assignmentId'],
+    'dayId': fields['dayId'],
+  });
+  final nested = fields['actual'];
+  if (nested is! Map<String, Object?> ||
+      ![
+        integerWorkoutSchema,
+        fractionalWorkoutSchema,
+        advancedWorkoutSchema,
+      ].contains(nested['schemaVersion'])) {
+    throw const FormatException('Invalid linked measurement envelope');
+  }
+  final actual = decodeWorkout(nested, uid: uid, id: id);
+  if (actual.completedAt?.millisecondsSinceEpoch != fields['completedAtMs'] ||
+      utf8.encode(jsonEncode(fields)).length > _maxPayloadBytes) {
+    throw const FormatException('Invalid linked actual date or size');
+  }
+  return WorkoutSession(
+    id: id,
+    startedAt: actual.startedAt,
+    completedAt: actual.completedAt,
+    exercises: actual.exercises,
+    notes: actual.notes,
+    linkedAuthor: author,
+  );
 }
 
 /// Operates on the domain envelope after the adapter validates and removes
@@ -428,7 +532,9 @@ void _validateEditMetadata(WorkoutSession session) {
 /// Strictly validate both the original and selected replacement. The revision
 /// cannot change the workout identity, date or immutable source snapshot.
 WorkoutSession revisedWorkout(WorkoutSession original, WorkoutSession changes) {
-  if (original.editRevision == maxExactRepetitions ||
+  if (original.linkedAuthor != null ||
+      changes.linkedAuthor != null ||
+      original.editRevision == maxExactRepetitions ||
       original.id != changes.id ||
       original.startedAt != changes.startedAt ||
       original.completedAt != changes.completedAt) {

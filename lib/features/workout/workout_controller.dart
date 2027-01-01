@@ -261,10 +261,15 @@ class WorkoutView {
 }
 
 class WorkoutController extends Notifier<WorkoutView> {
-  WorkoutController([this._access, this._overrideRepository]);
+  WorkoutController([
+    this._access,
+    this._overrideRepository,
+    this._linkedEditor = false,
+  ]);
 
   final WorkoutAccess? _access;
   final WorkoutRepository? _overrideRepository;
+  final bool _linkedEditor;
   Completer<void>? _operation;
   bool get _active =>
       ref.mounted &&
@@ -744,6 +749,7 @@ class WorkoutController extends Notifier<WorkoutView> {
       WorkoutSession(
         id: draft.session.id,
         startedAt: draft.session.startedAt,
+        linkedAuthor: draft.session.linkedAuthor,
         exercises: draft.session.exercises,
         notes: notes.isEmpty ? null : notes,
       ),
@@ -776,7 +782,7 @@ class WorkoutController extends Notifier<WorkoutView> {
     _draft = null;
     _showValidation = false;
     _finished = true;
-    if (_active) {
+    if (_active && !_linkedEditor) {
       ref.invalidate(workoutHistoryProvider);
       ref.invalidate(workoutReferenceHistoryProvider(_access));
       if (_access != null) {
@@ -819,7 +825,7 @@ class WorkoutController extends Notifier<WorkoutView> {
   Future<void> _save() async {
     try {
       // Keep at most one active write and persist the newest snapshot next.
-      while ((_active || _access?.coaching != null) &&
+      while ((_active || _access?.coaching != null || _linkedEditor) &&
           !identical(_committed!.draft, _draft)) {
         _committed = await _repository.save(_committed!, _draft!);
       }

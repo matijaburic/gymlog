@@ -493,3 +493,13 @@ The draft authorization slice also adds the typed source, trainer publication
 of existing assigned-day IDs, and a client consent/read-only plan view in
 Profile. Server-only verification and account-switch visibility checks are
 required before moving to v6 actual measurement entry.
+
+### Phase 8C — linked client actual execution (#77B, candidate)
+
+A separate actor-local draft/queue, explicit current assignment and consent,
+blank actual inputs, immutable attributed v6 completion, idempotent canonical
+creation, pending/conflict recovery and mixed-version trainer reconciliation.
+The write capability is separate from the plan-read capability and defaults
+off. Exact +18 compatibility and upgraded reader validation are required;
+do not enable writing until both linked parties have compatible readers.
+Trainer feedback (#78) is next; no release or production change is included.

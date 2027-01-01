@@ -277,7 +277,8 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                   session: session,
                   status: sync?.records[session.id],
                   onDelete:
-                      transitioning ||
+                      session.linkedAuthor != null ||
+                          transitioning ||
                           _deleting.contains(session.id) ||
                           (sync?.records[session.id]?.conflicting ?? false) ||
                           sync?.records[session.id] ==
@@ -293,7 +294,8 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                       ? null
                       : () => copyWorkoutToTemplate(context, access, session),
                   onEdit:
-                      transitioning ||
+                      session.linkedAuthor != null ||
+                          transitioning ||
                           _deleting.contains(session.id) ||
                           (sync?.records[session.id]?.editingBlocked ?? false)
                       ? null

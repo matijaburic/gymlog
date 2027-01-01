@@ -167,6 +167,47 @@ class WorkoutExercise {
   };
 }
 
+/// Immutable author and assignment identity of a client-authored result.
+/// Legacy workouts remain unattributed; do not infer an actor from ownership.
+typedef LinkedWorkoutAuthor = ({
+  String trainerUid,
+  String clientId,
+  String clientUid,
+  String assignmentId,
+  String dayId,
+});
+
+final _linkedRecordId = RegExp(r'^[0-9a-f]{32}$');
+LinkedWorkoutAuthor readLinkedWorkoutAuthor(Map<String, Object?> data) {
+  const keys = {'trainerUid', 'clientId', 'clientUid', 'assignmentId', 'dayId'};
+  if (data.length != keys.length ||
+      !data.keys.every(keys.contains) ||
+      data.values.any((v) => v is! String || v.isEmpty) ||
+      data['trainerUid'] == data['clientUid'] ||
+      ![
+        'clientId',
+        'assignmentId',
+        'dayId',
+      ].every((k) => _linkedRecordId.hasMatch(data[k]! as String))) {
+    throw const FormatException('Invalid linked workout author');
+  }
+  return (
+    trainerUid: data['trainerUid']! as String,
+    clientId: data['clientId']! as String,
+    clientUid: data['clientUid']! as String,
+    assignmentId: data['assignmentId']! as String,
+    dayId: data['dayId']! as String,
+  );
+}
+
+Map<String, Object?> linkedWorkoutAuthorMap(LinkedWorkoutAuthor a) => {
+  'trainerUid': a.trainerUid,
+  'clientId': a.clientId,
+  'clientUid': a.clientUid,
+  'assignmentId': a.assignmentId,
+  'dayId': a.dayId,
+};
+
 class WorkoutSession {
   WorkoutSession({
     required this.id,
@@ -176,6 +217,7 @@ class WorkoutSession {
     this.notes,
     this.editRevision = 0,
     this.originalWorkout,
+    this.linkedAuthor,
   }) : exercises = List.unmodifiable(exercises);
 
   final String id;
@@ -188,6 +230,7 @@ class WorkoutSession {
   /// retained on subsequent versions, including original import provenance.
   final int editRevision;
   final WorkoutSession? originalWorkout;
+  final LinkedWorkoutAuthor? linkedAuthor;
 
   factory WorkoutSession.fromMap(Map<String, Object?> map) => WorkoutSession(
     id: map['id'] as String,
@@ -203,6 +246,9 @@ class WorkoutSession {
       null => null,
     },
     notes: map['notes'] as String?,
+    linkedAuthor: map['linkedAuthor'] == null
+        ? null
+        : readLinkedWorkoutAuthor(map['linkedAuthor'] as Map<String, Object?>),
     editRevision: map['editRevision'] as int? ?? 0,
     originalWorkout: map['originalWorkout'] == null
         ? null
@@ -232,6 +278,8 @@ class WorkoutSession {
 
   Map<String, Object?> toMap() => {
     ...contentMap(),
+    if (linkedAuthor case final author?)
+      'linkedAuthor': linkedWorkoutAuthorMap(author),
     if (editRevision != 0) 'editRevision': editRevision,
     if (originalWorkout != null) 'originalWorkout': originalWorkout!.toMap(),
   };

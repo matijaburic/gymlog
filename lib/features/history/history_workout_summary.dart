@@ -52,6 +52,7 @@ class HistoryWorkoutSummary extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (session.linkedAuthor != null) const Text('Upisao klijent'),
         if (_visibleNote(session.notes) case final note?) Text(note),
         for (final exercise in session.exercises) ...[
           const Divider(),

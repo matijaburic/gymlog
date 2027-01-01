@@ -891,10 +891,11 @@ test('plan sync is default-off, owner-scoped, bounded CAS; assignments immutable
   } finally { await env.clearFirestore(); }
 });
 
-test('linked execution foundation requires current consent and reciprocal immutable assignment-day bindings', async () => {
+test('linked execution requires current consent, reciprocal immutable bindings and one canonical v6 result', async () => {
   const a = clients.A, b = clients.B;
   const cid = 'a1'.repeat(16), aid = 'a2'.repeat(16), invite = 'a3'.repeat(16);
   const day = 'a4'.repeat(16), wid = 'a5'.repeat(16), day2 = 'a6'.repeat(16), wid2 = 'a7'.repeat(16);
+  const day3='a8'.repeat(16),wid3='a9'.repeat(16),day4='aa'.repeat(16),wid4='ab'.repeat(16);
   const role = db => doc(db,'trainerProfiles','A');
   const roster = db => doc(role(db),'clients',cid);
   const subject = db => doc(role(db),'coachingSubjects',cid);
@@ -904,6 +905,10 @@ test('linked execution foundation requires current consent and reciprocal immuta
   const consent = (db,i = invite) => doc(subject(db),'executionConsents',i);
   const history = (db,w = wid) => doc(subject(db),'workouts',w);
   const now = serverTimestamp;
+  const v6 = (d=day,w=wid,changes={},inner={}) => {
+    const {serverCreatedAt,...actual}=workout('A',w,inner);
+    return {schemaVersion:6,ownerUid:'A',clientId:cid,id:w,completedAtMs:actual.completedAtMs,recordedByUid:'B',recordedByRole:'client',assignmentId:aid,dayId:d,actual,serverCreatedAt:now(),...changes};
+  };
   const gate = (db,owner) => doc(db,'syncAccess',owner);
   const record = (d = day,w = wid,id = aid) => ({schemaVersion:1,trainerUid:'A',clientId:cid,
     assignmentId:id,dayId:d,workoutId:w,serverCreatedAt:now()});
@@ -959,11 +964,54 @@ test('linked execution foundation requires current consent and reciprocal immuta
     await assertSucceeds(getDoc(assignment(b)));
     await assertSucceeds(getDocs(query(collection(subject(b),'programAssignments'),limit(50))));
     await assertFails(getDocs(collection(subject(b),'programAssignments')));
+    await assertFails(getDoc(binding(b))); // compatibility rollout still off
+    await assertFails(getDoc(grant(b)));
+    await assertFails(setDoc(history(b),v6()));
+    await env.withSecurityRulesDisabled(async admin => {
+      await updateDoc(gate(admin.firestore(),'A'),{linkedWorkoutWrite:true,workoutDeletion:true,workoutEditing:true,fractionalRepetitions:true,advancedMeasurements:true});
+    });
+    await assertFails(getDoc(grant(b)));
+    await assertFails(setDoc(history(b),v6()));
+    await env.withSecurityRulesDisabled(async admin => {
+      await updateDoc(gate(admin.firestore(),'B'),{linkedWorkoutWrite:true});
+    });
     await assertSucceeds(getDoc(binding(b)));
     await assertSucceeds(getDoc(grant(b)));
     await assertFails(getDoc(assignment(clients.unverified)));
     await assertFails(getDoc(assignment(clients.unsigned)));
-    await assertFails(setDoc(history(b),workout('A',wid))); // actual writes are next slice
+    await assertFails(setDoc(history(b),workout('A',wid))); // never legacy trainer impersonation
+    await assertFails(setDoc(history(a),v6()));
+    await assertFails(setDoc(history(b),v6(day,wid,{recordedByUid:'A'})));
+    await assertFails(setDoc(history(b),v6(day,wid,{recordedByRole:'trainer'})));
+    await assertFails(setDoc(history(b),v6(day,wid,{clientId:wid2})));
+    await assertFails(setDoc(history(b),v6(day2,wid)));
+    await assertFails(setDoc(history(b,wid3),v6(day3,wid3)));
+    await assertFails(setDoc(completed(b,'B',wid),v6(day,wid,{ownerUid:'B'})));
+    await assertFails(setDoc(history(b),v6(day,wid,{}, {schemaVersion:2})));
+    await env.withSecurityRulesDisabled(async admin => {
+      await updateDoc(gate(admin.firestore(),'B'),{fractionalRepetitions:true,advancedMeasurements:true});
+    });
+    const fractional=workout('A',wid).exercises;
+    fractional[0].sets[0].repetitions=7.5;
+    await assertSucceeds(setDoc(history(b),v6(day,wid,{}, {schemaVersion:2,exercises:fractional})));
+    const confirmed=(await getDoc(history(a))).data();
+    assert.equal(confirmed.schemaVersion,6);
+    assert.equal(confirmed.recordedByUid,'B');
+    assert.equal(confirmed.actual.exercises[0].sets[0].repetitions,7.5);
+    await assertFails(setDoc(history(b),v6()));
+    await assertFails(setDoc(history(a),workout('A',wid)));
+    await assertFails(setDoc(history(a),{schemaVersion:4,ownerUid:'A',id:wid,completedAtMs:confirmed.completedAtMs,serverDeletedAt:now()}));
+    await assertFails(updateDoc(history(b),{recordedByUid:'A'}));
+    await assertFails(deleteDoc(history(a)));
+    await assertSucceeds(pair(a,day2,wid2));
+    await assertFails(setDoc(history(b,wid2),v6(day2,wid2))); // trainer already won
+    await assertSucceeds(pair(a,day3,wid3));
+    const race=await Promise.allSettled([setDoc(history(a,wid3),workout('A',wid3)),setDoc(history(b,wid3),v6(day3,wid3))]);
+    assert.equal(race.filter(r=>r.status==='fulfilled').length,1);
+    assert.ok([1,6].includes((await getDoc(history(b,wid3))).data().schemaVersion));
+    await assertSucceeds(pair(a,day4,wid4));
+    await assertSucceeds(setDoc(history(a,wid4),{schemaVersion:4,ownerUid:'A',id:wid4,completedAtMs:1710000000020,serverDeletedAt:now()}));
+    await assertFails(setDoc(history(b,wid4),v6(day4,wid4))); // tombstone reserves ID
     await assertFails(updateDoc(assignment(b),{payload:'changed'}));
     await assertFails(updateDoc(consent(a),{enabled:false,updatedAt:now()}));
     await assertSucceeds(updateDoc(consent(b),{enabled:false,updatedAt:now()}));
@@ -988,5 +1036,6 @@ test('linked execution foundation requires current consent and reciprocal immuta
     await assertFails(getDoc(assignment(a)));
     await assertFails(getDoc(grant(b)));
     await assertSucceeds(getDoc(history(b,wid2)));
+    assert.equal((await getDoc(history(b))).data().recordedByUid,'B');
   } finally { await env.clearFirestore(); }
 });

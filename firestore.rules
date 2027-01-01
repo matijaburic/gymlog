@@ -436,6 +436,59 @@ service cloud.firestore {
       return planSyncEnabled(uid) && linkedExecutionGate(uid) && coachingAllowed(uid,clientId);
     }
 
+    // Separately enable only after compatible readers have been deployed.
+    function linkedWriteGate(uid) {
+      return get(/databases/$(database)/documents/syncAccess/$(uid)).data.get('linkedWorkoutWrite', false) == true;
+    }
+
+    function linkedMeasurementGate(access, version) {
+      return version == 1 || ((version == 2 || version == 3)
+        && access.get('fractionalRepetitions', false) == true
+        && (version != 3 || access.get('advancedMeasurements', false) == true));
+    }
+
+    // Keep this authorization in one bounded expression path. Reusing the
+    // general linked-reader and trainer-create validators together exceeds
+    // the Firestore 1,000-expression budget for actual v6 writes.
+    function linkedResultAuthorization(d, uid, clientId, sessionId) {
+      let coach = get(/databases/$(database)/documents/syncAccess/$(uid)).data;
+      let actor = get(/databases/$(database)/documents/syncAccess/$(request.auth.uid)).data;
+      let subject = get(subjectPath(uid,clientId)).data;
+      let role = get(/databases/$(database)/documents/trainerProfiles/$(uid)).data;
+      let roster = get(/databases/$(database)/documents/trainerProfiles/$(uid)/clients/$(clientId)).data;
+      let c = get(executionConsentPath(uid,clientId,subject.inviteId)).data;
+      let f = get(assignmentDayPath(uid,clientId,d.assignmentId,d.dayId)).data;
+      let r = get(dayGrantPath(uid,clientId,sessionId)).data;
+      return verifiedOwner(request.auth.uid) && coach.enabled == true && actor.enabled == true
+        && coach.get('trainerRoster',false) == true && coach.get('coachingWorkspace',false) == true
+        && coach.get('coachingLink',false) == true && actor.get('coachingLink',false) == true
+        && coach.get('planSync',false) == true
+        && coach.get('linkedExecution',false) == true && actor.get('linkedExecution',false) == true
+        && coach.get('linkedWorkoutWrite',false) == true && actor.get('linkedWorkoutWrite',false) == true
+        && role.schemaVersion == 1 && role.ownerUid == uid && role.role == 'trainer'
+        && roster.schemaVersion == 1 && roster.trainerUid == uid && roster.id == clientId && roster.archived == false
+        && validLinkedSubject(subject,uid,clientId) && subject.state == 'linked' && subject.linkedUid == request.auth.uid
+        && consentIdentity(c,uid,clientId,subject.inviteId,request.auth.uid) && c.enabled == true
+        && bindingIdentity(f,uid,clientId,d.assignmentId,d.dayId,sessionId) && f == r
+        && linkedMeasurementGate(coach,d.actual.schemaVersion) && linkedMeasurementGate(actor,d.actual.schemaVersion);
+    }
+
+    function validLinkedResult(uid, clientId, sessionId) {
+      let d = request.resource.data;
+      let fields = ['schemaVersion','ownerUid','clientId','id','completedAtMs','recordedByUid','recordedByRole','assignmentId','dayId','actual','serverCreatedAt'];
+      return d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+        && d.schemaVersion is int && d.schemaVersion == 6
+        && d.ownerUid == uid && d.clientId == clientId && d.id == sessionId
+        && sessionId.matches('^[0-9a-f]{32}$')
+        && d.recordedByUid == request.auth.uid && d.recordedByUid != uid && d.recordedByRole == 'client'
+        && d.assignmentId is string && d.assignmentId.matches('^[0-9a-f]{32}$')
+        && d.dayId is string && d.dayId.matches('^[0-9a-f]{32}$')
+        && validEditContent(d.actual,uid,sessionId)
+        && d.completedAtMs == d.actual.completedAtMs
+        && d.serverCreatedAt == request.time
+        && linkedResultAuthorization(d,uid,clientId,sessionId);
+    }
+
     function planSyncEnabled(uid) {
       return admitted(uid)
         && get(/databases/$(database)/documents/syncAccess/$(uid)).data.get('planSync', false) == true;
@@ -559,7 +612,8 @@ service cloud.firestore {
           allow create: if planSyncEnabled(uid) && coachingAllowed(uid, clientId)
             && validPlan(uid,id,'assignment') && request.resource.data.revision == 1;
           match /days/{dayId} {
-            allow get: if mayPublishBinding(uid,clientId) || linkedPlanReader(uid,clientId);
+            allow get: if mayPublishBinding(uid,clientId) || (linkedPlanReader(uid,clientId)
+              && linkedWriteGate(uid) && linkedWriteGate(request.auth.uid));
             allow create: if mayPublishBinding(uid,clientId)
               && bindingIdentity(request.resource.data,uid,clientId,id,dayId,request.resource.data.workoutId)
               && immutableAssignmentExists(uid,clientId,id)
@@ -569,7 +623,8 @@ service cloud.firestore {
         }
 
         match /assignedDayGrants/{workoutId} {
-          allow get: if mayPublishBinding(uid,clientId) || linkedPlanReader(uid,clientId);
+          allow get: if mayPublishBinding(uid,clientId) || (linkedPlanReader(uid,clientId)
+              && linkedWriteGate(uid) && linkedWriteGate(request.auth.uid));
           allow create: if mayPublishBinding(uid,clientId)
             && bindingIdentity(request.resource.data,uid,clientId,request.resource.data.assignmentId,request.resource.data.dayId,workoutId)
             && immutableAssignmentExists(uid,clientId,request.resource.data.assignmentId)
@@ -583,7 +638,9 @@ service cloud.firestore {
           // Route exact wire versions before evaluating their validators.
           // This avoids spending the Rules expression budget on irrelevant
           // edit/deletion branches for the same operation.
-          allow create: if coachingAllowed(uid, clientId)
+          allow create: if request.resource.data.schemaVersion == 6
+            ? (request.auth != null && validLinkedResult(uid,clientId,sessionId))
+            : (coachingAllowed(uid, clientId)
             && (request.resource.data.schemaVersion in [1, 2, 3]
               ? validWorkout(uid, sessionId)
               : (request.resource.data.schemaVersion == 4
@@ -592,7 +649,7 @@ service cloud.firestore {
                   && editingEnabled(uid) && validEdit(uid, sessionId)
                   && request.resource.data.revision == 1
                   && request.resource.data.serverCreatedAt == request.time
-                  && gatedMeasurementVersion(uid, request.resource.data.original.schemaVersion)));
+                  && gatedMeasurementVersion(uid, request.resource.data.original.schemaVersion))));
           allow update: if coachingAllowed(uid, clientId)
             && (request.resource.data.schemaVersion == 4
               ? deletionEnabled(uid) && validDeletion(uid, sessionId)
