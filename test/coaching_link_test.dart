@@ -116,12 +116,17 @@ void main() {
       await tapVisible(tester, find.text('Dopusti'));
       expect(auth.executionConsent, isTrue);
       expect(find.text('Synthetic assigned plan'), findsOneWidget);
+      auth.failPlanRead = true;
+      await tapVisible(tester, find.text('Osvježi programe'));
+      expect(find.text('Synthetic assigned plan'), findsNothing);
+      expect(find.text('Nema dodijeljenih programa.'), findsNothing);
       await tapVisible(
         tester,
         find.text('Opozovi dopuštenje za samostalno treniranje'),
       );
       expect(auth.executionConsent, isFalse);
       expect(find.text('Synthetic assigned plan'), findsNothing);
+      auth.failPlanRead = false;
       await tapVisible(tester, find.text('Dopusti samostalno treniranje'));
       await tapVisible(tester, find.text('Dopusti'));
       expect(find.text('Synthetic assigned plan'), findsOneWidget);
@@ -295,6 +300,7 @@ class _LinkAccounts extends FakeAccounts
     implements CoachingLinkSource, TrainerRosterSource, LinkedProgramSource {
   bool executionAvailable = false;
   bool executionConsent = false;
+  bool failPlanRead = false;
   void _executionCheck(
     String actor,
     CoachingMembership membership,
@@ -362,7 +368,7 @@ class _LinkAccounts extends FakeAccounts
     void Function() check,
   ) async {
     final access = await linkedPlanAccess(clientUid, membership, check);
-    if (!access.available || !access.consented) {
+    if (!access.available || !access.consented || failPlanRead) {
       throw const BackendFailure(BackendFailureKind.access);
     }
     return [_syntheticAssignment()];

@@ -29,7 +29,7 @@ class _LinkedProgramDialogState extends ConsumerState<LinkedProgramDialog>
     with WidgetsBindingObserver {
   LinkedPlanAccess? _permission;
   List<AssignedProgram> _assignments = const [];
-  bool _busy = false, _retired = false;
+  bool _busy = false, _retired = false, _loaded = false;
   String? _message;
   int _generation = 0;
 
@@ -82,6 +82,7 @@ class _LinkedProgramDialogState extends ConsumerState<LinkedProgramDialog>
       _message = null;
       _assignments = const [];
       _permission = null;
+      _loaded = false;
     });
     try {
       check();
@@ -101,6 +102,9 @@ class _LinkedProgramDialogState extends ConsumerState<LinkedProgramDialog>
         check,
       );
       check();
+      // A trainer-side plan denial must not hide an independently verified
+      // client-owned consent control. Never keep its failed plan snapshot.
+      setState(() => _permission = permission);
       final assignments = permission.available && permission.consented
           ? await widget.source.readLinkedPrograms(
               uid,
@@ -112,6 +116,7 @@ class _LinkedProgramDialogState extends ConsumerState<LinkedProgramDialog>
       setState(() {
         _permission = permission;
         _assignments = assignments;
+        _loaded = true;
       });
     } on SyncCancelled {
       return;
@@ -206,6 +211,7 @@ class _LinkedProgramDialogState extends ConsumerState<LinkedProgramDialog>
                         const Text('Samostalno treniranje još nije dostupno.'),
                       if (permission.available &&
                           permission.consented &&
+                          _loaded &&
                           _assignments.isEmpty)
                         const Text('Nema dodijeljenih programa.'),
                       for (final assignment in _assignments)
