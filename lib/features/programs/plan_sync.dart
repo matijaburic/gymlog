@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import '../../core/backend.dart';
 import '../workout/storage/workout_store.dart';
-import '../workout/workout_session.dart';
+import '../workout/workout_repository.dart';
 import 'training_program.dart';
 import 'workout_template.dart';
 
