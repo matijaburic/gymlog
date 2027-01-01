@@ -474,3 +474,8 @@ deleted or migrated destructively; unknown cloud data is rejected. Emulator
 rules and unit tests required, plus the synthetic debug-only Android/Web
 round trip. No linked-client reads/writes before #77 design review. No
 production rollout or release before owner approval.
+
+Independent review correction: persist an exact-scope denial barrier and
+route authoritative account/subject failures to existing activation retirement.
+Verify denial, offline retry, provider recreation, account/subject switch,
+server reauthorization and separate ordinary rollout-disable behavior.

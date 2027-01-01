@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/backend.dart';
+
 import '../sync/account_controller.dart';
 import '../sync/workout_sync.dart';
 import '../trainer/trainer_panel.dart';
@@ -71,6 +73,19 @@ final programStoreProvider = Provider.autoDispose
       final library = factory(libraryKey);
       final client = clientKey == null ? null : factory(clientKey);
       final source = backend.accounts;
+      final controller = ref.read(accountProvider.notifier);
+      Future<void> authorizationFailed(BackendFailure error) async {
+        if (!ref.mounted || access.closed) return;
+        if (error is PlanAccountDenied ||
+            error.kind == BackendFailureKind.session) {
+          await controller.onSyncAuthorizationFailure(parent!, error.kind);
+        } else if (subject != null) {
+          ref.read(coachingWorkspaceProvider.notifier).revoke(access);
+        }
+        // A program-only role denial in personal space leaves unrelated
+        // account history intact; the per-library denial marker blocks plans.
+      }
+
       return ProgramStore(
         library,
         client,
@@ -84,6 +99,7 @@ final programStoreProvider = Provider.autoDispose
                 PlanScope(uid, PlanCollection.program),
                 source as PlanCloudSource,
                 check,
+                authorizationFailed: authorizationFailed,
                 canAttempt: () =>
                     ref.read(accountProvider).status ==
                     AccountStatus.authorized,
@@ -100,6 +116,7 @@ final programStoreProvider = Provider.autoDispose
                 ),
                 source as PlanCloudSource,
                 check,
+                authorizationFailed: authorizationFailed,
                 canAttempt: () =>
                     ref.read(accountProvider).status ==
                     AccountStatus.authorized,
@@ -168,7 +185,9 @@ class ProgramStore {
     check();
     await librarySync?.reconcile();
     check();
+    await librarySync?.ensureLocalAccess();
     final rows = await library.readRecords();
+    await librarySync?.ensureLocalAccess();
     check();
     final result = <TrainingProgram>[];
     for (final item in rows.entries) {
@@ -186,7 +205,9 @@ class ProgramStore {
     if (client == null) return const [];
     await clientSync?.reconcile();
     check();
+    await clientSync?.ensureLocalAccess();
     final rows = await client!.readRecords();
+    await clientSync?.ensureLocalAccess();
     check();
     final result = <AssignedProgram>[];
     for (final item in rows.entries) {
@@ -203,7 +224,9 @@ class ProgramStore {
 
   Future<void> save(TrainingProgram next, {TrainingProgram? expected}) async {
     check();
+    await librarySync?.ensureLocalAccess();
     final rows = await library.readRecords();
+    await librarySync?.ensureLocalAccess();
     check();
     final old = rows[next.id];
     // Cloud restoration canonicalizes map keys; compare decoded model values.
@@ -235,6 +258,7 @@ class ProgramStore {
     if (client == null || clientId == null) {
       throw const SyncCancelled();
     }
+    await clientSync?.ensureLocalAccess();
     // Refuse stale drafts; assign an exact currently saved program snapshot.
     final saved = (await programs())
         .where((p) => p.id == program.id)
@@ -252,6 +276,7 @@ class ProgramStore {
       ),
       workoutIds: {for (final day in program.days) day.id: newWorkoutId()},
     );
+    await clientSync?.ensureLocalAccess();
     check();
     if (!await client!.applyRecords({
       assigned.id: (

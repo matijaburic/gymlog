@@ -47,6 +47,7 @@ final templateStoreProvider = Provider.autoDispose
       final store = factory(key);
       final source = backend?.accounts;
       final uid = access?.uid;
+      final controller = ref.read(accountProvider.notifier);
       final sync = uid != null && source is PlanCloudSource
           ? PlanSync(
               store,
@@ -54,6 +55,14 @@ final templateStoreProvider = Provider.autoDispose
               PlanScope(uid, PlanCollection.template),
               source as PlanCloudSource,
               check,
+              authorizationFailed: (error) async {
+                if (ref.mounted && personal != null && !personal.closed) {
+                  await controller.onSyncAuthorizationFailure(
+                    personal,
+                    error.kind,
+                  );
+                }
+              },
               canAttempt: () =>
                   ref.read(accountProvider).status == AccountStatus.authorized,
             )
@@ -106,7 +115,9 @@ class TemplateStore {
     check();
     await sync?.reconcile();
     check();
+    await sync?.ensureLocalAccess();
     final rows = await store.readRecords();
+    await sync?.ensureLocalAccess();
     check();
     return [for (final entry in rows.entries) _decode(entry.key, entry.value)]
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
@@ -116,7 +127,9 @@ class TemplateStore {
   /// archived or missing entry before starting an actual workout.
   Future<void> requireCurrent(WorkoutTemplate expected) async {
     check();
+    await sync?.ensureLocalAccess();
     final row = (await store.readRecords())[expected.id];
+    await sync?.ensureLocalAccess();
     check();
     if (expected.archived ||
         row == null ||
@@ -129,7 +142,9 @@ class TemplateStore {
   Future<void> save(WorkoutTemplate next, {WorkoutTemplate? expected}) async {
     check();
     if (expected != null && expected.id != next.id) throw const StaleWorkout();
+    await sync?.ensureLocalAccess();
     final rows = await store.readRecords();
+    await sync?.ensureLocalAccess();
     check();
     final old = rows[next.id];
     if (expected == null

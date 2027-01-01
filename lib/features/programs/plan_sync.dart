@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../../core/backend.dart';
 import '../workout/storage/workout_store.dart';
+import '../workout/workout_session.dart';
 import 'training_program.dart';
 import 'workout_template.dart';
 
@@ -45,6 +46,19 @@ abstract interface class PlanCloudSource {
     required String payload,
     required void Function() check,
   });
+}
+
+/// Rollout being disabled is not an authoritative access denial.
+class CloudPlanDisabled implements Exception {
+  const CloudPlanDisabled();
+}
+
+class PlanAccessBlocked extends BackendFailure {
+  const PlanAccessBlocked() : super(BackendFailureKind.access);
+}
+
+class PlanAccountDenied extends BackendFailure {
+  const PlanAccountDenied() : super(BackendFailureKind.access);
 }
 
 class CloudPlanConflict implements Exception {
@@ -128,9 +142,51 @@ class PlanSync {
     this.source,
     this.check, {
     this.canAttempt,
+    this.authorizationFailed,
   });
 
   final bool Function()? canAttempt;
+  final Future<void> Function(BackendFailure)? authorizationFailed;
+
+  // Reserved metadata row cannot collide with a valid plan ID. Existing
+  // mirror/local plan bytes are kept unchanged. A unique denial token avoids
+  // clearing a newer denial with an earlier successful request.
+  static const _denialKey = '@authorization';
+  bool _denied = false;
+
+  bool _isDenied(StoredWorkout? row) =>
+      row != null &&
+      (row.payload != 'allowed' ||
+          row.state != WorkoutSyncState.local ||
+          row.issue != null);
+
+  Future<void> ensureLocalAccess() async {
+    check();
+    final marker = (await mirror.readRecords())[_denialKey];
+    check();
+    if (_denied || _isDenied(marker)) {
+      throw const PlanAccessBlocked();
+    }
+  }
+
+  Future<void> _recordDenial() async {
+    _denied = true;
+    final token = _row('denied:${newWorkoutId()}');
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final old = (await mirror.readRecords())[_denialKey];
+      if (await mirror.applyRecords({
+        _denialKey: (expected: old, next: token),
+      })) {
+        return;
+      }
+    }
+    throw StateError('Plan denial could not be persisted');
+  }
+
+  Future<PlanSyncOutcome> _fallback(PlanSyncOutcome next) async {
+    await ensureLocalAccess();
+    return outcome = next;
+  }
 
   final SyncWorkoutStore local;
   final SyncWorkoutStore mirror;
@@ -203,10 +259,25 @@ class PlanSync {
 
   Future<PlanSyncOutcome> _run() async {
     try {
-      if (canAttempt?.call() == false) return outcome = PlanSyncOutcome.pending;
+      final marker = (await mirror.readRecords())[_denialKey];
+      check();
+      if (canAttempt?.call() == false) {
+        return await _fallback(PlanSyncOutcome.pending);
+      }
       final remoteRows = await source.readPlans(scope, check);
       check();
-      if (remoteRows == null) return outcome = PlanSyncOutcome.localOnly;
+      if (remoteRows == null) return await _fallback(PlanSyncOutcome.localOnly);
+      // Only a successful authoritative read of this exact collection may
+      // clear a previous denial. Disabled rollout or offline never clears it.
+      if (_isDenied(marker)) {
+        if (!await mirror.applyRecords({
+          _denialKey: (expected: marker, next: _row('allowed')),
+        })) {
+          throw const PlanAccessBlocked();
+        }
+      }
+      _denied = false;
+      await ensureLocalAccess();
       final remote = <String, CloudPlan>{};
       for (final record in remoteRows) {
         final valid = checkedCloudPlan(scope, record);
@@ -217,7 +288,8 @@ class PlanSync {
       }
       final locals = await local.readRecords();
       check();
-      final mirrors = await mirror.readRecords();
+      final mirrors = Map<String, StoredWorkout>.of(await mirror.readRecords())
+        ..remove(_denialKey);
       check();
       final ids = {...remote.keys, ...locals.keys, ...mirrors.keys};
       if (ids.length > maxPlanRows) {
@@ -282,6 +354,7 @@ class PlanSync {
             continue;
           }
           check();
+          await ensureLocalAccess();
           final saved = checkedCloudPlan(
             scope,
             await source.writePlan(
@@ -312,26 +385,36 @@ class PlanSync {
         pending = true;
       }
       check();
+      await ensureLocalAccess();
       return outcome = conflicted
           ? PlanSyncOutcome.conflict
           : pending
           ? PlanSyncOutcome.pending
           : PlanSyncOutcome.confirmed;
+    } on PlanAccessBlocked {
+      rethrow;
     } on BackendFailure catch (error) {
       check();
       if (error.kind == BackendFailureKind.access ||
           error.kind == BackendFailureKind.session) {
+        try {
+          await _recordDenial();
+        } finally {
+          await authorizationFailed?.call(error);
+        }
         rethrow;
       }
-      return outcome = PlanSyncOutcome.pending;
+      return await _fallback(PlanSyncOutcome.pending);
+    } on CloudPlanDisabled {
+      return await _fallback(PlanSyncOutcome.localOnly);
     } on FormatException {
       check();
-      return outcome = PlanSyncOutcome.conflict;
+      return await _fallback(PlanSyncOutcome.conflict);
     } catch (_) {
       // Re-check the activation before offering any local fallback; a stale
       // account or coaching subject must not continue displaying data.
       check();
-      return outcome = PlanSyncOutcome.pending;
+      return await _fallback(PlanSyncOutcome.pending);
     }
   }
 }
