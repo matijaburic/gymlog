@@ -16,6 +16,8 @@ import '../workout/workout_controller.dart';
 import '../workout/workout_session.dart';
 import 'history_workout_summary.dart';
 import '../trainer/trainer_feedback.dart';
+import '../trainer/personal_workout_share_dialog.dart';
+import '../trainer/personal_workout_sharing.dart';
 import '../trainer/trainer_feedback_dialog.dart';
 
 class HistoryScreen extends ConsumerStatefulWidget {
@@ -137,6 +139,19 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     if (access == null && ref.watch(backendBootstrapProvider).configured) {
       return WorkoutAccountGate(status: account.status);
     }
+    final shareTargets =
+        access != null && access.coaching == null && access.uid != null
+        ? ref.watch(personalShareTargetsProvider(access))
+        : null;
+    final canShare =
+        !((shareTargets?.isLoading) ?? false) &&
+        (shareTargets?.asData?.value.isNotEmpty ?? false);
+    final coachShares = access != null && access.coaching != null
+        ? ref.watch(sharedPersonalHistoryProvider(access))
+        : null;
+    final sharedRows = coachShares?.isLoading == true
+        ? const <SharedPersonalWorkout>[]
+        : coachShares?.asData?.value ?? const <SharedPersonalWorkout>[];
     final pending = ref.watch(workoutPendingDeletionsProvider);
     final pendingCount = pending.isLoading ? 0 : pending.asData?.value ?? 0;
     final transitioning = ref.watch(accountTransitionProvider) != null;
@@ -173,148 +188,210 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
               ),
             ],
           ),
-          data: (sessions) => Column(
-            key: ObjectKey(access),
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: OutlinedButton.icon(
-                  onPressed: transitioning
-                      ? null
-                      : () => showWorkoutImport(context, ref, access),
-                  icon: const Icon(Icons.upload_file),
-                  label: const Text('Uvezi treninge'),
-                ),
-              ),
-              if (sync != null &&
-                  (sync.recovery != RecoveryStatus.restored ||
-                      sessions.isEmpty))
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(recoveryLabel(sync.recovery)!),
-                  ),
-                ),
-              if (pendingCount > 0) ...[
-                Text('Treninzi koji čekaju brisanje u oblaku: $pendingCount'),
+          data: (sessions) {
+            final combined = combineSharedPersonalHistory(sessions, sharedRows);
+            return Column(
+              key: ObjectKey(access),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                 Align(
                   alignment: AlignmentDirectional.centerStart,
-                  child: TextButton(
+                  child: OutlinedButton.icon(
                     onPressed: transitioning
                         ? null
-                        : () => ref
-                              .read(workoutSyncProvider)
-                              ?.request(reconcile: true, deliberate: true),
-                    child: const Text('Ponovno sinkroniziraj brisanje'),
+                        : () => showWorkoutImport(context, ref, access),
+                    icon: const Icon(Icons.upload_file),
+                    label: const Text('Uvezi treninge'),
                   ),
                 ),
-              ],
-              if ((sync?.count(WorkoutSyncState.deletedQuarantined) ?? 0) > 0)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    'Obrisani treninzi sa spornim lokalnim podacima više se ne prikazuju. Sporni podaci su zaštićeni i ne sinkroniziraju se.',
-                  ),
-                ),
-              if ((sync?.count(WorkoutSyncState.editPending) ?? 0) > 0) ...[
-                const Text('Izmjene treninga čekaju sinkronizaciju u oblaku.'),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: TextButton(
+                if (shareTargets?.hasError == true)
+                  TextButton(
                     onPressed: transitioning
                         ? null
-                        : () => ref
-                              .read(workoutSyncProvider)
-                              ?.request(reconcile: true, deliberate: true),
-                    child: const Text('Ponovno sinkroniziraj izmjene'),
+                        : () => ref.invalidate(
+                            personalShareTargetsProvider(access!),
+                          ),
+                    child: const Text('Ponovno učitaj trenere za dijeljenje'),
                   ),
-                ),
+                if (canShare && sessions.isNotEmpty)
+                  OutlinedButton.icon(
+                    onPressed: transitioning
+                        ? null
+                        : () => showPersonalWorkoutSharing(
+                            context,
+                            access!,
+                            sessions,
+                          ),
+                    icon: const Icon(Icons.share_outlined),
+                    label: const Text('Podijeli postojeće treninge'),
+                  ),
+                if (coachShares != null) ...[
+                  if (coachShares.isLoading) const LinearProgressIndicator(),
+                  if (coachShares.hasError)
+                    const Text(
+                      'Podijeljeni treninzi klijenta trenutno nisu dostupni.',
+                    ),
+                  TextButton(
+                    onPressed: transitioning
+                        ? null
+                        : () => ref.invalidate(
+                            sharedPersonalHistoryProvider(access!),
+                          ),
+                    child: const Text('Osvježi podijeljene treninge'),
+                  ),
+                ],
+                if (sync != null &&
+                    (sync.recovery != RecoveryStatus.restored ||
+                        sessions.isEmpty))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(recoveryLabel(sync.recovery)!),
+                    ),
+                  ),
+                if (pendingCount > 0) ...[
+                  Text('Treninzi koji čekaju brisanje u oblaku: $pendingCount'),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton(
+                      onPressed: transitioning
+                          ? null
+                          : () => ref
+                                .read(workoutSyncProvider)
+                                ?.request(reconcile: true, deliberate: true),
+                      child: const Text('Ponovno sinkroniziraj brisanje'),
+                    ),
+                  ),
+                ],
+                if ((sync?.count(WorkoutSyncState.deletedQuarantined) ?? 0) > 0)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      'Obrisani treninzi sa spornim lokalnim podacima više se ne prikazuju. Sporni podaci su zaštićeni i ne sinkroniziraju se.',
+                    ),
+                  ),
+                if ((sync?.count(WorkoutSyncState.editPending) ?? 0) > 0) ...[
+                  const Text(
+                    'Izmjene treninga čekaju sinkronizaciju u oblaku.',
+                  ),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton(
+                      onPressed: transitioning
+                          ? null
+                          : () => ref
+                                .read(workoutSyncProvider)
+                                ?.request(reconcile: true, deliberate: true),
+                      child: const Text('Ponovno sinkroniziraj izmjene'),
+                    ),
+                  ),
+                ],
+                if ((sync?.count(WorkoutSyncState.editConflict) ?? 0) > 0)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      'Neke izmjene nisu sinkronizirane zbog sukoba podataka. Obje verzije su sačuvane; takvi zapisi se ne koriste za napredak ni prethodne rezultate.',
+                    ),
+                  ),
+                if (sync?.deletionConflicts.isNotEmpty ?? false)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      'Neki treninzi nisu obrisani zbog sukoba podataka. Podaci su sačuvani.',
+                    ),
+                  ),
+                if (sync?.deferredFractional.isNotEmpty ?? false)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 12),
+                    child: Text(fractionalSyncWaitingLabel),
+                  ),
+                if (sync?.deferredAdvanced.isNotEmpty ?? false)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 12),
+                    child: Text(advancedSyncWaitingLabel),
+                  ),
+                if (sync?.recovery == RecoveryStatus.incomplete)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton(
+                      onPressed: () => ref
+                          .read(workoutSyncProvider)
+                          ?.request(reconcile: true, deliberate: true),
+                      child: const Text('Pokušaj ponovno'),
+                    ),
+                  ),
+                if (combined.isEmpty &&
+                    (sync == null || sync.recovery == RecoveryStatus.restored))
+                  EmptyPanel(
+                    icon: Destination.history.icon,
+                    title: 'Još nema treninga',
+                    message: 'Ovdje ćeš moći pregledati sve završene treninge.',
+                  ),
+                for (final session in combined)
+                  if (isSharedPersonalView(session))
+                    _SessionCard(
+                      key: ValueKey(session.id),
+                      session: session,
+                      sharedPersonal: true,
+                    )
+                  else
+                    _SessionCard(
+                      key: ValueKey(session.id),
+                      session: session,
+                      status: sync?.records[session.id],
+                      onShare:
+                          canShare &&
+                              !transitioning &&
+                              !_deleting.contains(session.id)
+                          ? () => showPersonalWorkoutSharing(context, access!, [
+                              session,
+                            ])
+                          : null,
+                      onFeedback:
+                          access?.coaching != null &&
+                              !transitioning &&
+                              account.status == AccountStatus.authorized &&
+                              ref
+                                      .read(backendBootstrapProvider)
+                                      .backend
+                                      ?.accounts
+                                  is TrainerFeedbackSource &&
+                              sync?.records[session.id] ==
+                                  WorkoutSyncState.confirmed
+                          ? () => openTrainerFeedback(context, access!, session)
+                          : null,
+                      onDelete:
+                          session.linkedAuthor != null ||
+                              transitioning ||
+                              _deleting.contains(session.id) ||
+                              (sync?.records[session.id]?.conflicting ??
+                                  false) ||
+                              sync?.records[session.id] ==
+                                  WorkoutSyncState.editPending
+                          ? null
+                          : () => _delete(session, access),
+                      onCopy:
+                          transitioning ||
+                              _deleting.contains(session.id) ||
+                              (sync?.records[session.id]?.editingBlocked ??
+                                  false) ||
+                              session.exercises.isEmpty
+                          ? null
+                          : () =>
+                                copyWorkoutToTemplate(context, access, session),
+                      onEdit:
+                          session.linkedAuthor != null ||
+                              transitioning ||
+                              _deleting.contains(session.id) ||
+                              (sync?.records[session.id]?.editingBlocked ??
+                                  false)
+                          ? null
+                          : () => _edit(session, access),
+                    ),
               ],
-              if ((sync?.count(WorkoutSyncState.editConflict) ?? 0) > 0)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    'Neke izmjene nisu sinkronizirane zbog sukoba podataka. Obje verzije su sačuvane; takvi zapisi se ne koriste za napredak ni prethodne rezultate.',
-                  ),
-                ),
-              if (sync?.deletionConflicts.isNotEmpty ?? false)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    'Neki treninzi nisu obrisani zbog sukoba podataka. Podaci su sačuvani.',
-                  ),
-                ),
-              if (sync?.deferredFractional.isNotEmpty ?? false)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 12),
-                  child: Text(fractionalSyncWaitingLabel),
-                ),
-              if (sync?.deferredAdvanced.isNotEmpty ?? false)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 12),
-                  child: Text(advancedSyncWaitingLabel),
-                ),
-              if (sync?.recovery == RecoveryStatus.incomplete)
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: TextButton(
-                    onPressed: () => ref
-                        .read(workoutSyncProvider)
-                        ?.request(reconcile: true, deliberate: true),
-                    child: const Text('Pokušaj ponovno'),
-                  ),
-                ),
-              if (sessions.isEmpty &&
-                  (sync == null || sync.recovery == RecoveryStatus.restored))
-                EmptyPanel(
-                  icon: Destination.history.icon,
-                  title: 'Još nema treninga',
-                  message: 'Ovdje ćeš moći pregledati sve završene treninge.',
-                ),
-              for (final session in sessions)
-                _SessionCard(
-                  key: ValueKey(session.id),
-                  session: session,
-                  status: sync?.records[session.id],
-                  onFeedback:
-                      access?.coaching != null &&
-                          !transitioning &&
-                          account.status == AccountStatus.authorized &&
-                          ref.read(backendBootstrapProvider).backend?.accounts
-                              is TrainerFeedbackSource &&
-                          sync?.records[session.id] ==
-                              WorkoutSyncState.confirmed
-                      ? () => openTrainerFeedback(context, access!, session)
-                      : null,
-                  onDelete:
-                      session.linkedAuthor != null ||
-                          transitioning ||
-                          _deleting.contains(session.id) ||
-                          (sync?.records[session.id]?.conflicting ?? false) ||
-                          sync?.records[session.id] ==
-                              WorkoutSyncState.editPending
-                      ? null
-                      : () => _delete(session, access),
-                  onCopy:
-                      transitioning ||
-                          _deleting.contains(session.id) ||
-                          (sync?.records[session.id]?.editingBlocked ??
-                              false) ||
-                          session.exercises.isEmpty
-                      ? null
-                      : () => copyWorkoutToTemplate(context, access, session),
-                  onEdit:
-                      session.linkedAuthor != null ||
-                          transitioning ||
-                          _deleting.contains(session.id) ||
-                          (sync?.records[session.id]?.editingBlocked ?? false)
-                      ? null
-                      : () => _edit(session, access),
-                ),
-            ],
-          ),
+            );
+          },
         );
   }
 }
@@ -328,6 +405,8 @@ class _SessionCard extends StatelessWidget {
     this.onEdit,
     this.onCopy,
     this.onFeedback,
+    this.onShare,
+    this.sharedPersonal = false,
   });
 
   final WorkoutSession session;
@@ -336,6 +415,8 @@ class _SessionCard extends StatelessWidget {
   final VoidCallback? onEdit;
   final VoidCallback? onCopy;
   final VoidCallback? onFeedback;
+  final VoidCallback? onShare;
+  final bool sharedPersonal;
 
   @override
   Widget build(BuildContext context) {
@@ -348,45 +429,57 @@ class _SessionCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: ExpansionTile(
         title: Text(locale.formatFullDate(completed)),
-        subtitle: status == null ? null : Text(workoutSyncLabel(status!)),
+        subtitle: sharedPersonal
+            ? const Text('Podijelio klijent')
+            : status == null
+            ? null
+            : Text(workoutSyncLabel(status!)),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           HistoryWorkoutSummary(session: session),
-          const Divider(),
-          if (onFeedback != null)
+          if (!sharedPersonal) ...[
+            const Divider(),
+            if (onShare != null)
+              TextButton.icon(
+                onPressed: onShare,
+                icon: const Icon(Icons.share_outlined),
+                label: const Text('Dijeljenje s trenerom'),
+              ),
+            if (onFeedback != null)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  onPressed: onFeedback,
+                  icon: const Icon(Icons.chat_bubble_outline),
+                  label: const Text('Povratne informacije'),
+                ),
+              ),
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: TextButton.icon(
-                onPressed: onFeedback,
-                icon: const Icon(Icons.chat_bubble_outline),
-                label: const Text('Povratne informacije'),
+                onPressed: onCopy,
+                icon: const Icon(Icons.copy),
+                label: const Text('Spremi kao predložak'),
               ),
             ),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              onPressed: onCopy,
-              icon: const Icon(Icons.copy),
-              label: const Text('Spremi kao predložak'),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: onEdit,
+                icon: const Icon(Icons.edit_outlined),
+                label: const Text('Uredi trening'),
+              ),
             ),
-          ),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              onPressed: onEdit,
-              icon: const Icon(Icons.edit_outlined),
-              label: const Text('Uredi trening'),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: onDelete,
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('Izbriši trening'),
+              ),
             ),
-          ),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              onPressed: onDelete,
-              icon: const Icon(Icons.delete_outline),
-              label: const Text('Izbriši trening'),
-            ),
-          ),
+          ],
         ],
       ),
     );

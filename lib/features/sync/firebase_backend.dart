@@ -16,6 +16,7 @@ import '../health/health_sync.dart';
 import '../trainer/trainer_roster.dart';
 import '../trainer/coaching_subject.dart';
 import '../trainer/coaching_link.dart';
+import '../trainer/personal_workout_sharing.dart';
 import '../trainer/trainer_feedback.dart';
 import '../workout/workout_repository.dart' show newWorkoutId;
 import '../profile/registration_role.dart';
@@ -138,7 +139,8 @@ class _FirebaseAccounts
         PlanCloudSource,
         LinkedProgramSource,
         LinkedWorkoutSource,
-        TrainerFeedbackSource {
+        TrainerFeedbackSource,
+        PersonalWorkoutShareSource {
   _FirebaseAccounts(this._auth, this._firestore);
 
   final FirebaseAuth _auth;
@@ -1817,6 +1819,283 @@ class _FirebaseAccounts
       check,
     );
     return [for (final row in rows) _readMembership(row, uid)];
+  });
+
+  @override
+  Future<bool> personalSharingEnabled(String uid, void Function() check) =>
+      _call(() async {
+        final access = await _linkGet(
+          _firestore.collection('syncAccess').doc(uid),
+          uid,
+          check,
+        );
+        return access.data()?['enabled'] == true &&
+            access.data()?['coachingLink'] == true &&
+            access.data()?['personalWorkoutSharing'] == true;
+      });
+
+  @override
+  Future<List<CoachingMembership>> personalShareTargets(
+    String uid,
+    void Function() check,
+  ) => _call(() async {
+    if (!await personalSharingEnabled(uid, check)) return [];
+    final targets = <CoachingMembership>[];
+    for (final member in await memberships(uid, check)) {
+      if (!await _membershipState(uid, member, check)) targets.add(member);
+    }
+    _linkCheck(uid, check);
+    return targets;
+  });
+
+  CollectionReference<Map<String, dynamic>> _personalShareIndex(
+    String trainer,
+    String clientId,
+  ) => _coaching(trainer, clientId).collection('personalWorkoutShares');
+
+  DocumentReference<Map<String, dynamic>> _personalShareWorkout(
+    String owner,
+    String workoutId,
+  ) => _firestore
+      .collection('users')
+      .doc(owner)
+      .collection('workouts')
+      .doc(workoutId);
+
+  bool _matchesPersonalShare(
+    Map<String, dynamic>? d,
+    String owner,
+    String trainer,
+    String clientId,
+    String token,
+    String workoutId,
+  ) =>
+      d != null &&
+      d.length == 7 &&
+      d['schemaVersion'] == 1 &&
+      d['ownerUid'] == owner &&
+      d['trainerUid'] == trainer &&
+      d['clientId'] == clientId &&
+      d['inviteId'] == token &&
+      d['workoutId'] == workoutId &&
+      coachingTokenPattern.hasMatch(workoutId) &&
+      d['createdAt'] is Timestamp;
+
+  @override
+  Future<Set<String>> sharedPersonalIds(
+    CoachingMembership membership,
+    void Function() check,
+  ) => _call(() async {
+    final uid = membership.clientUid;
+    if (await _membershipState(uid, membership, check)) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    final ids = <String>{};
+    final rows = await _linkedRows(
+      _personalShareIndex(
+        membership.trainerUid,
+        membership.clientId,
+      ).where('ownerUid', isEqualTo: uid).orderBy(FieldPath.documentId),
+      uid,
+      check,
+    );
+    for (final row in rows) {
+      if (!_matchesPersonalShare(
+        row.data(),
+        uid,
+        membership.trainerUid,
+        membership.clientId,
+        membership.token,
+        row.id,
+      )) {
+        throw const FormatException('Invalid personal workout share');
+      }
+      ids.add(row.id);
+    }
+    if (await _membershipState(uid, membership, check)) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    return ids;
+  });
+
+  @override
+  Future<void> setPersonalWorkoutShare(
+    CoachingMembership membership,
+    WorkoutSession expected,
+    bool share,
+    void Function() check,
+  ) => _call(() async {
+    final uid = membership.clientUid;
+    final workoutId = expected.id;
+    if (!coachingTokenPattern.hasMatch(workoutId) ||
+        await _membershipState(uid, membership, check)) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    final original = _personalShareWorkout(uid, workoutId);
+    final grant = original
+        .collection('trainerShares')
+        .doc(membership.trainerUid);
+    final index = _personalShareIndex(
+      membership.trainerUid,
+      membership.clientId,
+    ).doc(workoutId);
+    // Return a typed outcome rather than throwing user exceptions from the
+    // FlutterFire Web transaction callback (which crosses a JS boundary).
+    final ok = await _firestore.runTransaction((tx) async {
+      _linkCheck(uid, check);
+      final existing = await tx.get(grant);
+      final counterpart = await tx.get(index);
+      final workout = share ? await tx.get(original) : null;
+      _linkCheck(uid, check);
+      if (existing.exists != counterpart.exists) return false;
+      if (existing.exists &&
+          (!_matchesPersonalShare(
+                existing.data(),
+                uid,
+                membership.trainerUid,
+                membership.clientId,
+                membership.token,
+                workoutId,
+              ) ||
+              !_matchesPersonalShare(
+                counterpart.data(),
+                uid,
+                membership.trainerUid,
+                membership.clientId,
+                membership.token,
+                workoutId,
+              ) ||
+              existing.data()?['createdAt'] !=
+                  counterpart.data()?['createdAt'])) {
+        return false;
+      }
+      if (share) {
+        final actual = workout == null
+            ? null
+            : _FirestoreWorkouts._decodeShared(workout, uid);
+        if (actual == null || !equivalentWorkouts(actual, expected)) {
+          return false;
+        }
+      }
+      if (existing.exists == share) return true;
+      if (share) {
+        final fields = <String, Object?>{
+          'schemaVersion': 1,
+          'ownerUid': uid,
+          'workoutId': workoutId,
+          'trainerUid': membership.trainerUid,
+          'clientId': membership.clientId,
+          'inviteId': membership.token,
+          'createdAt': FieldValue.serverTimestamp(),
+        };
+        tx.set(grant, fields);
+        tx.set(index, fields);
+      } else {
+        tx.delete(grant);
+        tx.delete(index);
+      }
+      return true;
+    }, timeout: _deadline);
+    _linkCheck(uid, check);
+    if (!ok) throw const BackendFailure(BackendFailureKind.access);
+    // Verify the exact paired state after a successful transaction. On a
+    // lost response the next deliberate request is idempotent.
+    final confirmed = await _linkGet(grant, uid, check);
+    if (confirmed.exists != share ||
+        (share &&
+            !_matchesPersonalShare(
+              confirmed.data(),
+              uid,
+              membership.trainerUid,
+              membership.clientId,
+              membership.token,
+              workoutId,
+            ))) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+  });
+
+  @override
+  Future<List<SharedPersonalWorkout>> readSharedPersonalWorkouts(
+    CoachingSubject subject,
+    void Function() check,
+  ) => _call(() async {
+    final trainer = subject.trainerUid;
+    if (!await personalSharingEnabled(trainer, check)) return [];
+    final subjectDoc = _coaching(trainer, subject.clientId);
+    final first = (await _linkGet(subjectDoc, trainer, check)).data();
+    if (first?['state'] != 'linked' ||
+        !_validLinkedSubject(first, trainer, subject.clientId)) {
+      return [];
+    }
+    final uid = first!['linkedUid'] as String;
+    final token = first['inviteId'] as String;
+    final rows = await _linkedRows(
+      _personalShareIndex(
+        trainer,
+        subject.clientId,
+      ).orderBy(FieldPath.documentId),
+      trainer,
+      check,
+    );
+    final results = <SharedPersonalWorkout>[];
+    for (var start = 0; start < rows.length; start += 6) {
+      final batch = rows.skip(start).take(6);
+      final decodedRows = await Future.wait(
+        batch.map((row) async {
+          if (!_matchesPersonalShare(
+            row.data(),
+            uid,
+            trainer,
+            subject.clientId,
+            token,
+            row.id,
+          )) {
+            throw const FormatException('Invalid personal workout share');
+          }
+          final personal = await _linkGet(
+            _personalShareWorkout(uid, row.id),
+            trainer,
+            check,
+          );
+          if (_FirestoreWorkouts._isSharedDeleted(personal, uid)) return null;
+          final decoded = _FirestoreWorkouts._decodeShared(personal, uid);
+          if (decoded == null) {
+            throw const FormatException('Invalid shared personal workout');
+          }
+          return SharedPersonalWorkout(uid, decoded);
+        }),
+      );
+      results.addAll(decodedRows.whereType<SharedPersonalWorkout>());
+    }
+    // Re-read the grant index before displaying. Withdrawal or a newer
+    // sharing choice during pagination invalidates this entire presentation.
+    final finalRows = await _linkedRows(
+      _personalShareIndex(
+        trainer,
+        subject.clientId,
+      ).orderBy(FieldPath.documentId),
+      trainer,
+      check,
+    );
+    if (finalRows.length != rows.length ||
+        rows.indexed.any(
+          (item) =>
+              item.$2.id != finalRows[item.$1].id ||
+              item.$2.data()['createdAt'] !=
+                  finalRows[item.$1].data()['createdAt'],
+        )) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    final after = (await _linkGet(subjectDoc, trainer, check)).data();
+    if (after?['state'] != 'linked' ||
+        after?['linkedUid'] != uid ||
+        after?['inviteId'] != token ||
+        !await personalSharingEnabled(trainer, check)) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    _linkCheck(trainer, check);
+    return results;
   });
 
   @override

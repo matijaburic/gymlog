@@ -8,6 +8,9 @@ import '../profile/account_status.dart';
 import '../programs/template_dialog.dart';
 import '../programs/program_dialog.dart';
 import '../sync/account_controller.dart';
+import '../trainer/personal_workout_share_dialog.dart';
+import '../trainer/personal_workout_sharing.dart';
+import 'workout_repository.dart';
 import 'exercise_catalog.dart';
 import 'exercise.dart';
 import 'editor_profile.dart';
@@ -60,6 +63,58 @@ class _WorkoutScreenState extends ConsumerState<_ActiveWorkoutScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_active) ref.read(widget.provider.notifier).refreshOnEntry();
     });
+  }
+
+  Future<void> _finish(WorkoutDraft draft) async {
+    if (!_canEdit) return;
+    await ref.read(widget.provider.notifier).finish();
+    final access = widget.access;
+    if (!_active ||
+        !ref.read(widget.provider).finished ||
+        access == null ||
+        access.uid == null ||
+        access.coaching != null ||
+        !identical(ref.read(workoutAccessProvider), access)) {
+      return;
+    }
+    try {
+      final targets = await ref.read(
+        personalShareTargetsProvider(access).future,
+      );
+      if (!_active ||
+          targets.isEmpty ||
+          !identical(ref.read(workoutAccessProvider), access)) {
+        return;
+      }
+      final history = await LocalWorkoutRepository(store: access.store)
+          .loadHistory();
+      if (!mounted ||
+          !_active ||
+          !ref.read(widget.provider).finished ||
+          !identical(ref.read(workoutAccessProvider), access)) {
+        return;
+      }
+      final actual = history
+          .where((row) => row.id == draft.session.id)
+          .firstOrNull;
+      if (actual != null) {
+        await showPersonalWorkoutSharing(context, access, [
+          actual,
+        ], justFinished: true);
+      }
+    } catch (_) {
+      if (mounted &&
+          _active &&
+          identical(ref.read(workoutAccessProvider), access)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Trening je spremljen. Dijeljenje možeš potvrditi naknadno u Povijesti.',
+            ),
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _pick(WorkoutDraft draft) async {
@@ -188,12 +243,26 @@ class _WorkoutScreenState extends ConsumerState<_ActiveWorkoutScreen> {
       );
     }
 
+    final access = widget.access;
+    if (access != null && access.coaching == null && access.uid != null) {
+      ref.watch(personalShareTargetsProvider(access));
+    }
     final previous = exercises.isEmpty
         ? null
         : ref.watch(workoutReferenceHistoryProvider(widget.access));
-    final history = previous == null || previous.isLoading
+    final ownHistory = previous == null || previous.isLoading
         ? const <WorkoutSession>[]
         : previous.asData?.value ?? const <WorkoutSession>[];
+    final coachShares =
+        access != null && access.coaching != null && exercises.isNotEmpty
+        ? ref.watch(sharedPersonalHistoryProvider(access))
+        : null;
+    final history = combineSharedPersonalHistory(
+      ownHistory,
+      coachShares?.isLoading == true
+          ? const <SharedPersonalWorkout>[]
+          : coachShares?.asData?.value ?? const <SharedPersonalWorkout>[],
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -338,7 +407,7 @@ class _WorkoutScreenState extends ConsumerState<_ActiveWorkoutScreen> {
               onRemove: () => _remove(draft, exercise),
             ),
           ],
-          if (previous?.hasError ?? false)
+          if (previous?.hasError == true || coachShares?.hasError == true)
             const Padding(
               padding: EdgeInsets.only(top: 8),
               child: Text('Prethodni rezultati trenutačno nisu dostupni.'),
@@ -356,7 +425,7 @@ class _WorkoutScreenState extends ConsumerState<_ActiveWorkoutScreen> {
             alignment: AlignmentDirectional.centerStart,
             child: FilledButton.icon(
               style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
-              onPressed: view.writable ? controller.finish : null,
+              onPressed: view.writable ? () => _finish(draft) : null,
               icon: const Icon(Icons.check),
               label: const Text('Završi trening'),
             ),

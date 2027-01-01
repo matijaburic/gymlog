@@ -908,6 +908,19 @@ service cloud.firestore {
           }
         }
 
+        match /personalWorkoutShares/{sessionId} {
+          allow get: if trainerShareIndexAllowed(uid, clientId)
+            || (linkedClientRead(uid, clientId) && (resource == null || resource.data.ownerUid == request.auth.uid));
+          allow list: if (trainerShareIndexAllowed(uid, clientId)
+            || (linkedClientRead(uid, clientId) && resource.data.ownerUid == request.auth.uid))
+            && request.query.limit <= 50;
+          allow create: if validPersonalShare(request.resource.data, request.auth.uid, sessionId, uid, clientId)
+            && getAfter(personalSharePath(request.auth.uid, sessionId, uid)).data == request.resource.data;
+          allow delete: if verifiedOwner(resource.data.ownerUid)
+            && shareIdentity(resource.data, resource.data.ownerUid, sessionId, uid, clientId)
+            && !existsAfter(personalSharePath(resource.data.ownerUid, sessionId, uid));
+        }
+
         match /healthRecords/{recordId} {
           allow get: if (coachingAllowed(uid, clientId) && healthEnabled(uid))
             || (linkedClientRead(uid, clientId) && healthEnabled(request.auth.uid));
@@ -958,9 +971,82 @@ service cloud.firestore {
       allow get: if verifiedOwner(uid);
     }
 
+    // An opt-in share points at the existing personal workout. The reverse
+    // index is discoverable only in the exact linked trainer workspace.
+    // Neither document contains workout or health measurements.
+    function personalShareGate(uid) {
+      let access = get(/databases/$(database)/documents/syncAccess/$(uid)).data;
+      return access.enabled == true && access.get('personalWorkoutSharing', false) == true;
+    }
+
+    function trainerShareIndexAllowed(trainer, clientId) {
+      let subject = get(subjectPath(trainer, clientId)).data;
+      return coachingAllowed(trainer, clientId) && personalShareGate(trainer)
+        && validLinkedSubject(subject, trainer, clientId) && subject.state == 'linked'
+        && linkGate(subject.linkedUid) && personalShareGate(subject.linkedUid);
+    }
+
+    function personalSharePath(owner, sessionId, trainer) {
+      return /databases/$(database)/documents/users/$(owner)/workouts/$(sessionId)/trainerShares/$(trainer);
+    }
+
+    function personalShareIndexPath(trainer, clientId, sessionId) {
+      return /databases/$(database)/documents/trainerProfiles/$(trainer)/coachingSubjects/$(clientId)/personalWorkoutShares/$(sessionId);
+    }
+
+    function shareIdentity(d, owner, sessionId, trainer, clientId) {
+      let fields = ['schemaVersion', 'ownerUid', 'workoutId', 'trainerUid', 'clientId', 'inviteId', 'createdAt'];
+      return d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+        && d.schemaVersion is int && d.schemaVersion == 1
+        && d.ownerUid == owner && owner != trainer && d.trainerUid == trainer
+        && d.workoutId == sessionId && sessionId.matches('^[0-9a-f]{32}$')
+        && d.clientId == clientId && clientId.matches('^[0-9a-f]{32}$')
+        && d.inviteId is string && d.inviteId.matches('^[0-9a-f]{32}$')
+        && d.createdAt is timestamp;
+    }
+
+    function currentShareLink(d) {
+      let subject = get(subjectPath(d.trainerUid, d.clientId)).data;
+      return validLinkedSubject(subject, d.trainerUid, d.clientId)
+        && subject.state == 'linked' && subject.linkedUid == d.ownerUid
+        && subject.inviteId == d.inviteId && linkGate(d.ownerUid) && linkGate(d.trainerUid)
+        && personalShareGate(d.ownerUid) && personalShareGate(d.trainerUid)
+        && coachingTrainerActive(d.trainerUid, d.clientId);
+    }
+
+    function shareableWorkout(owner, sessionId) {
+      let original = get(/databases/$(database)/documents/users/$(owner)/workouts/$(sessionId)).data;
+      return original.ownerUid == owner && original.id == sessionId
+        && original.schemaVersion in [1, 2, 3, 5];
+    }
+
+    function validPersonalShare(d, owner, sessionId, trainer, clientId) {
+      return verifiedOwner(owner) && shareIdentity(d, owner, sessionId, trainer, clientId)
+        && d.createdAt == request.time && currentShareLink(d)
+        && shareableWorkout(owner, sessionId);
+    }
+
+    function trainerMayGetPersonalWorkout(owner, sessionId) {
+      let trainer = request.auth.uid;
+      let grant = get(personalSharePath(owner, sessionId, trainer)).data;
+      return verifiedOwner(trainer) && shareIdentity(grant, owner, sessionId, trainer, grant.clientId)
+        && currentShareLink(grant)
+        && get(personalShareIndexPath(trainer, grant.clientId, sessionId)).data == grant;
+    }
+
     match /users/{uid}/workouts/{sessionId} {
-      allow get: if admitted(uid);
+      allow get: if admitted(uid) || (request.auth != null && trainerMayGetPersonalWorkout(uid, sessionId));
       allow list: if admitted(uid) && request.query.limit <= 50;
+      match /trainerShares/{trainer} {
+        allow get, list: if verifiedOwner(uid);
+        allow create: if validPersonalShare(request.resource.data, uid, sessionId, trainer, request.resource.data.clientId)
+          && getAfter(personalShareIndexPath(trainer, request.resource.data.clientId, sessionId)).data == request.resource.data;
+        // A withdrawn or revoked relationship must not prevent the owner from
+        // removing their own permission. No unilateral update or coach write.
+        allow delete: if verifiedOwner(uid)
+          && shareIdentity(resource.data, uid, sessionId, trainer, resource.data.clientId)
+          && !existsAfter(personalShareIndexPath(trainer, resource.data.clientId, sessionId));
+      }
       allow create: if (admitted(uid) && validWorkout(uid, sessionId))
         || (deletionEnabled(uid) && validDeletion(uid, sessionId))
         || (editingEnabled(uid) && validEdit(uid, sessionId)

@@ -25,6 +25,7 @@ import {
   Timestamp,
   updateDoc,
   writeBatch,
+  where,
 } from 'firebase/firestore';
 import assert from 'node:assert/strict';
 
@@ -1219,4 +1220,78 @@ test('trainer feedback is separate, revisioned, exact exercise scoped and read-o
     await assertSucceeds(getDoc(feedback(b,special))); // history contract remains read-only after revoke
     await assertFails(updateDoc(feedback(b,special),{comment:'client',revision:2,updatedAt:now()}));
   } finally {await env.clearFirestore();}
+});
+
+test('personal workout opt-in sharing is paired, owner-controlled and revoked without deleting history', async () => {
+  const a=clients.A, b=clients.B;
+  const cid='f1'.repeat(16), other='f2'.repeat(16), token='f3'.repeat(16);
+  const sid='f4'.repeat(16), privateId='f5'.repeat(16);
+  const role=(db)=>doc(db,'trainerProfiles','A');
+  const subject=(db,id=cid)=>doc(role(db),'coachingSubjects',id);
+  const roster=(db,id=cid)=>doc(role(db),'clients',id);
+  const gate=(db,uid)=>doc(db,'syncAccess',uid);
+  const grant=(db,id=sid)=>doc(completed(db,'B',id),'trainerShares','A');
+  const index=(db,id=sid,client=cid)=>doc(subject(db,client),'personalWorkoutShares',id);
+  const fields=(id=sid,client=cid)=>({schemaVersion:1,ownerUid:'B',workoutId:id,trainerUid:'A',clientId:client,inviteId:token,createdAt:serverTimestamp()});
+  const share=(db,id=sid,indexClient=cid,grantFields=fields(id,indexClient))=>{
+    const batch=writeBatch(db);
+    batch.set(grant(db,id),grantFields);
+    batch.set(index(db,id,indexClient),fields(id,indexClient));
+    return batch.commit();
+  };
+  const unshare=(db,id=sid)=>{
+    const batch=writeBatch(db);batch.delete(grant(db,id));batch.delete(index(db,id));return batch.commit();
+  };
+  try {
+    await env.withSecurityRulesDisabled(async admin=>{
+      const db=admin.firestore();
+      await setDoc(gate(db,'A'),{enabled:true,trainerRoster:true,coachingWorkspace:true,coachingLink:true});
+      await setDoc(gate(db,'B'),{enabled:true,coachingLink:true,workoutDeletion:true,workoutEditing:true,fractionalRepetitions:true,advancedMeasurements:true});
+      await setDoc(role(db),{schemaVersion:1,ownerUid:'A',role:'trainer',createdAt:serverTimestamp()});
+      for(const id of [cid,other]) {
+        await setDoc(roster(db,id),{schemaVersion:1,trainerUid:'A',id,name:'Synthetic',contact:null,notes:null,archived:false,revision:0,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+        await setDoc(subject(db,id),{schemaVersion:2,trainerUid:'A',clientId:id,state:'linked',linkedUid:'B',inviteId:id===cid?token:'f6'.repeat(16),createdAt:serverTimestamp(),linkedAt:serverTimestamp(),revokedAt:null});
+      }
+    });
+    await assertSucceeds(setDoc(completed(b,'B',sid),workout('B',sid)));
+    await assertSucceeds(setDoc(completed(b,'B',privateId),workout('B',privateId)));
+    await assertFails(share(b));
+    await env.withSecurityRulesDisabled(async admin=>{
+      await updateDoc(gate(admin.firestore(),'A'),{personalWorkoutSharing:true});
+      await updateDoc(gate(admin.firestore(),'B'),{personalWorkoutSharing:true});
+    });
+    await assertFails(getDoc(completed(a,'B',sid)));
+    await assertFails(setDoc(grant(b),fields()));
+    await assertFails(setDoc(index(b),fields()));
+    await assertFails(share(a));
+    await assertFails(share(b,sid,other));
+    await assertFails(share(b,sid,cid,{...fields(),inviteId:'00'.repeat(16)}));
+    await assertFails(share(b,'f7'.repeat(16))); // no original
+    await assertSucceeds(share(b));
+    const seen=await assertSucceeds(getDoc(completed(a,'B',sid)));
+    assert.equal(seen.data().ownerUid,'B');
+    assert.equal(seen.data().exercises[0].sets[0].repetitions,12);
+    await assertFails(getDoc(completed(a,'B',privateId)));
+    assert.equal((await assertSucceeds(getDocs(query(collection(subject(b),'personalWorkoutShares'),where('ownerUid','==','B'),orderBy(documentId()),limit(50))))).size,1);
+    await assertFails(getDocs(query(collection(subject(b),'personalWorkoutShares'),limit(50))));
+    await assertFails(getDocs(query(entries(a,'B'),limit(50))));
+    assert.equal((await assertSucceeds(getDocs(query(collection(subject(a),'personalWorkoutShares'),limit(50))))).size,1);
+    assert.equal((await assertSucceeds(getDocs(query(collection(subject(a,other),'personalWorkoutShares'),limit(50))))).size,0);
+    await assertFails(updateDoc(completed(a,'B',sid),{notes:'forged'}));
+    await assertFails(deleteDoc(index(a)));
+    await assertFails(deleteDoc(grant(b)));
+    await assertFails(deleteDoc(index(b)));
+    await assertSucceeds(unshare(b));
+    await assertFails(getDoc(completed(a,'B',sid)));
+    await assertSucceeds(getDoc(completed(b,'B',sid)));
+    await assertSucceeds(share(b));
+    await env.withSecurityRulesDisabled(async admin=>updateDoc(gate(admin.firestore(),'B'),{personalWorkoutSharing:false}));
+    await assertFails(getDoc(completed(a,'B',sid)));
+    await env.withSecurityRulesDisabled(async admin=>updateDoc(gate(admin.firestore(),'B'),{personalWorkoutSharing:true}));
+    await assertSucceeds(updateDoc(subject(b),{state:'revoked',revokedAt:serverTimestamp()}));
+    await assertFails(getDoc(completed(a,'B',sid)));
+    await assertFails(getDocs(query(collection(subject(a),'personalWorkoutShares'),limit(50))));
+    await assertSucceeds(unshare(b));
+    await assertSucceeds(getDoc(completed(b,'B',sid)));
+  } finally { await env.clearFirestore(); for(const uid of ['A','B','unverified']) await setAdmission(uid,true); }
 });

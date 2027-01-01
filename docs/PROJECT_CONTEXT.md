@@ -884,3 +884,12 @@ Explicit save access/session denial or unclassified errors hide prior server
 feedback and disable saving until renewed authorization; only the active
 actor’s unsaved changes are retained. The Web transaction returns a typed
 read-only CAS outcome, raising conflicts outside the JS callback boundary.
+
+### Explicitly share personal history with a linked trainer (#84 candidate)
+
+Owner requested sharing imported personal workouts and a private/share choice
+for each new personal workout. Preserve one actual personal record, existing
+coaching records, current account isolation and free Spark. The user can also
+act as a trainer independently. See [sharing design](PERSONAL_WORKOUT_SHARING.md).
+The opt-in referenced history and default-off capability are a focused candidate,
+not a production rollout; independent review and owner approval remain required.

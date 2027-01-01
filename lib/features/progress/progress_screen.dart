@@ -11,6 +11,9 @@ import '../health/health_record.dart';
 import '../sync/account_controller.dart';
 import '../sync/workout_sync.dart';
 import '../workout/exercise.dart';
+import '../workout/custom_exercise.dart';
+import '../trainer/personal_workout_sharing.dart';
+import '../trainer/personal_workout_share_dialog.dart';
 import '../workout/exercise_catalog.dart';
 import '../workout/storage/workout_store.dart';
 import '../workout/workout_controller.dart';
@@ -104,7 +107,20 @@ class _ScopedProgressState extends ConsumerState<_ScopedProgress> {
   @override
   Widget build(BuildContext context) {
     final access = widget.access;
-    final catalog = ref.watch(exerciseCatalogProvider);
+    final coachShares = access != null && access.coaching != null
+        ? ref.watch(sharedPersonalHistoryProvider(access))
+        : null;
+    final sharedRows = coachShares?.isLoading == true
+        ? const <SharedPersonalWorkout>[]
+        : coachShares?.asData?.value ?? const <SharedPersonalWorkout>[];
+    final baseCatalog = ref.watch(exerciseCatalogProvider);
+    final catalog = {
+      for (final exercise in baseCatalog) exercise.id: exercise,
+      for (final exercise in customExercisesInHistory(
+        sharedRows.map((row) => row.session),
+      ))
+        exercise.id: exercise,
+    }.values.toList();
     final selected = catalog
         .where((value) => value.id == _selectedId)
         .firstOrNull;
@@ -185,6 +201,18 @@ class _ScopedProgressState extends ConsumerState<_ScopedProgress> {
               ),
             const SizedBox(height: 12),
           ],
+          if (coachShares != null) ...[
+            if (coachShares.isLoading) const LinearProgressIndicator(),
+            if (coachShares.hasError)
+              const Text(
+                'Podijeljeni treninzi nisu dostupni. Napredak možda nije potpun.',
+              ),
+            TextButton(
+              onPressed: () =>
+                  ref.invalidate(sharedPersonalHistoryProvider(access!)),
+              child: const Text('Osvježi podijeljene treninge'),
+            ),
+          ],
           if (conflicts.isNotEmpty) ...[
             const Text('Treninzi sa sukobom zapisa nisu uključeni u napredak.'),
             const SizedBox(height: 12),
@@ -220,7 +248,7 @@ class _ScopedProgressState extends ConsumerState<_ScopedProgress> {
                   if (selected == null) {
                     return EmptyPanel(
                       icon: Destination.progress.icon,
-                      title: sessions.isEmpty
+                      title: sessions.isEmpty && sharedRows.isEmpty
                           ? 'Još nema podataka'
                           : 'Odaberi vježbu za napredak',
                       message: 'Odaberi vježbu za pregled zapisanih rezultata.',
@@ -228,15 +256,18 @@ class _ScopedProgressState extends ConsumerState<_ScopedProgress> {
                   }
                   // Until synchronization reads a row's status, we cannot
                   // distinguish that row from a stored unresolved conflict.
-                  final eligibleSessions = sync == null
+                  final ownEligible = sync == null
                       ? sessions
                       : sessions
                             .where(
                               (session) => sync.records.containsKey(session.id),
                             )
                             .toList();
-                  final waitingForStatus =
-                      eligibleSessions.length < sessions.length;
+                  final eligibleSessions = combineSharedPersonalHistory(
+                    ownEligible,
+                    sharedRows,
+                  );
+                  final waitingForStatus = ownEligible.length < sessions.length;
                   if (metricsFor(selected.measurementProfile).isNotEmpty) {
                     final modality = calculateModalityProgress(
                       eligibleSessions,

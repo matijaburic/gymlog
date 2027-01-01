@@ -525,3 +525,13 @@ requires server confirmation and keeps unsaved editor input on transient
 failure. Explicit access denial hides prior feedback and requires fresh
 authorization before another save. Web CAS conflicts retain their typed
 result across the transaction bridge. Tested separately from ETK and production.
+
+### Phase 8 follow-up — personal workout sharing (#84, candidate)
+
+Personal workout completion offers an explicit trainer sharing choice; History
+supports selecting existing sessions in bulk and withdrawing sharing. Trainer
+History/Progress use authorized read-only references, not additional actual
+workout copies. See [design and rollout](PERSONAL_WORKOUT_SHARING.md). Native,
+Rules and real browser acceptance plus independent review are required before
+merge, Firebase deployment, Web publication and APK rollout. No real workouts
+are modified in the implementation or test phase.
