@@ -1,0 +1,43 @@
+import 'dart:convert';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:gymlog/core/backend.dart';
+import 'package:gymlog/features/sync/account_controller.dart';
+import 'package:gymlog/features/sync/workout_sync.dart';
+import 'package:gymlog/features/sync/workout_wire.dart';
+import 'package:gymlog/features/trainer/coaching_subject.dart';
+import 'package:gymlog/features/workout/storage/workout_store.dart';
+import 'package:gymlog/features/workout/workout_repository.dart';
+import 'package:gymlog/features/workout/workout_session.dart';
+import 'support/memory_workout_store.dart';
+import 'workout_sync_test.dart' show FakeAccounts, FakeRemote;
+void main(){
+ test('exact +18 decoder rejects v6 and mixed page protects pending bytes', () async {
+  final date=DateTime.utc(2027,1,1);
+  WorkoutSession w(String id,int minute,{num reps=7.5})=>WorkoutSession(id:id,
+    startedAt:date.add(Duration(minutes:minute-5)), completedAt:date.add(Duration(minutes:minute)),
+    exercises:[WorkoutExercise(exerciseId:'bench-press',exerciseName:'Synthetic',sets:[WorkoutSet(id:'set',weightKg:60,repetitions:reps)])]);
+  final id='1'*32, subject='b'*32;
+  final actual=w(id,0);
+  final wire=<String,Object?>{'schemaVersion':6,'ownerUid':'coach','clientId':subject,'id':id,
+    'completedAtMs':actual.completedAt!.millisecondsSinceEpoch,'recordedByUid':'client','recordedByRole':'client',
+    'assignmentId':'e'*32,'dayId':'c'*32,'actual':encodeWorkout(actual,'coach')};
+  expect(()=>decodeWorkout(wire,uid:'coach',id:id),throwsFormatException);
+  final store=MemoryWorkoutStore()..completionState=WorkoutSyncState.pending;
+  final competing=w(id,0,reps:12);
+  store.seed(competing);
+  final auth=FakeAccounts()..uid='coach';
+  final remote=FakeRemote();
+  remote.data['coach']={for(var n=1;n<=50;n++)n.toRadixString(16).padLeft(32,'0'):w(n.toRadixString(16).padLeft(32,'0'),n),id:null,'9'*32:w('9'*32,-1)};
+  final access=WorkoutAccess(store,uid:'coach',coaching:CoachingSubject(trainerUid:'coach',clientId:subject,name:'Synthetic'));
+  final sync=WorkoutSync(access,(environment:'demo',project:'demo',accounts:auth,workouts:remote),authorizationFailed:(_)async{});
+  addTearDown(sync.dispose);
+  await sync.request(reconcile:true,deliberate:true);
+  final rows=await store.readRecords();
+  expect(rows[id]!.payload,jsonEncode(competing.toMap()));
+  expect(rows[id]!.issue,'remote-invalid');
+  expect(remote.pages,greaterThanOrEqualTo(2));
+  expect(remote.created,0);
+  expect(remote.deletions,0);
+  expect((await LocalWorkoutRepository(store:store).loadAssignedHistory()).completed,hasLength(51));
+ });
+}

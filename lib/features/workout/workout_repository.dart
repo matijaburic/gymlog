@@ -174,7 +174,9 @@ class LocalWorkoutRepository implements WorkoutRepository {
     required void Function() check,
   }) async {
     final store = _store;
-    if (store is! SyncWorkoutStore || session.completedAt == null) {
+    if (store is! SyncWorkoutStore ||
+        session.completedAt == null ||
+        session.linkedAuthor != null) {
       throw const InvalidWorkout();
     }
     for (var attempt = 0; attempt < 3; attempt++) {
@@ -216,6 +218,8 @@ class LocalWorkoutRepository implements WorkoutRepository {
     final store = _store;
     if (store is! SyncWorkoutStore ||
         !draft.canFinish ||
+        original.linkedAuthor != null ||
+        draft.session.linkedAuthor != null ||
         original.completedAt == null ||
         original.id != draft.session.id ||
         original.startedAt != draft.session.startedAt) {
@@ -305,9 +309,41 @@ class LocalWorkoutRepository implements WorkoutRepository {
     );
   }
 
+  /// Separate authorized linked-client draft; the actual measurements start
+  /// empty, just as a normal assigned-day workout. Existing pending IDs are
+  /// protected by the same atomic CAS used in trainer history.
+  Future<DraftSnapshot> startLinked(
+    DraftSnapshot expected,
+    WorkoutTemplate template,
+    String workoutId,
+    LinkedWorkoutAuthor author,
+  ) async {
+    if (expected.draft != null ||
+        template.archived ||
+        _store is! SyncWorkoutStore ||
+        workoutId.isEmpty) {
+      throw const StaleWorkout();
+    }
+    readLinkedWorkoutAuthor(linkedWorkoutAuthorMap(author));
+    return _write(
+      expected,
+      WorkoutDraft(
+        WorkoutSession(
+          id: workoutId,
+          startedAt: _now(),
+          exercises: template.blankActualExercises(),
+          linkedAuthor: author,
+        ),
+        plannedTemplate: template,
+      ),
+      requireUnusedRecordId: workoutId,
+    );
+  }
+
   @override
   Future<DraftSnapshot> save(DraftSnapshot expected, WorkoutDraft draft) {
-    if (expected.draft?.session.id != draft.session.id) {
+    if (expected.draft?.session.id != draft.session.id ||
+        expected.draft?.session.linkedAuthor != draft.session.linkedAuthor) {
       throw const StaleWorkout();
     }
     return _write(expected, draft);
@@ -331,17 +367,22 @@ class LocalWorkoutRepository implements WorkoutRepository {
     final draft = current.draft;
     if (draft == null || !draft.canFinish) throw const InvalidWorkout();
     final session = draft.session;
-    return _write(
-      current,
-      null,
-      completed: WorkoutSession(
-        id: session.id,
-        startedAt: session.startedAt,
-        completedAt: _now(),
-        notes: session.notes,
-        exercises: session.exercises,
-      ),
+    final completed = WorkoutSession(
+      id: session.id,
+      startedAt: session.startedAt,
+      completedAt: _now(),
+      linkedAuthor: session.linkedAuthor,
+      notes: session.notes,
+      exercises: session.exercises,
     );
+    if (completed.linkedAuthor != null) {
+      try {
+        encodeLinkedWorkout(completed);
+      } on FormatException {
+        throw const InvalidWorkout();
+      }
+    }
+    return _write(current, null, completed: completed);
   }
 
   Future<DraftSnapshot> _write(

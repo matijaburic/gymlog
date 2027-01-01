@@ -5,6 +5,12 @@ import '../sync/account_controller.dart';
 import '../workout/workout_controller.dart' show accountTransitionProvider;
 import '../trainer/coaching_link.dart';
 import 'linked_programs.dart';
+import 'linked_workouts.dart';
+import 'linked_workout_editor.dart';
+import 'linked_local_drains.dart';
+import '../workout/workout_session.dart';
+import '../workout/storage/workout_store.dart';
+import '../history/history_workout_summary.dart';
 import 'template_dialog.dart';
 import 'training_program.dart';
 
@@ -29,7 +35,10 @@ class _LinkedProgramDialogState extends ConsumerState<LinkedProgramDialog>
     with WidgetsBindingObserver {
   LinkedPlanAccess? _permission;
   List<AssignedProgram> _assignments = const [];
-  bool _busy = false, _retired = false, _loaded = false;
+  List<WorkoutSession> _actualHistory = const [];
+  bool _executionEnabled = false;
+  Map<String, StoredWorkout> _localRecords = const {};
+  bool _busy = false, _retired = false, _loaded = false, _editing = false;
   String? _message;
   int _generation = 0;
 
@@ -56,6 +65,9 @@ class _LinkedProgramDialogState extends ConsumerState<LinkedProgramDialog>
         _retired = true;
         _permission = null;
         _assignments = const [];
+        _actualHistory = const [];
+        _executionEnabled = false;
+        _localRecords = const {};
       });
     }
   }
@@ -81,6 +93,9 @@ class _LinkedProgramDialogState extends ConsumerState<LinkedProgramDialog>
       _busy = true;
       _message = null;
       _assignments = const [];
+      _actualHistory = const [];
+      _localRecords = const {};
+      _executionEnabled = false;
       _permission = null;
       _loaded = false;
     });
@@ -113,9 +128,40 @@ class _LinkedProgramDialogState extends ConsumerState<LinkedProgramDialog>
             )
           : <AssignedProgram>[];
       check();
+      final writer = widget.source;
+      final actuals =
+          permission.available &&
+              permission.consented &&
+              writer is LinkedWorkoutSource
+          ? await (writer as LinkedWorkoutSource).readLinkedActualHistory(
+              uid,
+              widget.membership,
+              check,
+            )
+          : <WorkoutSession>[];
+      check();
+      final local =
+          permission.available &&
+              permission.consented &&
+              writer is LinkedWorkoutSource
+          ? await linkedQueue(ref, widget.membership).records()
+          : <String, StoredWorkout>{};
+      check();
+      final executionEnabled =
+          permission.available &&
+          permission.consented &&
+          writer is LinkedWorkoutSource &&
+          await (writer as LinkedWorkoutSource).canExecuteLinkedWorkouts(
+            uid,
+            check,
+          );
+      check();
       setState(() {
+        _executionEnabled = executionEnabled;
         _permission = permission;
         _assignments = assignments;
+        _actualHistory = actuals;
+        _localRecords = local;
         _loaded = true;
       });
     } on SyncCancelled {
@@ -159,6 +205,108 @@ class _LinkedProgramDialogState extends ConsumerState<LinkedProgramDialog>
     await _refresh(consent: enabled);
   }
 
+  Future<void> _execute(AssignedProgram assignment, ProgramDay day) async {
+    final writer = widget.source;
+    if (_busy ||
+        _retired ||
+        !_executionEnabled ||
+        writer is! LinkedWorkoutSource) {
+      return;
+    }
+    final generation = ++_generation;
+    void check() => _check(generation);
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    final drains = ref.read(linkedLocalDrainsProvider.notifier);
+    LinkedLocalLease? lease;
+    try {
+      check();
+      if (!linkedEditorActive(ref, widget.access)) throw const SyncCancelled();
+      final q = linkedQueue(ref, widget.membership);
+      lease = drains.acquire(
+        linkedStorageKey(ref, widget.membership),
+        widget.access,
+      );
+      final workoutId = assignment.workoutIds[day.id]!;
+      final local = (await q.records())[workoutId];
+      check();
+      if (local?.state == WorkoutSyncState.pending) {
+        await q.syncOne(
+          workoutId,
+          assignment,
+          writer as LinkedWorkoutSource,
+          check,
+        );
+      } else if (local != null) {
+        setState(() => _message = 'Ovaj trening već ima lokalni rezultat.');
+      } else {
+        final target = await (writer as LinkedWorkoutSource)
+            .prepareLinkedWorkout(
+              widget.access.uid!,
+              widget.membership,
+              assignment,
+              day.id,
+              check,
+            );
+        check();
+        if (target.occupied) {
+          setState(
+            () => _message = 'Trening je već odrađen ili nije dostupan.',
+          );
+        } else {
+          await linkedIndex(
+            ref,
+            widget.access.uid!,
+          ).remember(widget.membership);
+          check();
+          await q.start(assignment, day, target, check);
+          check();
+          if (!mounted) return;
+          setState(() => _editing = true);
+          final complete = await openLinkedWorkoutEditor(
+            context,
+            LinkedEditorScope(
+              widget.access,
+              q,
+              lease,
+              freshPlan: true,
+              previous: _actualHistory,
+            ),
+          );
+          check();
+          if (mounted) setState(() => _editing = false);
+          if (complete == true) {
+            await q.syncOne(
+              workoutId,
+              assignment,
+              writer as LinkedWorkoutSource,
+              check,
+            );
+          }
+        }
+      }
+    } catch (_) {
+      if (mounted && !_retired && generation == _generation) {
+        setState(
+          () => _message = 'Trening nije potvrđen. Lokalni uneseni rezultati ostaju spremljeni.',
+        );
+      }
+    } finally {
+      if (lease != null) await drains.release(lease);
+      if (mounted && generation == _generation) setState(() => _busy = false);
+    }
+    if (mounted && !_retired && generation == _generation) {
+      refreshLinkedRecovery(ref, widget.access);
+      final message = _message;
+      await _refresh();
+      if (mounted && !_retired && message != null) {
+        setState(() => _message ??= message);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final account = ref.watch(accountProvider);
@@ -190,7 +338,7 @@ class _LinkedProgramDialogState extends ConsumerState<LinkedProgramDialog>
                       'Pristup je promijenjen. Otvori programe ponovno.',
                     )
                   else ...[
-                    if (_busy) const LinearProgressIndicator(),
+                    if (_busy && !_editing) const LinearProgressIndicator(),
                     if (_message != null) Text(_message!),
                     if (permission?.revoked == true)
                       const Text('Pristup je opozvan.')
@@ -217,7 +365,14 @@ class _LinkedProgramDialogState extends ConsumerState<LinkedProgramDialog>
                       for (final assignment in _assignments)
                         Card(
                           child: ExpansionTile(
+                            key: PageStorageKey((
+                              'linked-assignment',
+                              assignment.id,
+                            )),
                             title: Text(assignment.program.name),
+                            subtitle: Text(
+                              '${assignment.completedDays(_actualHistory)} / ${assignment.program.days.length} završeno',
+                            ),
                             children: [
                               for (final day in assignment.program.days)
                                 Padding(
@@ -239,6 +394,46 @@ class _LinkedProgramDialogState extends ConsumerState<LinkedProgramDialog>
                                           exercise: exercise,
                                         ),
                                       ],
+                                      if (assignment.actualFor(
+                                            day,
+                                            _actualHistory,
+                                          )
+                                          case final actual?) ...[
+                                        const Text('Stvarno odrađeno'),
+                                        HistoryWorkoutSummary(session: actual),
+                                      ],
+                                      if (_localRecords[assignment
+                                                  .workoutIds[day.id]]
+                                              ?.state ==
+                                          WorkoutSyncState.conflict)
+                                        const Text(
+                                          'Sukob rezultata · lokalni zapis sačuvan',
+                                        )
+                                      else if (_executionEnabled &&
+                                          widget.source
+                                              is LinkedWorkoutSource &&
+                                          (assignment.actualFor(
+                                                    day,
+                                                    _actualHistory,
+                                                  ) ==
+                                                  null ||
+                                              _localRecords[assignment
+                                                          .workoutIds[day.id]]
+                                                      ?.state ==
+                                                  WorkoutSyncState.pending))
+                                        FilledButton(
+                                          onPressed: _busy
+                                              ? null
+                                              : () => _execute(assignment, day),
+                                          child: Text(
+                                            _localRecords[assignment
+                                                            .workoutIds[day.id]]
+                                                        ?.state ==
+                                                    WorkoutSyncState.pending
+                                                ? 'Ponovno sinkroniziraj'
+                                                : 'Započni dan programa',
+                                          ),
+                                        ),
                                       const Divider(),
                                     ],
                                   ),

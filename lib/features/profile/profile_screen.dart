@@ -9,6 +9,7 @@ import '../sync/workout_sync.dart';
 import '../trainer/trainer_panel.dart';
 import '../trainer/coaching_link.dart';
 import '../trainer/coaching_link_panel.dart';
+import '../programs/linked_workout_editor.dart';
 import '../trainer/trainer_roster.dart';
 import '../workout/storage/workout_store.dart';
 import '../workout/workout_controller.dart';
@@ -382,6 +383,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             key: ValueKey(('coaching-link', account.access)),
             access: account.access!,
             source: source as CoachingLinkSource,
+          ),
+        if (account.access != null &&
+            [
+              AccountStatus.authorized,
+              AccountStatus.offline,
+            ].contains(account.status) &&
+            identical(activeAccess, account.access))
+          LinkedRecoveryPanel(
+            key: ValueKey(('linked-recovery', account.access)),
+            access: account.access!,
           ),
         if (sync != null) _SyncDetails(sync: sync),
         if (source != null && source.currentUid != null)

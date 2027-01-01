@@ -186,3 +186,81 @@ assignments do not change retroactively.
 - On review PASS build focused PR, exact head tests and independent code
   review. Final separate owner approval for merge, Firebase Rules/indexes,
   gating, Hosting and APK.
+
+## Phase 8C actual execution candidate (#77B)
+
+The linked editor uses the ordinary compact measurement fields and a distinct
+actor-scoped draft/queue. Planned measurements and previous results appear
+only as references following fresh server authorization; actual fields start
+empty. A previously started draft can be reopened locally from Profile while
+offline, with sync retried only after the current relationship is verified.
+Completed client results carry immutable actor, assignment and day identity.
+The v6 outer envelope contains the fully validated legacy actual (schemas
+1–3), not planned data or an edit overlay. Both linkedExecution and the
+separate linkedWorkoutWrite capabilities must be enabled for both parties.
+They remain disabled in production. Existing results keep their prior wire
+schema. A trainer's competing payload is retained atomically in the
+subject-local recovery namespace, not counted as another completed workout.
+Neither a tombstone nor an occupied canonical ID is overwritten.
+
+The synthetic legacy regression ran against the exact APK +18 source
+commit 3e8827fa9bcf45b67c5cc992775ad5aa734e144b. The old decoder rejects
+the v6 envelope, and a 52-row mixed paginated history (51 supported legacy
+rows plus v6) preserves the old competing pending payload as remote-invalid
+without upload or deletion; the result is excluded from assignment history.
+The test-only fixture is in scripts/compatibility/legacy_v6_acceptance_test.dart.txt;
+copy it into test/legacy_v6_acceptance_test.dart of that detached old checkout
+and run Flutter 3.50.4 with locked dependencies. This verifies old-reader
+behavior, not compatibility of an old client with live v6 creation; the
+upgraded reader is a rollout prerequisite.
+
+The opt-in linked Firebase browser acceptance uses only demo-gymlog Auth and
+Firestore emulators and fresh synthetic users. The existing Web workflow
+has a targeted phase8_linked_acceptance option (no production deployment,
+APK, or release bundle). The local attempt started both emulators and seeded
+synthetic users, but Chromium's launcher had no installed browser binary;
+it could not execute the browser test. The browser test is therefore pending
+a supported runner, not a local PASS.
+
+### Targeted review corrections (P82-01 / P82-02)
+
+A client-authored v6 upload no longer accepts a merely well-shaped outer
+envelope. Before the canonical create transaction, the adapter materializes
+temporary private validation nodes under the authenticated actor's
+`users/{uid}/linkedProofWorkouts/{workoutId}/linkedProofs/{proofId}`.
+Each immutable leaf validates one complete measured set (including type,
+range, valid optional advanced keys and nonblank measurement); an exercise
+node proves its exact set list, and bounded binary joins verify the exact
+concatenation, unique exercise/set IDs, canonical measurement version flags
+and conservative encoded size budget. Firestore Rules cannot iterate all
+250 sets in one expression, so the canonical transaction checks equality
+with a verified root and independently rechecks the exact trainer/client
+consent and reciprocal reserved day binding. A proof grants no coaching
+permissions and is never a history row. Valid v6 results remain immutable;
+malformed, incomplete or forged proofs cannot reserve the canonical ID.
+The proof namespace is actor-private (no trainer/other-account reads or writes; the actor can
+list temporary nodes only for bounded cleanup). Derived nodes are best-effort
+deleted after the transaction, including conflicts. Interrupted copies are
+swept on a subsequent retry once the canonical record exists. An interrupted
+unfinished attempt uses fresh proof IDs, and the canonical workout ID stays
+free; no automatic deletion of workouts.
+There is a bounded temporary document/write overhead, not a new paid service.
+No v6 writer is currently deployed. The persisted v6 envelope now includes
+the server-validation receipt ID; legacy v1–5 remain unchanged. Exact
+integral numeric representation differences in Firestore are normalized
+only for the v6 reader, without rounding fractional measurements.
+
+The linked editor now uses an actor/environment/project/relationship-keyed
+local-write lease retained independently of its route/controller provider.
+When an account changes or the dialog closes, the old controller's accepted
+local snapshots drain before the same scope can be reopened. A failed
+storage write retains the old exact CAS base and accepted inputs; only the
+matching active account can retry from Profile. Other accounts see no
+draft data or retry. This does not authorize remote work or alter personal
+or coach-owned histories. Tests hold a write, accept fractional inputs,
+switch A→B→A, fail the write, verify the barrier, and retry.
+
+A second real Chrome test runs the exact APK +18 source against the same
+synthetic emulator session containing 50 newer v1–3 records, one v6 record
+and one older v1–3 record; it checks both pages, one unreadable v6 result,
+and no personal import. This remains a rollout condition until CI passes.

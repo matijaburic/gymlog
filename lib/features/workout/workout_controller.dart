@@ -261,14 +261,24 @@ class WorkoutView {
 }
 
 class WorkoutController extends Notifier<WorkoutView> {
-  WorkoutController([this._access, this._overrideRepository]);
+  WorkoutController([
+    this._access,
+    this._overrideRepository,
+    this._linkedEditor = false,
+    this._bindLinkedDrain,
+    this._linkedLeaseActive,
+  ]);
 
   final WorkoutAccess? _access;
   final WorkoutRepository? _overrideRepository;
+  final bool _linkedEditor;
+  final void Function(Future<bool> Function())? _bindLinkedDrain;
+  final bool Function()? _linkedLeaseActive;
   Completer<void>? _operation;
   bool get _active =>
       ref.mounted &&
       !(_access?.closed ?? false) &&
+      (_linkedLeaseActive?.call() ?? true) &&
       (_overrideRepository == null ||
           identical(ref.read(workoutAccessProvider), _access));
 
@@ -327,6 +337,7 @@ class WorkoutController extends Notifier<WorkoutView> {
         (access == null
             ? ref.read(workoutRepositoryProvider)
             : LocalWorkoutRepository(store: access.store));
+    _bindLinkedDrain?.call(_settleRetiredCoachingWrites);
     access?.bindCoachingLocalDrain(_settleRetiredCoachingWrites, () {
       if (ref.mounted) ref.invalidateSelf();
     });
@@ -744,6 +755,7 @@ class WorkoutController extends Notifier<WorkoutView> {
       WorkoutSession(
         id: draft.session.id,
         startedAt: draft.session.startedAt,
+        linkedAuthor: draft.session.linkedAuthor,
         exercises: draft.session.exercises,
         notes: notes.isEmpty ? null : notes,
       ),
@@ -776,7 +788,7 @@ class WorkoutController extends Notifier<WorkoutView> {
     _draft = null;
     _showValidation = false;
     _finished = true;
-    if (_active) {
+    if (_active && !_linkedEditor) {
       ref.invalidate(workoutHistoryProvider);
       ref.invalidate(workoutReferenceHistoryProvider(_access));
       if (_access != null) {
@@ -819,7 +831,7 @@ class WorkoutController extends Notifier<WorkoutView> {
   Future<void> _save() async {
     try {
       // Keep at most one active write and persist the newest snapshot next.
-      while ((_active || _access?.coaching != null) &&
+      while ((_active || _access?.coaching != null || _linkedEditor) &&
           !identical(_committed!.draft, _draft)) {
         _committed = await _repository.save(_committed!, _draft!);
       }

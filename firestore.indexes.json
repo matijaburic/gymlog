@@ -3,6 +3,10 @@
   "fieldOverrides": [
     { "collectionGroup": "workouts", "fieldPath": "exercises", "indexes": [] },
     { "collectionGroup": "workouts", "fieldPath": "notes", "indexes": [] },
+    { "collectionGroup": "workouts", "fieldPath": "actual", "indexes": [] },
+    { "collectionGroup": "linkedProofs", "fieldPath": "values", "indexes": [] },
+    { "collectionGroup": "linkedProofs", "fieldPath": "setIds", "indexes": [] },
+    { "collectionGroup": "linkedProofs", "fieldPath": "exerciseIds", "indexes": [] },
     { "collectionGroup": "healthRecords", "fieldPath": "notes", "indexes": [] },
     { "collectionGroup": "workoutTemplates", "fieldPath": "payload", "indexes": [] },
     { "collectionGroup": "trainingPrograms", "fieldPath": "payload", "indexes": [] },

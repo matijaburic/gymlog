@@ -20,9 +20,11 @@ import '../workout/workout_repository.dart' show newWorkoutId;
 import '../profile/registration_role.dart';
 import '../programs/plan_sync.dart';
 import '../programs/linked_programs.dart';
+import '../programs/linked_workouts.dart';
 import '../programs/training_program.dart';
 import 'sync_backend.dart';
 import 'workout_wire.dart';
+import 'linked_result_proof.dart';
 
 const _project = 'demo-gymlog';
 const _server = GetOptions(source: Source.server);
@@ -133,7 +135,8 @@ class _FirebaseAccounts
         CoachingLinkSource,
         CustomCatalogSource,
         PlanCloudSource,
-        LinkedProgramSource {
+        LinkedProgramSource,
+        LinkedWorkoutSource {
   _FirebaseAccounts(this._auth, this._firestore);
 
   final FirebaseAuth _auth;
@@ -1258,6 +1261,213 @@ class _FirebaseAccounts
     return b;
   });
 
+  DocumentReference<Map<String, dynamic>> _linkedActualDoc(
+    AssignmentDayBinding b,
+  ) => _coaching(
+    b.trainerUid,
+    b.clientId,
+  ).collection('workouts').doc(b.workoutId);
+
+  @override
+  Future<bool> canExecuteLinkedWorkouts(
+    String clientUid,
+    void Function() check,
+  ) => _call(() async {
+    final gate = await _linkGet(
+      _firestore.collection('syncAccess').doc(clientUid),
+      clientUid,
+      check,
+    );
+    return gate.data()?['enabled'] == true &&
+        gate.data()?['linkedExecution'] == true &&
+        gate.data()?['linkedWorkoutWrite'] == true;
+  });
+
+  @override
+  Future<List<WorkoutSession>> readLinkedActualHistory(
+    String clientUid,
+    CoachingMembership membership,
+    void Function() check,
+  ) => _call(() async {
+    final initial = await linkedPlanAccess(clientUid, membership, check);
+    if (!initial.available || !initial.consented) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    final rows = <WorkoutSession>[];
+    for (final row in await _linkedRows(
+      _coaching(
+        membership.trainerUid,
+        membership.clientId,
+      ).collection('workouts').orderBy('completedAtMs', descending: true),
+      clientUid,
+      check,
+    )) {
+      final decoded = _FirestoreWorkouts._decodeShared(
+        row,
+        membership.trainerUid,
+      );
+      if (decoded != null) rows.add(decoded);
+    }
+    final finalAccess = await linkedPlanAccess(clientUid, membership, check);
+    if (!finalAccess.available || !finalAccess.consented) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    return List.unmodifiable(rows);
+  });
+
+  @override
+  Future<LinkedDayTarget> prepareLinkedWorkout(
+    String clientUid,
+    CoachingMembership membership,
+    AssignedProgram assignment,
+    String dayId,
+    void Function() check,
+  ) => _call(() async {
+    final b = await verifyLinkedDay(
+      clientUid,
+      membership,
+      assignment,
+      dayId,
+      check,
+    );
+    final snap = await _linkGet(_linkedActualDoc(b), clientUid, check);
+    _linkCheck(clientUid, check);
+    return (
+      binding: b,
+      occupied: snap.exists,
+      actual: snap.exists
+          ? _FirestoreWorkouts._decodeShared(snap, b.trainerUid)
+          : null,
+    );
+  });
+
+  @override
+  Future<LinkedActualResult> uploadLinkedActual(
+    String clientUid,
+    CoachingMembership membership,
+    AssignedProgram assignment,
+    WorkoutSession session,
+    void Function() check,
+  ) => _call(() async {
+    final a = session.linkedAuthor;
+    if (a == null ||
+        a.clientUid != clientUid ||
+        a.trainerUid != membership.trainerUid ||
+        a.clientId != membership.clientId ||
+        a.assignmentId != assignment.id) {
+      throw const FormatException('Wrong linked author');
+    }
+    final b = await verifyLinkedDay(
+      clientUid,
+      membership,
+      assignment,
+      a.dayId,
+      check,
+    );
+    if (b.workoutId != session.id) {
+      throw const FormatException('Wrong linked workout ID');
+    }
+    final content = encodeLinkedWorkout(session);
+    final doc = _linkedActualDoc(b);
+    LinkedActualResult compare(
+      DocumentSnapshot<Map<String, dynamic>> existing,
+    ) {
+      final remote = _FirestoreWorkouts._decodeShared(existing, b.trainerUid);
+      return remote != null && equivalentWorkouts(session, remote)
+          ? LinkedActualResult.confirmed
+          : LinkedActualResult.conflict;
+    }
+
+    final proofs = _firestore
+        .collection('users')
+        .doc(clientUid)
+        .collection('linkedProofWorkouts')
+        .doc(session.id)
+        .collection('linkedProofs');
+    Future<void> cleanInterruptedProofs() async {
+      try {
+        // Only after a canonical record is known to exist. An interrupted
+        // earlier attempt can no longer be needed to create this reserved ID.
+        for (var page = 0; page < 20; page++) {
+          _linkCheck(clientUid, check);
+          final rows = await proofs.limit(50).get(_server).timeout(_deadline);
+          _linkCheck(clientUid, check);
+          if (rows.metadata.isFromCache ||
+              rows.metadata.hasPendingWrites ||
+              rows.docs.isEmpty) {
+            return;
+          }
+          final batch = _firestore.batch();
+          for (final row in rows.docs) {
+            batch.delete(row.reference);
+          }
+          await batch.commit().timeout(_deadline);
+          if (rows.docs.length < 50) return;
+        }
+      } catch (_) {
+        // Cleanup is optional and cannot undo a confirmed canonical result.
+      }
+    }
+
+    final prior = await _linkGet(doc, clientUid, check);
+    if (prior.exists) {
+      await cleanInterruptedProofs();
+      return compare(prior);
+    }
+
+    final proof = LinkedResultProof.build(content);
+    final refs = <DocumentReference<Map<String, dynamic>>>[];
+    try {
+      final levels = proof.nodes.map((n) => n.level).toSet().toList()..sort();
+      for (final level in levels) {
+        final nodes = proof.nodes.where((n) => n.level == level).toList();
+        for (var start = 0; start < nodes.length; start += 8) {
+          _linkCheck(clientUid, check);
+          await Future.wait(
+            nodes.skip(start).take(8).map((node) async {
+              _linkCheck(clientUid, check);
+              final ref = proofs.doc(node.id);
+              await ref.set(node.fields).timeout(_deadline);
+              refs.add(ref);
+            }),
+          );
+        }
+      }
+      _linkCheck(clientUid, check);
+      return await _firestore.runTransaction((tx) async {
+        _linkCheck(clientUid, check);
+        final existing = await tx.get(doc);
+        _linkCheck(clientUid, check);
+        if (existing.exists) return compare(existing);
+        // This transaction must match a fully verified immutable proof root.
+        // The current consent and reciprocal grant are checked again by Rules.
+        tx.set(doc, {
+          ...content,
+          'validationId': proof.rootId,
+          'serverCreatedAt': FieldValue.serverTimestamp(),
+        });
+        return LinkedActualResult.confirmed;
+      }, timeout: _deadline);
+    } finally {
+      // Proofs are private derived copies, never canonical workout records.
+      // Cleanup is best effort; a later attempt uses new IDs and cannot be
+      // blocked by an unfinished proof. Never use another account to delete.
+      try {
+        _linkCheck(clientUid, check);
+        for (var start = 0; start < refs.length; start += 100) {
+          _linkCheck(clientUid, check);
+          final batch = _firestore.batch();
+          for (final ref in refs.skip(start).take(100)) {
+            batch.delete(ref);
+          }
+          await batch.commit().timeout(_deadline);
+        }
+      } catch (_) {
+        // The canonical result and local pending record do not depend on cleanup.
+      }
+    }
+  }, bounded: false);
+
   @override
   Future<CoachingMembership> claimInvitation(
     String clientUid,
@@ -1845,6 +2055,25 @@ class _FirestoreWorkouts
       if (fields['schemaVersion'] == editedWorkoutSchema &&
           fields.remove('serverEditedAt') is! Timestamp) {
         return null;
+      }
+      if (fields['schemaVersion'] == linkedWorkoutSchema) {
+        final validationId = fields.remove('validationId');
+        if (validationId is! String ||
+            !RegExp(r'^[0-9a-f]{32}$').hasMatch(validationId)) {
+          return null;
+        }
+        final subject = doc.reference.parent.parent;
+        if (subject == null ||
+            subject.parent.id != 'coachingSubjects' ||
+            subject.parent.parent?.id != uid) {
+          return null;
+        }
+        return decodeLinkedWorkout(
+          fields,
+          uid: uid,
+          clientId: subject.id,
+          id: doc.id,
+        );
       }
       return decodeWorkout(fields, uid: uid, id: doc.id);
     } catch (_) {

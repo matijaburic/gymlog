@@ -7,6 +7,10 @@ on:
         description: Run local demo Firebase browser acceptance
         type: boolean
         default: false
+      phase8_linked_acceptance:
+        description: Run only synthetic linked client Firebase/Chrome acceptance
+        type: boolean
+        default: false
       phase7_android_web:
         description: Run synthetic Android emulator to Chrome round trip only
         type: boolean
@@ -17,7 +21,7 @@ permissions:
 
 jobs:
   build:
-    if: '!inputs.phase7_android_web'
+    if: '!inputs.phase7_android_web && !inputs.phase8_linked_acceptance'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -68,7 +72,7 @@ jobs:
           retention-days: 7
 
   android-web-acceptance:
-    if: inputs.phase7_android_web
+    if: inputs.phase7_android_web && !inputs.phase8_linked_acceptance
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -122,3 +126,46 @@ jobs:
           test "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" = 1
           adb -s emulator-5554 shell input keyevent 82
           firebase-tests/node_modules/.bin/firebase emulators:exec --only auth,firestore --project demo-gymlog --config firebase.json 'node firebase-tests/seed.mjs --phase7 && bash tool/phase7_android_web_ci.sh'
+
+  linked-client-acceptance:
+    if: inputs.phase8_linked_acceptance
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.4'
+          channel: stable
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: flutter pub get --enforce-lockfile
+      - run: dart format --output=none --set-exit-if-changed lib test
+      - run: flutter analyze --no-pub
+      - name: Prepare exact +18 linked-history reader
+        uses: actions/checkout@v5
+        with:
+          ref: 3e8827fa9bcf45b67c5cc992775ad5aa734e144b
+          path: legacy-18
+          persist-credentials: false
+      - name: Prepare legacy compatibility test (no source changes)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C legacy-18 rev-parse HEAD)" = 3e8827fa9bcf45b67c5cc992775ad5aa734e144b
+          cp scripts/compatibility/legacy_v6_linked_browser_test.dart.txt legacy-18/test/legacy_v6_linked_browser_test.dart
+          (cd legacy-18 && flutter pub get --enforce-lockfile)
+      - name: Synthetic linked-client browser acceptance (no release)
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd firebase-tests && npm ci)
+          firebase-tests/node_modules/.bin/firebase emulators:exec --only auth,firestore --project demo-gymlog --config firebase.json 'node firebase-tests/seed.mjs --linked-execution && flutter test --no-pub --platform chrome --dart-define=GYMLOG_LINKED_ACCEPTANCE=true test/linked_firebase_acceptance_test.dart && (cd legacy-18 && flutter test --no-pub --platform chrome test/legacy_v6_linked_browser_test.dart)'

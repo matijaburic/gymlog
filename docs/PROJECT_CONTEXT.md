@@ -846,3 +846,26 @@ immutable assignment. The Croatian plan view asks for explicit reversible
 consent, reads no plans without it, and clears plan UI on access change or
 backgrounding; it never stores the trainer's plans in personal archives.
 Actual client logging is still the following slice.
+
+Phase 8C actual execution candidate: client-only actor-scoped stores hold
+already-started drafts and pending actual workouts; the immutable v6
+canonical envelope preserves the real actor and reserved assignment day.
+The ordinary compact editor accepts actual measurements independently of
+planned values. Fresh server reads check authorization before a new start
+or upload; local recovery preserves accepted inputs. Upgraded trainer sync
+atomically quarantines superseded local content and exposes the canonical
+winner. Independent execution rollout requires linkedWorkoutWrite as well
+as linkedExecution for both participants, and verified upgraded readers.
+No production capabilities have been enabled. The exact +18 test confirmed
+new v6 is safely rejected rather than silently interpreted as legacy.
+
+#77B review correction: strict staged validation proofs are private temporary
+copies and never grant subject write authority. The canonical v6 create
+requires exact root equality plus renewed membership/consent/grant checks.
+Proof leaves and joins are bounded to the Firestore Rules expression/read
+limits. Derived copies are cleaned after use; a failed/oversized actual stays
+locally editable or pending and cannot claim a reserved ID. The linked local
+writer retirement lease is exact actor/environment/project/relationship,
+keeps accepted fractional measurements across account switches and blocks
+same-scope reopen until its captured CAS write settles. Legacy data is not
+changed.

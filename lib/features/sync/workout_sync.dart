@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:crypto/crypto.dart';
 
 import '../../core/backend.dart';
 import '../workout/storage/workout_store.dart';
@@ -354,6 +355,10 @@ class WorkoutSync {
         ),
       };
       await _mark(entry.key, row, next);
+      if (result == DeletionResult.conflict) {
+        _requested = true;
+        _reconcile = true;
+      }
     }
   }
 
@@ -398,6 +403,12 @@ class WorkoutSync {
         attemptOpen = false;
       }
       _check();
+      if (outcome.remote?.linkedAuthor != null) {
+        await _applyPage([
+          (id: entry.key, session: outcome.remote, deleted: false),
+        ]);
+        continue;
+      }
       final StoredWorkout next = switch (outcome.kind) {
         EditResultKind.confirmed => (
           payload: intent.nextPayload,
@@ -536,6 +547,51 @@ class WorkoutSync {
         final StoredWorkout next;
         if (remote.deleted) {
           next = _acceptDeletion(remote.id, old);
+        } else if (session?.linkedAuthor case final author?) {
+          // An immutable confirmed client result is the canonical winner even
+          // when a legacy trainer device queued a competing edit or deletion.
+          final subject = _access.coaching;
+          if (subject == null ||
+              author.trainerUid != _access.uid ||
+              author.clientId != subject.clientId ||
+              session!.id != remote.id) {
+            throw const FormatException('Wrong linked result scope');
+          }
+          decodeLinkedWorkout(
+            encodeLinkedWorkout(session),
+            uid: author.trainerUid,
+            clientId: author.clientId,
+            id: remote.id,
+          );
+          final payload = jsonEncode(session.toMap());
+          if (old != null && old.payload != payload) {
+            // Store exact losing bytes and state in the same scope transaction.
+            // The reserved non-workout key cannot enter any remote queue;
+            // existing readers already hide local-invalid rejected rows.
+            final losing = jsonEncode({
+              'id': remote.id,
+              'payload': old.payload,
+              'state': old.state.name,
+              'issue': old.issue,
+            });
+            final key =
+                '@linked-conflict:${remote.id}:${sha256.convert(utf8.encode(losing))}';
+            final retained = (
+              payload: losing,
+              state: WorkoutSyncState.rejected,
+              issue: 'local-invalid',
+            );
+            final prior = _records[key];
+            if (prior != null && prior != retained) {
+              throw const FormatException('Quarantine conflict');
+            }
+            if (prior == null) changes[key] = (expected: null, next: retained);
+          }
+          next = (
+            payload: payload,
+            state: WorkoutSyncState.confirmed,
+            issue: null,
+          );
         } else if (old?.state.hidden ?? false) {
           // A stale page cannot resurrect a local pending or confirmed delete.
           continue;
