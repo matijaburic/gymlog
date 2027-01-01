@@ -432,3 +432,10 @@ The configured Web +17 build passed. The first signed Android build exposed
 a generated registrant reference to the debug-only integration plugin.
 Separate test-only dependency resolution before retrying Android release
 validation. Hosting, rules and production data remain unchanged.
+
+### Android Back navigation (#74, candidate)
+
+Owner reported premature app exit on Android; preserve navigation history
+inside the app without retaining previous editor widgets. Web history and
+existing local/cloud data are unchanged. Require platform Back regression
+coverage and Android/Web validation before a separately approved release.
