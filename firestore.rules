@@ -654,6 +654,63 @@ service cloud.firestore {
         && proofIdValid(d.validationId) && proofMatchesActual(d,sessionId);
     }
 
+    // Trainer feedback is deliberately independent of workout history and
+    // assigned program snapshots. Capabilities are default-off.
+    function feedbackGate(uid) {
+      let a = get(/databases/$(database)/documents/syncAccess/$(uid)).data;
+      return verifiedOwner(uid) && a.enabled == true && a.get('trainerFeedback',false) == true;
+    }
+
+    function feedbackWorkout(uid,clientId,sessionId) {
+      return get(/databases/$(database)/documents/trainerProfiles/$(uid)/coachingSubjects/$(clientId)/workouts/$(sessionId)).data;
+    }
+
+    function feedbackActual(w) {
+      return w.schemaVersion == 6 ? w.actual : (w.schemaVersion == 5 ? w.current : w);
+    }
+
+    function feedbackCompleted(w,uid,sessionId) {
+      let a = feedbackActual(w);
+      return w.schemaVersion in [1,2,3,5,6] && w.ownerUid == uid && w.id == sessionId
+        && sessionId.matches('^[0-9a-f]{32}$') && a.ownerUid == uid && a.id == sessionId
+        && a.isCompleted == true && a.completedAtMs is int && a.exerciseIds is list;
+    }
+
+    function feedbackKey(exerciseId) {
+      return exerciseId == null ? 'workout' : 'e-' + exerciseId.toUtf8().toBase64().replace('=','');
+    }
+
+    function feedbackTarget(d,w,feedbackId) {
+      return d.exerciseId == null ? feedbackId == 'workout'
+        : d.exerciseId is string && d.exerciseId.toUtf8().size() > 0
+          && d.exerciseId.toUtf8().size() <= 768
+          && d.exerciseId in feedbackActual(w).exerciseIds
+          && feedbackId == feedbackKey(d.exerciseId);
+    }
+
+    function validFeedback(d,uid,clientId,sessionId,feedbackId) {
+      let w = feedbackWorkout(uid,clientId,sessionId);
+      let fields = ['schemaVersion','trainerUid','clientId','workoutId','exerciseId','comment','revision','createdAt','updatedAt'];
+      return d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+        && d.schemaVersion is int && d.schemaVersion == 1
+        && d.trainerUid == uid && d.clientId == clientId && d.workoutId == sessionId
+        && feedbackCompleted(w,uid,sessionId) && feedbackTarget(d,w,feedbackId)
+        && d.comment is string && d.comment.size() <= 2000 && d.comment.toUtf8().size() <= 6000
+        && (d.comment == '' || proofNonblank(d.comment,6000))
+        && d.revision is int && d.revision >= 1 && d.revision <= 9007199254740991
+        && d.createdAt is timestamp && d.updatedAt == request.time;
+    }
+
+    function mayReadFeedback(uid,clientId,sessionId) {
+      return request.auth != null && feedbackGate(request.auth.uid)
+        && (coachingAllowed(uid,clientId) || linkedClientRead(uid,clientId))
+        && feedbackCompleted(feedbackWorkout(uid,clientId,sessionId),uid,sessionId);
+    }
+
+    function mayWriteFeedback(uid,clientId) {
+      return feedbackGate(uid) && coachingAllowed(uid,clientId);
+    }
+
     function planSyncEnabled(uid) {
       return admitted(uid)
         && get(/databases/$(database)/documents/syncAccess/$(uid)).data.get('planSync', false) == true;
@@ -832,7 +889,23 @@ service cloud.firestore {
               : request.resource.data.schemaVersion == 5
                 && editingEnabled(uid) && validEdit(uid, sessionId)
                 && editSuccessor(uid, sessionId));
-
+          match /trainerFeedback/{feedbackId} {
+            allow get: if mayReadFeedback(uid,clientId,sessionId);
+            allow list: if mayReadFeedback(uid,clientId,sessionId) && request.query.limit <= 50;
+            allow create: if mayWriteFeedback(uid,clientId)
+              && validFeedback(request.resource.data,uid,clientId,sessionId,feedbackId)
+              && request.resource.data.revision == 1 && request.resource.data.createdAt == request.time
+              && request.resource.data.comment != '';
+            allow update: if mayWriteFeedback(uid,clientId)
+              && validFeedback(request.resource.data,uid,clientId,sessionId,feedbackId)
+              && resource.data.schemaVersion == 1 && resource.data.trainerUid == uid
+              && resource.data.clientId == clientId && resource.data.workoutId == sessionId
+              && request.resource.data.exerciseId == resource.data.exerciseId
+              && request.resource.data.createdAt == resource.data.createdAt
+              && request.resource.data.revision == resource.data.revision + 1;
+            // An empty new revision clears a comment; workout and history
+            // remain untouched. No feedback delete or client write.
+          }
         }
 
         match /healthRecords/{recordId} {

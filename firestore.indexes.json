@@ -7,6 +7,7 @@
     { "collectionGroup": "linkedProofs", "fieldPath": "values", "indexes": [] },
     { "collectionGroup": "linkedProofs", "fieldPath": "setIds", "indexes": [] },
     { "collectionGroup": "linkedProofs", "fieldPath": "exerciseIds", "indexes": [] },
+    { "collectionGroup": "trainerFeedback", "fieldPath": "comment", "indexes": [] },
     { "collectionGroup": "healthRecords", "fieldPath": "notes", "indexes": [] },
     { "collectionGroup": "workoutTemplates", "fieldPath": "payload", "indexes": [] },
     { "collectionGroup": "trainingPrograms", "fieldPath": "payload", "indexes": [] },

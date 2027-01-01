@@ -15,6 +15,8 @@ import '../workout/storage/workout_store.dart';
 import '../workout/workout_controller.dart';
 import '../workout/workout_session.dart';
 import 'history_workout_summary.dart';
+import '../trainer/trainer_feedback.dart';
+import '../trainer/trainer_feedback_dialog.dart';
 
 class HistoryScreen extends ConsumerStatefulWidget {
   const HistoryScreen({super.key});
@@ -276,6 +278,16 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                   key: ValueKey(session.id),
                   session: session,
                   status: sync?.records[session.id],
+                  onFeedback:
+                      access?.coaching != null &&
+                          !transitioning &&
+                          account.status == AccountStatus.authorized &&
+                          ref.read(backendBootstrapProvider).backend?.accounts
+                              is TrainerFeedbackSource &&
+                          sync?.records[session.id] ==
+                              WorkoutSyncState.confirmed
+                      ? () => openTrainerFeedback(context, access!, session)
+                      : null,
                   onDelete:
                       session.linkedAuthor != null ||
                           transitioning ||
@@ -315,6 +327,7 @@ class _SessionCard extends StatelessWidget {
     this.onDelete,
     this.onEdit,
     this.onCopy,
+    this.onFeedback,
   });
 
   final WorkoutSession session;
@@ -322,6 +335,7 @@ class _SessionCard extends StatelessWidget {
   final VoidCallback? onDelete;
   final VoidCallback? onEdit;
   final VoidCallback? onCopy;
+  final VoidCallback? onFeedback;
 
   @override
   Widget build(BuildContext context) {
@@ -340,6 +354,15 @@ class _SessionCard extends StatelessWidget {
         children: [
           HistoryWorkoutSummary(session: session),
           const Divider(),
+          if (onFeedback != null)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: onFeedback,
+                icon: const Icon(Icons.chat_bubble_outline),
+                label: const Text('Povratne informacije'),
+              ),
+            ),
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: TextButton.icon(

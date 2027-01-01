@@ -17,6 +17,8 @@ import 'coaching_link.dart';
 import '../programs/linked_programs.dart';
 import '../programs/linked_program_dialog.dart';
 import 'trainer_roster.dart';
+import 'trainer_feedback.dart';
+import 'trainer_feedback_dialog.dart';
 
 final coachingLinkCapabilityProvider = FutureProvider.autoDispose
     .family<bool, WorkoutAccess>((ref, access) async {
@@ -575,6 +577,13 @@ class _SharedHistoryViewState extends ConsumerState<_SharedHistoryView> {
   @override
   Widget build(BuildContext context) {
     final history = widget.history;
+    final access = ref.watch(personalWorkoutAccessProvider);
+    final feedbackAvailable =
+        access != null &&
+        !access.closed &&
+        access.uid == history.membership.clientUid &&
+        ref.watch(backendBootstrapProvider).backend?.accounts
+            is TrainerFeedbackSource;
     final locale = MaterialLocalizations.of(context);
     // The linked reader can reconstruct custom metadata only from records
     // this particular shared-history response has already authorized.
@@ -627,7 +636,20 @@ class _SharedHistoryViewState extends ConsumerState<_SharedHistoryView> {
                   locale.formatFullDate(session.completedAt!.toLocal()),
                 ),
                 childrenPadding: const EdgeInsets.all(12),
-                children: [HistoryWorkoutSummary(session: session)],
+                children: [
+                  HistoryWorkoutSummary(session: session),
+                  if (feedbackAvailable)
+                    TextButton.icon(
+                      onPressed: () => openTrainerFeedback(
+                        context,
+                        access,
+                        session,
+                        membership: history.membership,
+                      ),
+                      icon: const Icon(Icons.chat_bubble_outline),
+                      label: const Text('Komentari trenera'),
+                    ),
+                ],
               ),
             ),
         ] else if (_tab == 1) ...[
