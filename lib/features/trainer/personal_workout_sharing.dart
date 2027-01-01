@@ -42,10 +42,29 @@ List<WorkoutSession> combineSharedPersonalHistory(
   });
 }
 
+/// A label is supplied by the recipient, bound to the exact invitation
+/// code, and remains private to that account. It is not authorization.
+class PersonalShareTarget {
+  const PersonalShareTarget(
+    this.membership, {
+    required this.canCreate,
+    this.label,
+  });
+  final CoachingMembership membership;
+  final bool canCreate;
+  final String? label;
+  String get token => membership.token;
+}
+
 abstract interface class PersonalWorkoutShareSource {
   Future<bool> personalSharingEnabled(String uid, void Function() check);
-  Future<List<CoachingMembership>> personalShareTargets(
+  Future<List<PersonalShareTarget>> personalShareTargets(
     String uid,
+    void Function() check,
+  );
+  Future<void> namePersonalShareTarget(
+    CoachingMembership membership,
+    String label,
     void Function() check,
   );
   Future<Set<String>> sharedPersonalIds(

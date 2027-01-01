@@ -357,11 +357,22 @@ service cloud.firestore {
     }
 
     match /users/{uid}/coachingMemberships/{token} {
-      allow get: if linkActor(uid);
-      allow list: if linkActor(uid) && request.query.limit <= 50;
+      // The immutable receipt belongs to this user even after sharing is
+      // disabled. It cannot grant access to coach-owned workout content.
+      allow get: if verifiedOwner(uid);
+      allow list: if verifiedOwner(uid) && request.query.limit <= 50;
       allow create: if token.matches('^[0-9a-f]{32}$')
         && claimConsistent(token, request.resource.data.trainerUid, request.resource.data.clientId, uid);
       // Immutable receipt; no write, delete or collection-group access.
+    }
+
+    match /users/{uid}/personalShareLabels/{token} {
+      allow get: if verifiedOwner(uid);
+      allow create, update: if verifiedOwner(uid) && exists(membershipPath(uid, token))
+        && request.resource.data.keys().hasOnly(['schemaVersion', 'inviteId', 'label', 'updatedAt'])
+        && request.resource.data.schemaVersion == 1 && request.resource.data.inviteId == token
+        && canonicalClientText(request.resource.data.label, 120)
+        && request.resource.data.updatedAt == request.time;
     }
 
     // Phase 8C authorization foundation. Neither rollout flag is granted by
@@ -910,9 +921,10 @@ service cloud.firestore {
 
         match /personalWorkoutShares/{sessionId} {
           allow get: if trainerShareIndexAllowed(uid, clientId)
-            || (linkedClientRead(uid, clientId) && (resource == null || resource.data.ownerUid == request.auth.uid));
+            || (resource == null && ownerMayManageShareIndex(uid, clientId))
+            || (resource != null && verifiedOwner(resource.data.ownerUid));
           allow list: if (trainerShareIndexAllowed(uid, clientId)
-            || (linkedClientRead(uid, clientId) && resource.data.ownerUid == request.auth.uid))
+            || (request.auth != null && verifiedOwner(request.auth.uid) && resource.data.ownerUid == request.auth.uid))
             && request.query.limit <= 50;
           allow create: if validPersonalShare(request.resource.data, request.auth.uid, sessionId, uid, clientId)
             && getAfter(personalSharePath(request.auth.uid, sessionId, uid)).data == request.resource.data;
@@ -977,6 +989,11 @@ service cloud.firestore {
     function personalShareGate(uid) {
       let access = get(/databases/$(database)/documents/syncAccess/$(uid)).data;
       return access.enabled == true && access.get('personalWorkoutSharing', false) == true;
+    }
+
+    function ownerMayManageShareIndex(trainer, clientId) {
+      let subject = get(subjectPath(trainer, clientId)).data;
+      return validLinkedSubject(subject, trainer, clientId) && verifiedOwner(subject.linkedUid);
     }
 
     function trainerShareIndexAllowed(trainer, clientId) {

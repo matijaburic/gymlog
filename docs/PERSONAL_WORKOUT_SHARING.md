@@ -63,3 +63,23 @@ reviewed Rules, then upgraded Android/Web readers and pilot capabilities for
 specific admitted accounts only. No production mutations or real history import
 until owner approval. Separate final review of authorization and synthetic
 Android/native and actual Chrome/Firebase round trip before rollout.
+
+## Focused review corrections (P85-01 through P85-03)
+
+The user may view their own immutable relationship receipts and own share
+metadata even if the personal sharing capability or relationship was revoked.
+Withdrawal requires verified ownership of the exact paired grant, not current
+creation eligibility. UI distinguishes creation from withdrawal: disabled or
+revoked targets cannot acquire new grants, but selected existing grants can be
+withdrawn. A new workout completion rechecks the sole relationship before
+claiming a private result; when already shared it offers a separate explicit
+withdrawal. With multiple or unconfirmed relationships, closing the dialog
+means declining new sharing, not asserting global privacy. For multiple trainers,
+the account owner confirms the exact original invitation code and a recognizable
+name before new sharing. The label is stored under the owner's private
+`personalShareLabels/{inviteId}` document, never grants access, and is not shared
+with trainers. Existing grants can always be withdrawn even without a label.
+The open Progress picker consumes the live access-scoped catalog and masks it
+on background/account retirement; invalidating shared history removes shared-only
+exercise names even while the modal is open. None of these corrections changes
+the personal workout wire schema or canonical data.

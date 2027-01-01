@@ -1834,18 +1834,77 @@ class _FirebaseAccounts
             access.data()?['personalWorkoutSharing'] == true;
       });
 
+  DocumentReference<Map<String, dynamic>> _personalShareLabel(
+    CoachingMembership membership,
+  ) => _firestore
+      .collection('users')
+      .doc(membership.clientUid)
+      .collection('personalShareLabels')
+      .doc(membership.token);
+
   @override
-  Future<List<CoachingMembership>> personalShareTargets(
+  Future<List<PersonalShareTarget>> personalShareTargets(
     String uid,
     void Function() check,
   ) => _call(() async {
-    if (!await personalSharingEnabled(uid, check)) return [];
-    final targets = <CoachingMembership>[];
+    final enabled = await personalSharingEnabled(uid, check);
+    final targets = <PersonalShareTarget>[];
     for (final member in await memberships(uid, check)) {
-      if (!await _membershipState(uid, member, check)) targets.add(member);
+      var canCreate = false;
+      if (enabled) {
+        try {
+          canCreate = !await _membershipState(uid, member, check);
+        } on BackendFailure catch (failure) {
+          if (failure.kind != BackendFailureKind.access) rethrow;
+        }
+      }
+      final label = await _linkGet(_personalShareLabel(member), uid, check);
+      final data = label.data();
+      final name = data?['label'];
+      if (data != null &&
+          (data['schemaVersion'] != 1 ||
+              data['inviteId'] != member.token ||
+              name is! String ||
+              !ClientProfile.validText(name, 120))) {
+        throw const FormatException('Invalid personal label');
+      }
+      targets.add(
+        PersonalShareTarget(
+          member,
+          canCreate: canCreate,
+          label: name as String?,
+        ),
+      );
     }
     _linkCheck(uid, check);
     return targets;
+  });
+
+  @override
+  Future<void> namePersonalShareTarget(
+    CoachingMembership membership,
+    String label,
+    void Function() check,
+  ) => _call(() async {
+    final uid = membership.clientUid;
+    if (!ClientProfile.validText(label, 120)) {
+      throw const FormatException('Invalid personal label');
+    }
+    _linkCheck(uid, check);
+    await _personalShareLabel(membership).set({
+      'schemaVersion': 1,
+      'inviteId': membership.token,
+      'label': label,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    final confirmed = await _linkGet(
+      _personalShareLabel(membership),
+      uid,
+      check,
+    );
+    if (confirmed.data()?['label'] != label) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
   });
 
   CollectionReference<Map<String, dynamic>> _personalShareIndex(
@@ -1887,9 +1946,7 @@ class _FirebaseAccounts
     void Function() check,
   ) => _call(() async {
     final uid = membership.clientUid;
-    if (await _membershipState(uid, membership, check)) {
-      throw const BackendFailure(BackendFailureKind.access);
-    }
+    _linkCheck(uid, check);
     final ids = <String>{};
     final rows = await _linkedRows(
       _personalShareIndex(
@@ -1912,9 +1969,7 @@ class _FirebaseAccounts
       }
       ids.add(row.id);
     }
-    if (await _membershipState(uid, membership, check)) {
-      throw const BackendFailure(BackendFailureKind.access);
-    }
+    _linkCheck(uid, check);
     return ids;
   });
 
@@ -1928,7 +1983,9 @@ class _FirebaseAccounts
     final uid = membership.clientUid;
     final workoutId = expected.id;
     if (!coachingTokenPattern.hasMatch(workoutId) ||
-        await _membershipState(uid, membership, check)) {
+        (share &&
+            (!await personalSharingEnabled(uid, check) ||
+                await _membershipState(uid, membership, check)))) {
       throw const BackendFailure(BackendFailureKind.access);
     }
     final original = _personalShareWorkout(uid, workoutId);

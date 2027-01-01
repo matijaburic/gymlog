@@ -82,7 +82,7 @@ class _WorkoutScreenState extends ConsumerState<_ActiveWorkoutScreen> {
         personalShareTargetsProvider(access).future,
       );
       if (!_active ||
-          targets.isEmpty ||
+          !targets.any((target) => target.canCreate) ||
           !identical(ref.read(workoutAccessProvider), access)) {
         return;
       }

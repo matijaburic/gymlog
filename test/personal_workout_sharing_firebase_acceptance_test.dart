@@ -102,6 +102,15 @@ void main() {
           (await sharing.personalShareTargets(client, check)).single.token,
           member.token,
         );
+        await sharing.namePersonalShareTarget(
+          member,
+          'Synthetic trainer name',
+          check,
+        );
+        expect(
+          (await sharing.personalShareTargets(client, check)).single.label,
+          'Synthetic trainer name',
+        );
         expect(await sharing.sharedPersonalIds(member, check), isEmpty);
         for (final session in [historic, historic, recent]) {
           await sharing.setPersonalWorkoutShare(member, session, true, check);
@@ -128,14 +137,10 @@ void main() {
           (await backend.workouts.page(trainer, null, check)).workouts,
           isEmpty,
         );
-        expect(
-          (await (account as CoachingWorkspaceSource).openCoachingSubject(
-            trainer,
-            profile.id,
-            check,
-          )).remote.page(trainer, null, check).then((page) => page.workouts),
-          isEmpty,
-        );
+        final reopened = await (account as CoachingWorkspaceSource)
+            .openCoachingSubject(trainer, profile.id, check);
+        final coachingPage = await reopened.remote.page(trainer, null, check);
+        expect(coachingPage.workouts, isEmpty);
         await expectLater(
           sharing.setPersonalWorkoutShare(member, private, true, check),
           throwsA(anything),
@@ -159,6 +164,14 @@ void main() {
         await account.signOut();
         await account.signIn('pilot-b@example.test', 'Synthetic-demo-123');
         await connections.revokeCoaching(client, member, check);
+        final revokedTarget = (await sharing.personalShareTargets(
+          client,
+          check,
+        )).single;
+        expect(revokedTarget.canCreate, isFalse);
+        expect(await sharing.sharedPersonalIds(member, check), {historic.id});
+        await sharing.setPersonalWorkoutShare(member, historic, false, check);
+        expect(await sharing.sharedPersonalIds(member, check), isEmpty);
         expect(
           (await backend.workouts.page(client, null, check)).workouts,
           hasLength(3),

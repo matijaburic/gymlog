@@ -1226,6 +1226,8 @@ test('personal workout opt-in sharing is paired, owner-controlled and revoked wi
   const a=clients.A, b=clients.B;
   const cid='f1'.repeat(16), other='f2'.repeat(16), token='f3'.repeat(16);
   const sid='f4'.repeat(16), privateId='f5'.repeat(16);
+  const member=(db)=>doc(db,'users','B','coachingMemberships',token);
+  const label=(db)=>doc(db,'users','B','personalShareLabels',token);
   const role=(db)=>doc(db,'trainerProfiles','A');
   const subject=(db,id=cid)=>doc(role(db),'coachingSubjects',id);
   const roster=(db,id=cid)=>doc(role(db),'clients',id);
@@ -1248,6 +1250,7 @@ test('personal workout opt-in sharing is paired, owner-controlled and revoked wi
       await setDoc(gate(db,'A'),{enabled:true,trainerRoster:true,coachingWorkspace:true,coachingLink:true});
       await setDoc(gate(db,'B'),{enabled:true,coachingLink:true,workoutDeletion:true,workoutEditing:true,fractionalRepetitions:true,advancedMeasurements:true});
       await setDoc(role(db),{schemaVersion:1,ownerUid:'A',role:'trainer',createdAt:serverTimestamp()});
+      await setDoc(member(db),{schemaVersion:1,clientUid:'B',trainerUid:'A',clientId:cid,inviteId:token,linkedAt:serverTimestamp()});
       for(const id of [cid,other]) {
         await setDoc(roster(db,id),{schemaVersion:1,trainerUid:'A',id,name:'Synthetic',contact:null,notes:null,archived:false,revision:0,createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
         await setDoc(subject(db,id),{schemaVersion:2,trainerUid:'A',clientId:id,state:'linked',linkedUid:'B',inviteId:id===cid?token:'f6'.repeat(16),createdAt:serverTimestamp(),linkedAt:serverTimestamp(),revokedAt:null});
@@ -1261,6 +1264,9 @@ test('personal workout opt-in sharing is paired, owner-controlled and revoked wi
       await updateDoc(gate(admin.firestore(),'B'),{personalWorkoutSharing:true});
     });
     await assertFails(getDoc(completed(a,'B',sid)));
+    await assertSucceeds(setDoc(label(b),{schemaVersion:1,inviteId:token,label:'Synthetic trainer',updatedAt:serverTimestamp()}));
+    await assertFails(getDoc(label(a)));
+    await assertFails(setDoc(label(a),{schemaVersion:1,inviteId:token,label:'Forged',updatedAt:serverTimestamp()}));
     await assertFails(setDoc(grant(b),fields()));
     await assertFails(setDoc(index(b),fields()));
     await assertFails(share(a));
@@ -1287,8 +1293,16 @@ test('personal workout opt-in sharing is paired, owner-controlled and revoked wi
     await assertSucceeds(share(b));
     await env.withSecurityRulesDisabled(async admin=>updateDoc(gate(admin.firestore(),'B'),{personalWorkoutSharing:false}));
     await assertFails(getDoc(completed(a,'B',sid)));
+    assert.equal((await assertSucceeds(getDocs(query(collection(subject(b),'personalWorkoutShares'),where('ownerUid','==','B'),orderBy(documentId()),limit(50))))).size,1);
+    await assertSucceeds(unshare(b));
     await env.withSecurityRulesDisabled(async admin=>updateDoc(gate(admin.firestore(),'B'),{personalWorkoutSharing:true}));
+    await assertFails(getDoc(completed(a,'B',sid)));
+    await assertSucceeds(share(b));
     await assertSucceeds(updateDoc(subject(b),{state:'revoked',revokedAt:serverTimestamp()}));
+    await env.withSecurityRulesDisabled(async admin=>updateDoc(gate(admin.firestore(),'B'),{coachingLink:false,personalWorkoutSharing:false}));
+    await assertSucceeds(getDoc(member(b)));
+    await assertSucceeds(getDoc(label(b)));
+    assert.equal((await assertSucceeds(getDocs(query(collection(subject(b),'personalWorkoutShares'),where('ownerUid','==','B'),orderBy(documentId()),limit(50))))).size,1);
     await assertFails(getDoc(completed(a,'B',sid)));
     await assertFails(getDocs(query(collection(subject(a),'personalWorkoutShares'),limit(50))));
     await assertSucceeds(unshare(b));

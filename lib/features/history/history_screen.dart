@@ -223,7 +223,14 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                             sessions,
                           ),
                     icon: const Icon(Icons.share_outlined),
-                    label: const Text('Podijeli postojeće treninge'),
+                    label: Text(
+                      shareTargets?.asData?.value.any(
+                                (target) => target.canCreate,
+                              ) ==
+                              true
+                          ? 'Podijeli postojeće treninge'
+                          : 'Upravljaj dijeljenjem treninga',
+                    ),
                   ),
                 if (coachShares != null) ...[
                   if (coachShares.isLoading) const LinearProgressIndicator(),

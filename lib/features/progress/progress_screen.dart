@@ -78,20 +78,11 @@ class _ScopedProgressState extends ConsumerState<_ScopedProgress> {
     });
   }
 
-  Future<void> _pick(List<Exercise> catalog) async {
+  Future<void> _pick() async {
+    final access = widget.access;
     final result = await showDialog<Exercise>(
       context: context,
-      builder: (context) {
-        final picker = _ProgressExercisePicker(catalog: catalog);
-        if (MediaQuery.sizeOf(context).width < 640) {
-          return Dialog.fullscreen(child: picker);
-        }
-        return Dialog(
-          clipBehavior: Clip.antiAlias,
-          constraints: const BoxConstraints(maxWidth: 560, maxHeight: 680),
-          child: picker,
-        );
-      },
+      builder: (_) => _ScopedProgressPickerDialog(access: access),
     );
     if (!mounted || result == null || (widget.access?.closed ?? false)) return;
     if (!identical(ref.read(workoutAccessProvider), widget.access)) return;
@@ -114,13 +105,7 @@ class _ScopedProgressState extends ConsumerState<_ScopedProgress> {
         ? const <SharedPersonalWorkout>[]
         : coachShares?.asData?.value ?? const <SharedPersonalWorkout>[];
     final baseCatalog = ref.watch(exerciseCatalogProvider);
-    final catalog = {
-      for (final exercise in baseCatalog) exercise.id: exercise,
-      for (final exercise in customExercisesInHistory(
-        sharedRows.map((row) => row.session),
-      ))
-        exercise.id: exercise,
-    }.values.toList();
+    final catalog = _progressCatalog(baseCatalog, sharedRows);
     final selected = catalog
         .where((value) => value.id == _selectedId)
         .firstOrNull;
@@ -170,7 +155,7 @@ class _ScopedProgressState extends ConsumerState<_ScopedProgress> {
               minimumSize: const Size(0, 52),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             ),
-            onPressed: () => _pick(catalog),
+            onPressed: _pick,
             child: Row(
               children: [
                 const Icon(Icons.search),
@@ -385,6 +370,91 @@ class _ScopedProgressState extends ConsumerState<_ScopedProgress> {
     );
   }
 }
+
+/// Retire an open foreign-history picker on background or account change.
+/// Its catalog follows current authorization rather than a captured list.
+class _ScopedProgressPickerDialog extends ConsumerStatefulWidget {
+  const _ScopedProgressPickerDialog({required this.access});
+  final WorkoutAccess? access;
+  @override
+  ConsumerState<_ScopedProgressPickerDialog> createState() =>
+      _ScopedProgressPickerDialogState();
+}
+
+class _ScopedProgressPickerDialogState
+    extends ConsumerState<_ScopedProgressPickerDialog>
+    with WidgetsBindingObserver {
+  bool _retired = false;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed &&
+        mounted &&
+        widget.access?.coaching != null) {
+      setState(() => _retired = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final access = widget.access;
+    final current =
+        identical(ref.watch(workoutAccessProvider), access) &&
+        ref.watch(accountTransitionProvider) == null &&
+        !(access?.closed ?? false);
+    if (!current || _retired) {
+      return AlertDialog(
+        content: const Text('Odabir vježbe trenutno nije dostupan.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Zatvori'),
+          ),
+        ],
+      );
+    }
+    final shared = access != null && access.coaching != null
+        ? ref.watch(sharedPersonalHistoryProvider(access))
+        : null;
+    final base = ref.watch(exerciseCatalogProvider);
+    final sharedRows = shared?.isLoading == true
+        ? const <SharedPersonalWorkout>[]
+        : shared?.asData?.value ?? const <SharedPersonalWorkout>[];
+    final picker = _ProgressExercisePicker(
+      catalog: _progressCatalog(base, sharedRows),
+    );
+    if (MediaQuery.sizeOf(context).width < 640) {
+      return Dialog.fullscreen(child: picker);
+    }
+    return Dialog(
+      clipBehavior: Clip.antiAlias,
+      constraints: const BoxConstraints(maxWidth: 560, maxHeight: 680),
+      child: picker,
+    );
+  }
+}
+
+List<Exercise> _progressCatalog(
+  List<Exercise> base,
+  List<SharedPersonalWorkout> sharedRows,
+) => {
+  for (final exercise in base) exercise.id: exercise,
+  for (final exercise in customExercisesInHistory(
+    sharedRows.map((row) => row.session),
+  ))
+    exercise.id: exercise,
+}.values.toList();
 
 class _ProgressExercisePicker extends StatefulWidget {
   const _ProgressExercisePicker({required this.catalog});

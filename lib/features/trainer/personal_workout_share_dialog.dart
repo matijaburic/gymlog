@@ -5,7 +5,6 @@ import '../sync/account_controller.dart';
 import '../sync/workout_sync.dart';
 import '../workout/workout_session.dart';
 import '../workout/workout_controller.dart' show accountTransitionProvider;
-import 'coaching_link.dart';
 import 'personal_workout_sharing.dart';
 
 PersonalWorkoutShareSource? _source(Ref ref) {
@@ -16,7 +15,7 @@ PersonalWorkoutShareSource? _source(Ref ref) {
 }
 
 final personalShareTargetsProvider = FutureProvider.autoDispose
-    .family<List<CoachingMembership>, WorkoutAccess>((ref, access) async {
+    .family<List<PersonalShareTarget>, WorkoutAccess>((ref, access) async {
       final source = _source(ref);
       if (source == null ||
           access.coaching != null ||
@@ -110,7 +109,13 @@ class _SharingDialog extends ConsumerStatefulWidget {
 
 class _SharingDialogState extends ConsumerState<_SharingDialog>
     with WidgetsBindingObserver {
-  CoachingMembership? _target;
+  PersonalShareTarget? _target;
+  final _label = TextEditingController();
+  final _inviteCode = TextEditingController();
+  int _targetCount = 0;
+  bool get _mayAdd =>
+      _target?.canCreate == true &&
+      (_targetCount == 1 || (_targetCount > 1 && _target?.label != null));
   Set<String> _original = {};
   Set<String> _selected = {};
   bool _busy = false;
@@ -128,6 +133,8 @@ class _SharingDialogState extends ConsumerState<_SharingDialog>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _label.dispose();
+    _inviteCode.dispose();
     super.dispose();
   }
 
@@ -137,6 +144,8 @@ class _SharingDialogState extends ConsumerState<_SharingDialog>
       _generation++;
       setState(() {
         _target = null;
+        _label.clear();
+        _inviteCode.clear();
         _loaded = false;
         _busy = false;
         _message = null;
@@ -162,10 +171,12 @@ class _SharingDialogState extends ConsumerState<_SharingDialog>
     }
   }
 
-  Future<void> _select(CoachingMembership target) async {
+  Future<void> _select(PersonalShareTarget target) async {
     final generation = ++_generation;
     setState(() {
       _target = target;
+      _label.clear();
+      _inviteCode.clear();
       _busy = true;
       _loaded = false;
       _message = null;
@@ -178,7 +189,7 @@ class _SharingDialogState extends ConsumerState<_SharingDialog>
           ref.read(accountProvider.notifier).source
               as PersonalWorkoutShareSource;
       final ids = await source.sharedPersonalIds(
-        target,
+        target.membership,
         () => _check(generation),
       );
       _check(generation);
@@ -186,7 +197,11 @@ class _SharingDialogState extends ConsumerState<_SharingDialog>
       setState(() {
         _original = ids.intersection(visible);
         _selected = {..._original};
-        if (widget.justFinished) _selected.addAll(visible);
+        if (widget.justFinished &&
+            target.canCreate &&
+            (_targetCount == 1 || target.label != null)) {
+          _selected.addAll(visible);
+        }
         _loaded = true;
       });
     } catch (_) {
@@ -207,6 +222,7 @@ class _SharingDialogState extends ConsumerState<_SharingDialog>
     final generation = ++_generation;
     final add = _selected.difference(_original);
     final remove = _original.difference(_selected);
+    if (add.isNotEmpty && !_mayAdd) return;
     setState(() {
       _busy = true;
       _attempted = true;
@@ -226,7 +242,7 @@ class _SharingDialogState extends ConsumerState<_SharingDialog>
       _check(generation);
       for (final id in remove) {
         await source.setPersonalWorkoutShare(
-          target,
+          target.membership,
           widget.sessions.firstWhere((session) => session.id == id),
           false,
           () => _check(generation),
@@ -236,7 +252,7 @@ class _SharingDialogState extends ConsumerState<_SharingDialog>
       }
       for (final id in add) {
         await source.setPersonalWorkoutShare(
-          target,
+          target.membership,
           widget.sessions.firstWhere((session) => session.id == id),
           true,
           () => _check(generation),
@@ -262,6 +278,106 @@ class _SharingDialogState extends ConsumerState<_SharingDialog>
     }
   }
 
+  Future<void> _nameTarget() async {
+    final target = _target;
+    final label = _label.text.trim();
+    if (target == null || _busy) return;
+    if (label.isEmpty ||
+        label.length > 120 ||
+        _inviteCode.text.trim().toLowerCase() != target.token) {
+      setState(
+        () => _message = 'Provjeri ime trenera i cijeli kod pozivnice koji ti je trener dao.',
+      );
+      return;
+    }
+    final generation = ++_generation;
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      _check(generation);
+      final source =
+          ref.read(accountProvider.notifier).source
+              as PersonalWorkoutShareSource;
+      await source.namePersonalShareTarget(
+        target.membership,
+        label,
+        () => _check(generation),
+      );
+      _check(generation);
+      ref.invalidate(personalShareTargetsProvider(widget.access));
+      await _select(
+        PersonalShareTarget(
+          target.membership,
+          canCreate: target.canCreate,
+          label: label,
+        ),
+      );
+    } catch (_) {
+      if (mounted && generation == _generation) {
+        setState(
+          () => _message = 'Ime trenera nije spremljeno. Pokušaj ponovno.',
+        );
+      }
+    } finally {
+      if (mounted && generation == _generation) setState(() => _busy = false);
+    }
+  }
+
+  // Declining a new share is not the same as withdrawing an existing one.
+  // Recheck the sole relationship before claiming that this workout is private.
+  Future<void> _keepPrivate() async {
+    final target = _target;
+    if (target == null || !_loaded || _busy || _targetCount != 1) return;
+    final generation = ++_generation;
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    try {
+      _check(generation);
+      final source =
+          ref.read(accountProvider.notifier).source
+              as PersonalWorkoutShareSource;
+      final freshTargets = await source.personalShareTargets(
+        widget.access.uid!,
+        () => _check(generation),
+      );
+      _check(generation);
+      if (freshTargets.length != 1 ||
+          freshTargets.single.token != target.token) {
+        ref.invalidate(personalShareTargetsProvider(widget.access));
+        throw const SyncCancelled();
+      }
+      final ids = await source.sharedPersonalIds(
+        target.membership,
+        () => _check(generation),
+      );
+      _check(generation);
+      final visible = widget.sessions.map((session) => session.id).toSet();
+      final shared = ids.intersection(visible);
+      if (shared.isEmpty) {
+        if (mounted) Navigator.of(context).pop();
+        return;
+      }
+      setState(() {
+        _original = shared;
+        _selected = {...shared};
+        _message = 'Trening je već podijeljen. Ako ga želiš zadržati samo za sebe, potvrdi prestanak dijeljenja.';
+      });
+    } catch (_) {
+      if (mounted && generation == _generation) {
+        setState(() {
+          _attempted = true;
+          _message = 'Trenutno nije moguće potvrditi stanje dijeljenja. Provjeri ga u Povijesti.';
+        });
+      }
+    } finally {
+      if (mounted && generation == _generation) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final current =
@@ -281,8 +397,9 @@ class _SharingDialogState extends ConsumerState<_SharingDialog>
     }
     final targets = ref.watch(personalShareTargetsProvider(widget.access));
     final members = targets.isLoading
-        ? const <CoachingMembership>[]
+        ? const <PersonalShareTarget>[]
         : targets.asData?.value ?? [];
+    _targetCount = members.length;
     if (_foreground &&
         members.length == 1 &&
         _target == null &&
@@ -317,7 +434,7 @@ class _SharingDialogState extends ConsumerState<_SharingDialog>
                 if (targets.isLoading) const LinearProgressIndicator(),
                 if (targets.hasError)
                   const Text(
-                    'Treneri trenutno nisu dostupni. Trening ostaje samo za tebe dok ne potvrdiš dijeljenje.',
+                    'Treneri trenutno nisu dostupni. Stanje dijeljenja nije potvrđeno.',
                   ),
                 if (!targets.isLoading && !targets.hasError && members.isEmpty)
                   const Text('Nema povezanih trenera za dijeljenje.'),
@@ -330,32 +447,63 @@ class _SharingDialogState extends ConsumerState<_SharingDialog>
                           : Icons.radio_button_unchecked,
                     ),
                     title: Text(
-                      'Trener · ${locale.formatCompactDate(member.linkedAt.toLocal())}',
+                      member.label ??
+                          'Trener · ${locale.formatCompactDate(member.membership.linkedAt.toLocal())}',
                     ),
-                    subtitle: members.length > 1
-                        ? Text(
-                            'Povezivanje: ${member.token.substring(member.token.length - 6)}',
-                          )
-                        : null,
+                    subtitle: Text(
+                      member.canCreate
+                          ? 'Povezivanje: ${member.token.substring(member.token.length - 6)}'
+                          : 'Dostupan samo prestanak dijeljenja',
+                    ),
                     onTap: _busy ? null : () => _select(member),
                   ),
                 if (_busy) const LinearProgressIndicator(),
                 if (_message != null) Text(_message!),
+                if (_loaded &&
+                    _target != null &&
+                    _targetCount > 1 &&
+                    _target!.canCreate &&
+                    _target!.label == null) ...[
+                  const Text(
+                    'Za više trenera prvo potvrdi ime i cijeli kod pozivnice kako bi znao kome daješ pristup.',
+                  ),
+                  TextField(
+                    controller: _label,
+                    maxLength: 120,
+                    decoration: const InputDecoration(labelText: 'Ime trenera'),
+                  ),
+                  TextField(
+                    controller: _inviteCode,
+                    autocorrect: false,
+                    decoration: const InputDecoration(
+                      labelText: 'Cijeli kod pozivnice',
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _busy ? null : _nameTarget,
+                    child: const Text('Potvrdi trenera'),
+                  ),
+                ],
                 if (_loaded) ...[
+                  if (!_mayAdd)
+                    const Text(
+                      'Možeš ukloniti postojeće dijeljenje, ali ne možeš dodati nove treninge.',
+                    ),
                   if (!single)
                     TextButton(
                       onPressed: _busy
                           ? null
                           : () => setState(() {
                               _selected =
-                                  _selected.length == widget.sessions.length
+                                  !_mayAdd ||
+                                      _selected.length == widget.sessions.length
                                   ? {}
                                   : widget.sessions
                                         .map((session) => session.id)
                                         .toSet();
                             }),
                       child: Text(
-                        _selected.length == widget.sessions.length
+                        !_mayAdd || _selected.length == widget.sessions.length
                             ? 'Poništi odabir'
                             : 'Odaberi sve',
                       ),
@@ -371,7 +519,8 @@ class _SharingDialogState extends ConsumerState<_SharingDialog>
                             ? 'Podijeljeno'
                             : '${session.exercises.length} vježbi',
                       ),
-                      onChanged: _busy
+                      onChanged:
+                          _busy || (!_mayAdd && !_original.contains(session.id))
                           ? null
                           : (value) => setState(() {
                               if (value == true) {
@@ -388,15 +537,44 @@ class _SharingDialogState extends ConsumerState<_SharingDialog>
         ),
         actions: [
           TextButton(
-            onPressed: _busy ? null : () => Navigator.pop(context),
+            onPressed: _busy
+                ? null
+                : widget.justFinished &&
+                      !_attempted &&
+                      _loaded &&
+                      _targetCount == 1 &&
+                      _original.isEmpty
+                ? _keepPrivate
+                : () => Navigator.pop(context),
             child: Text(
-              widget.justFinished && !_attempted ? 'Samo za mene' : 'Zatvori',
+              widget.justFinished && !_attempted && _original.isEmpty
+                  ? (_loaded && _targetCount == 1
+                        ? 'Samo za mene'
+                        : 'Ne dijeli sada')
+                  : 'Zatvori',
             ),
           ),
+          if (widget.justFinished && _original.isNotEmpty)
+            TextButton(
+              onPressed: _busy
+                  ? null
+                  : () {
+                      setState(() => _selected.clear());
+                      _apply();
+                    },
+              child: const Text('Prestani dijeliti s ovim trenerom'),
+            ),
           FilledButton(
-            onPressed: !_loaded || _busy ? null : _apply,
+            onPressed:
+                !_loaded ||
+                    _busy ||
+                    (!_mayAdd && _selected.difference(_original).isNotEmpty)
+                ? null
+                : _apply,
             child: Text(
-              widget.justFinished ? 'Podijeli s trenerom' : 'Spremi dijeljenje',
+              widget.justFinished && _mayAdd
+                  ? 'Podijeli s trenerom'
+                  : 'Spremi dijeljenje',
             ),
           ),
         ],
