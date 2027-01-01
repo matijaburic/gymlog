@@ -7,6 +7,7 @@ import 'package:gymlog/features/programs/plan_sync.dart';
 import 'package:gymlog/features/programs/program_store.dart';
 import 'package:gymlog/features/programs/template_store.dart';
 import 'package:gymlog/features/programs/training_program.dart';
+import 'package:gymlog/features/workout/storage/workout_store.dart';
 import 'package:gymlog/features/workout/workout_session.dart';
 
 import 'support/memory_workout_store.dart';
@@ -303,7 +304,20 @@ void main() {
     );
     await pa.save(revised, expected: program);
     await pa.programs();
-    expect((await pb.programs()).single.name, 'Updated');
+    final remoteProgram = (await pb.programs()).single;
+    expect(remoteProgram.name, 'Updated');
+    final editedOnB = TrainingProgram(
+      id: remoteProgram.id,
+      name: 'Edited on second device',
+      days: remoteProgram.days,
+    );
+    await pb.save(editedOnB, expected: remoteProgram);
+    await pb.programs();
+    expect((await pa.programs()).single.name, 'Edited on second device');
+    await expectLater(
+      pb.save(revised, expected: remoteProgram),
+      throwsA(isA<StaleWorkout>()),
+    );
     expect((await pb.assignments()).single.program.name, 'Plan');
     final otherClient = MemoryWorkoutStore();
     final other = PlanSync(

@@ -206,11 +206,13 @@ class ProgramStore {
     final rows = await library.readRecords();
     check();
     final old = rows[next.id];
+    // Cloud restoration canonicalizes map keys; compare decoded model values.
+    final stored = old == null ? null : TrainingProgram.fromMap(_payload(old));
     if (expected == null
         ? old != null
         : expected.id != next.id ||
-              old == null ||
-              jsonEncode(_payload(old)) != jsonEncode(expected.toMap())) {
+              stored == null ||
+              jsonEncode(stored.toMap()) != jsonEncode(expected.toMap())) {
       throw const StaleWorkout();
     }
     if (!await library.applyRecords({
