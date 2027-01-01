@@ -364,6 +364,43 @@ service cloud.firestore {
       // Immutable receipt; no write, delete or collection-group access.
     }
 
+    function planSyncEnabled(uid) {
+      return admitted(uid)
+        && get(/databases/$(database)/documents/syncAccess/$(uid)).data.get('planSync', false) == true;
+    }
+
+    // Plans are private actor-owned values. The rules authorize only the
+    // envelope/path/revision, never any authority asserted by JSON content.
+    // Readers independently validate the complete nested domain model.
+    function validPlan(uid, id, kind) {
+      let d = request.resource.data;
+      let fields = ['schemaVersion', 'ownerUid', 'kind', 'id', 'revision',
+        'payload', 'serverUpdatedAt'];
+      return d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+        && d.schemaVersion is int && d.schemaVersion == 1
+        && d.ownerUid == uid && d.id == id && id.matches('^[0-9a-f]{32}$')
+        && d.kind == kind && d.revision is int
+        && d.revision >= 1 && d.revision <= 9007199254740991
+        && d.payload is string && d.payload.size() > 0 && d.payload.size() <= 180000
+        && d.serverUpdatedAt == request.time;
+    }
+
+    function planSuccessor(uid, id, kind) {
+      return resource.data.schemaVersion == 1
+        && resource.data.ownerUid == uid && resource.data.id == id
+        && resource.data.kind == kind && resource.data.revision is int
+        && request.resource.data.revision == resource.data.revision + 1;
+    }
+
+    match /users/{uid}/workoutTemplates/{id} {
+      allow get: if planSyncEnabled(uid);
+      allow list: if planSyncEnabled(uid) && request.query.limit <= 50;
+      allow create: if planSyncEnabled(uid) && validPlan(uid,id,'template')
+        && request.resource.data.revision == 1;
+      allow update: if planSyncEnabled(uid) && validPlan(uid,id,'template')
+        && planSuccessor(uid,id,'template');
+    }
+
     match /trainerProfiles/{uid} {
       allow get: if rosterEnabled(uid);
       allow create: if rosterEnabled(uid)
@@ -372,6 +409,16 @@ service cloud.firestore {
         && request.resource.data.schemaVersion is int && request.resource.data.schemaVersion == 1
         && request.resource.data.ownerUid == uid && request.resource.data.role == 'trainer'
         && request.resource.data.createdAt == request.time;
+
+      match /trainingPrograms/{id} {
+        allow get: if planSyncEnabled(uid) && trainerOwner(uid);
+        allow list: if planSyncEnabled(uid) && trainerOwner(uid)
+          && request.query.limit <= 50;
+        allow create: if planSyncEnabled(uid) && trainerOwner(uid)
+          && validPlan(uid,id,'program') && request.resource.data.revision == 1;
+        allow update: if planSyncEnabled(uid) && trainerOwner(uid)
+          && validPlan(uid,id,'program') && planSuccessor(uid,id,'program');
+      }
 
       match /clients/{clientId} {
         allow get: if trainerOwner(uid);
@@ -407,6 +454,16 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state','revokedAt'])
             && request.resource.data.state == 'revoked'
             && request.resource.data.revokedAt == request.time);
+
+        // A separate immutable snapshot; the client may not write or read
+        // assigned plans until the ownership/consent architecture is reviewed.
+        match /programAssignments/{id} {
+          allow get: if planSyncEnabled(uid) && coachingAllowed(uid, clientId);
+          allow list: if planSyncEnabled(uid) && coachingAllowed(uid, clientId)
+            && request.query.limit <= 50;
+          allow create: if planSyncEnabled(uid) && coachingAllowed(uid, clientId)
+            && validPlan(uid,id,'assignment') && request.resource.data.revision == 1;
+        }
 
         match /workouts/{sessionId} {
           allow get: if coachingAllowed(uid, clientId) || linkedClientRead(uid, clientId);

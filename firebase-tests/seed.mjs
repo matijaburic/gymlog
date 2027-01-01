@@ -45,7 +45,7 @@ try {
       await call('update', { oobCode: code.oobCode });
     }
     await env.withSecurityRulesDisabled(async (admin) => {
-      await setDoc(doc(admin.firestore(), 'syncAccess', account.localId), { enabled: admitted, ...(phase7 && admitted && verified ? { fractionalRepetitions: true, advancedMeasurements: true, healthRecords: true, trainerRoster: true, coachingWorkspace: true, customExercises: true } : {}) });
+      await setDoc(doc(admin.firestore(), 'syncAccess', account.localId), { enabled: admitted, ...(phase7 && admitted && verified ? { fractionalRepetitions: true, advancedMeasurements: true, healthRecords: true, trainerRoster: true, coachingWorkspace: true, customExercises: true, planSync: true } : {}) });
     });
     console.log(email + ' · ' + account.localId);
   }

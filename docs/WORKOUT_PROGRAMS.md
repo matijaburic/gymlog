@@ -65,3 +65,53 @@ No cloud path or capability is implemented/enabled in this candidate; the
 current Firestore rules remain unchanged. The future proposal requires a
 separate security review, synthetic multi-account emulator tests, and an
 owner-approved rollout. No real workout data is used in testing.
+
+## Phase 8B candidate — cloud plan synchronization (#76)
+
+This slice adds three separate owner-scoped collections on the existing Spark
+project, gated by existing admission plus default-off `syncAccess.planSync`:
+
+- `users/{uid}/workoutTemplates/{id}`: personal/trainer's private template library.
+- `trainerProfiles/{uid}/trainingPrograms/{id}`: trainer role required.
+- `trainerProfiles/{uid}/coachingSubjects/{clientId}/programAssignments/{id}`:
+  current coaching authorization required; immutable create-only snapshots.
+
+Each v1 cloud envelope has exact schemaVersion, ownerUid, kind, id, revision,
+payload and serverUpdatedAt fields. The payload is bounded canonical JSON
+(max 180,000 UTF-8 bytes enforced by clients; length bound in Rules). Rules
+verify exact identity/collection, revision increment, server timestamp and
+current admission/role/subject; they never derive privileges from opaque
+JSON. Model decoding and canonical re-encoding reject unknown, malformed or
+lossy nested fields, noncanonical identifiers and out-of-scope assignments.
+No new composite indexes: disable single-field indexing of private payloads
+and paginate by document ID (50 rows, at most 1,000 per scope).
+
+The existing v1 SQLite/IndexedDB template/program/assignment namespaces stay
+intact. A separate local mirror per exact scope persists the last confirmed
+cloud revision and canonical value. Local edits (including edits by older
+local-only apps) stay in the original library. On opening the list, after a
+local save, on deliberate retry and after successful workout reconnect while
+the list is mounted, reconcile using three-way comparison: unchanged local
+accepts confirmed server updates; unchanged server accepts exact local
+change via transaction CAS; equal values acknowledge without rewriting;
+divergent edits retain both copies and label a conflict. The remote version
+is not deleted/replaced on ambiguity, and a missing/rolled-back remote record
+is a conflict. Local CAS protects reconstruction; mirror CAS acknowledges
+only exact submitted value. A crash, lost acknowledgement or offline edit
+leaves durable local data recoverable, not an invented successful upload.
+Network failures leave a pending status; authoritative access/session
+denial never returns an offline success. Explicitly disabled capability
+leaves the old local-only workflow. No automatic deletions or forced conflict
+resolution; an existing conflict must remain visible until deliberately
+resolved in a subsequent focused UX change.
+
+Assignment snapshots are independent of later reusable edits. Completion
+remains derived from matching **actual** non-conflicting workout history on
+each restored device; pending local results are explicitly marked until the
+existing workout sync confirms. No writable duplicated completion counter or
+new workout wire schema. Linked-client plan reads and writes remain denied
+until #77 ownership/security review. No real data, deployment, billing or
+new release. An emulator-only Android → Chrome → Android test is extended
+to write/refetch/revise plans, verify immutable assignments, derive actual day
+completion and check account/client isolation; its execution is a separate
+debug acceptance gate, not a signed APK or new release.

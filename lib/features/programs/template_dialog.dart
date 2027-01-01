@@ -12,6 +12,7 @@ import '../workout/workout_measurement_labels.dart';
 import '../workout/workout_repository.dart';
 import '../workout/workout_session.dart';
 import 'template_store.dart';
+import 'plan_sync.dart';
 import 'workout_template.dart';
 
 Future<WorkoutTemplate?> showWorkoutTemplates(
@@ -198,6 +199,7 @@ class _TemplateListState extends ConsumerState<_TemplateList> {
   @override
   Widget build(BuildContext context) {
     final templates = ref.watch(templatesProvider(widget.access));
+    final syncStore = ref.watch(templateStoreProvider(widget.access));
     final catalog = ref.watch(exerciseCatalogProvider);
     return Dialog.fullscreen(
       child: Scaffold(
@@ -216,9 +218,7 @@ class _TemplateListState extends ConsumerState<_TemplateList> {
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-                  const Text(
-                    'Plan treninga nije zapis rezultata. Predlošci su spremljeni samo na ovom uređaju.',
-                  ),
+                  const Text('Plan treninga nije zapis rezultata.'),
                   if (!widget.canStart)
                     const Text(
                       'Završi ili odustani od aktivnog treninga prije početka novog.',
@@ -244,6 +244,18 @@ class _TemplateListState extends ConsumerState<_TemplateList> {
                     ),
                     data: (items) => Column(
                       children: [
+                        Text(planSyncLabel(syncStore.syncOutcome)),
+                        if (syncStore.sync != null)
+                          TextButton(
+                            onPressed: _busy
+                                ? null
+                                : () => ref.invalidate(
+                                    templatesProvider(widget.access),
+                                  ),
+                            child: const Text(
+                              'Ponovno sinkroniziraj predloške',
+                            ),
+                          ),
                         if (items.where((t) => t.archived == _archived).isEmpty)
                           const Text('Nema predložaka.'),
                         for (final template in items.where(

@@ -8,6 +8,7 @@ import '../workout/exercise_catalog.dart';
 import '../workout/workout_controller.dart';
 import '../workout/workout_repository.dart';
 import 'program_store.dart';
+import 'plan_sync.dart';
 import 'template_dialog.dart';
 import 'template_store.dart';
 import 'training_program.dart';
@@ -134,6 +135,7 @@ class _ProgramListState extends ConsumerState<_ProgramList> {
   @override
   Widget build(BuildContext context) {
     final library = ref.watch(programLibraryProvider(widget.access));
+    final syncStore = ref.watch(programStoreProvider(widget.access));
     // The History provider is scoped to the same exact selected subject.
     final history = widget.access.coaching == null
         ? null
@@ -165,9 +167,7 @@ class _ProgramListState extends ConsumerState<_ProgramList> {
                       color: Theme.of(context).colorScheme.primary,
                     ),
                   ),
-                  const Text(
-                    'Programi i dodjele su zasad spremljeni samo na ovom uređaju. Klijentski račun još nema pristup planu.',
-                  ),
+                  const Text('Klijentski račun još nema pristup planu.'),
                   if (_error != null) Text(_error!),
                   FilledButton.icon(
                     onPressed: _busy ? null : () => _edit(null),
@@ -185,6 +185,22 @@ class _ProgramListState extends ConsumerState<_ProgramList> {
                     data: (data) => Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        Text(
+                          'Programi: ${planSyncLabel(syncStore.libraryOutcome)}',
+                        ),
+                        if (name != null)
+                          Text(
+                            'Dodjele: ${planSyncLabel(syncStore.clientOutcome)}',
+                          ),
+                        if (syncStore.librarySync != null)
+                          TextButton(
+                            onPressed: _busy
+                                ? null
+                                : () => ref.invalidate(
+                                    programLibraryProvider(widget.access),
+                                  ),
+                            child: const Text('Ponovno sinkroniziraj programe'),
+                          ),
                         if (name != null)
                           Text(
                             'Dodijeljeni programi',
@@ -242,6 +258,12 @@ class _ProgramListState extends ConsumerState<_ProgramList> {
                                               fontWeight: FontWeight.bold,
                                             ),
                                           ),
+                                          if (snapshot!.pendingIds.contains(
+                                            actual.id,
+                                          ))
+                                            const Text(
+                                              'Rezultat čeka sinkronizaciju',
+                                            ),
                                           HistoryWorkoutSummary(
                                             session: actual,
                                           ),

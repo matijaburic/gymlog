@@ -816,3 +816,18 @@ account isolation, offline operation, and the Spark plan. Do not overwrite
 completed records with planned values. The #73 UX correction clears only the
 active draft via CAS and reuses the plan editor for inline program days; it
 does not change the cloud schema or authorize production rollout.
+
+Phase 8B candidate (#76): actor-owned personal/trainer templates, trainer
+programs and immutable coach-subject assignment snapshots use separate
+default-off cloud plan collections. The v1 local namespaces stay intact; a
+separate per-scope confirmed cloud mirror enables three-way reconciliation
+and conflict-safe retry. Completion is derived from actual workout history,
+with pending results explicitly labeled. See WORKOUT_PROGRAMS.md for limits,
+rules and rollback boundary. Linked-client writes remain a distinct reviewed
+design/implementation in #77.
+
+Authoritative plan access/session denial writes a scope-specific durable
+barrier in the mirror and retires the applicable live account/coaching
+activation. Offline or disabled rollout cannot clear a known denial; only a
+successful server collection read can release its exact barrier. Existing
+local plans and confirmed mirror values are not deleted or overwritten.
