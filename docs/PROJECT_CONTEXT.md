@@ -880,3 +880,7 @@ or linked client history, with general/exercise targets and explicit
 save/retry. Private data clears on account/background change. Feedback
 uses fresh server authorization, not personal history or a foreign cache;
 offline workout logging remains unchanged.
+Explicit save access/session denial or unclassified errors hide prior server
+feedback and disable saving until renewed authorization; only the active
+actor’s unsaved changes are retained. The Web transaction returns a typed
+read-only CAS outcome, raising conflicts outside the JS callback boundary.

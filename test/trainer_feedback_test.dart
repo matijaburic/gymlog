@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gymlog/core/backend.dart';
 import 'package:gymlog/features/sync/account_controller.dart';
 import 'package:gymlog/features/trainer/coaching_link.dart';
 import 'package:gymlog/features/trainer/coaching_subject.dart';
@@ -45,7 +46,8 @@ class _Account extends AccountController {
 
 class _Feedback extends FakeAccounts implements TrainerFeedbackSource {
   final records = <String, TrainerFeedback>{};
-  bool fail = false;
+  bool fail = false, denied = false;
+  int attempts = 0;
   int saves = 0;
   TrainerFeedback record(String? target, String comment, int revision) =>
       TrainerFeedback(
@@ -67,6 +69,7 @@ class _Feedback extends FakeAccounts implements TrainerFeedbackSource {
     check();
     expect(subject.clientId, 'b' * 32);
     expect(id, workout.id);
+    if (denied) throw const BackendFailure(BackendFailureKind.access);
     return FeedbackBundle(workout, records.values);
   }
 
@@ -93,7 +96,9 @@ class _Feedback extends FakeAccounts implements TrainerFeedbackSource {
     required void Function() check,
   }) async {
     check();
-    if (fail) throw StateError('Offline');
+    attempts++;
+    if (denied) throw const BackendFailure(BackendFailureKind.access);
+    if (fail) throw const BackendFailure(BackendFailureKind.network);
     final key = feedbackTargetKey(exerciseId), old = records[key];
     if (expected?.revision != old?.revision) throw const FeedbackConflict();
     saves++;
@@ -214,6 +219,47 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Smanji opterećenje'), findsNothing);
       expect(input('Komentar'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'trainer access denial hides prior server content and requires fresh authorization before save',
+    (tester) async {
+      final source = _Feedback()..uid = 'A';
+      source.records['workout'] = source.record(null, 'Old server comment', 1);
+      source.records[feedbackTargetKey('custom/čučanj')] = source.record(
+        'custom/čučanj',
+        'Private exercise comment',
+        1,
+      );
+      final access = WorkoutAccess(
+        MemoryWorkoutStore(),
+        uid: 'A',
+        coaching: subject,
+      );
+      await _open(tester, source, access);
+      expect(find.text('Private exercise comment'), findsOneWidget);
+      await tester.enterText(input('Komentar'), 'My unsaved draft');
+      await tester.pumpAndSettle();
+      source.denied = true;
+      await tapVisible(tester, find.text('Spremi komentar'));
+      expect(source.attempts, 1);
+      expect(find.text('Old server comment'), findsNothing);
+      expect(find.text('Private exercise comment'), findsNothing);
+      expect(input('Komentar'), findsNothing);
+      expect(find.text('Spremi komentar'), findsNothing);
+      await tapVisible(tester, find.text('Osvježi komentare'));
+      expect(input('Komentar'), findsNothing);
+      expect(source.attempts, 1);
+      source.denied = false;
+      await tapVisible(tester, find.text('Osvježi komentare'));
+      expect(
+        tester.widget<TextField>(input('Komentar')).controller!.text,
+        'My unsaved draft',
+      );
+      await tapVisible(tester, find.text('Spremi komentar'));
+      expect(source.saves, 1);
+      expect(source.records['workout']!.comment, 'My unsaved draft');
       expect(tester.takeException(), isNull);
     },
   );

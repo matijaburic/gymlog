@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/backend.dart';
 import '../sync/account_controller.dart';
 import '../workout/workout_controller.dart' show accountTransitionProvider;
 import '../workout/workout_session.dart';
@@ -214,15 +215,35 @@ class _TrainerFeedbackDialogState extends ConsumerState<TrainerFeedbackDialog>
           () => _message = 'Komentar ili trening promijenjen je na drugom uređaju. Tvoj unos nije prepisan. Osvježi prikaz prije ponovnog spremanja.',
         );
       }
-    } catch (_) {
+    } on BackendFailure catch (error) {
       if (_active) {
-        setState(
-          () => _message = 'Komentar nije potvrđen. Unos je zadržan; provjeri vezu i pokušaj ponovno.',
-        );
+        if (error.kind == BackendFailureKind.network) {
+          setState(
+            () => _message = 'Komentar nije potvrđen. Unos je zadržan; provjeri vezu i pokušaj ponovno.',
+          );
+        } else {
+          _hideUnconfirmedFeedback();
+        }
       }
+    } catch (_) {
+      // An unknown error (including a Web bridge error) cannot establish that
+      // the relationship or feedback capability remains authorized.
+      if (_active) _hideUnconfirmedFeedback();
     } finally {
       if (mounted && !_retired) setState(() => _busy = false);
     }
+  }
+
+  void _hideUnconfirmedFeedback() {
+    setState(() {
+      // Preserve only explicitly changed text for this still-active actor.
+      // Clearing the workout also disables target selection and further saves
+      // until a fresh server read grants access.
+      _records.clear();
+      _workout = null;
+      _text.clear();
+      _message = 'Pristup komentarima nije potvrđen. Tvoj unos je zadržan. Osvježi prikaz.';
+    });
   }
 
   Future<void> _close() async {

@@ -522,4 +522,6 @@ scope, optimistic revision CAS and server-only read for linked clients
 for an unregistered client; linking the exact subject exposes its own
 comments. Offline workout logging remains available; feedback delivery
 requires server confirmation and keeps unsaved editor input on transient
-failure. Tested separately from ETK and production.
+failure. Explicit access denial hides prior feedback and requires fresh
+authorization before another save. Web CAS conflicts retain their typed
+result across the transaction bridge. Tested separately from ETK and production.

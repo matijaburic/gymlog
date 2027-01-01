@@ -1657,12 +1657,18 @@ class _FirebaseAccounts
     final doc = workout
         .collection('trainerFeedback')
         .doc(feedbackTargetKey(exerciseId));
-    await _firestore.runTransaction((tx) async {
+    final outcome = await _firestore.runTransaction((tx) async {
       _linkCheck(actor, check);
-      final current = _feedbackSession(await tx.get(workout), actor);
+      final current = _FirestoreWorkouts._decodeShared(
+        await tx.get(workout),
+        actor,
+      );
+      if (current == null || current.completedAt == null) {
+        return _FeedbackWriteOutcome.denied;
+      }
       if (exerciseId != null &&
           !current.exercises.any((e) => e.exerciseId == exerciseId)) {
-        throw const FeedbackConflict();
+        return _FeedbackWriteOutcome.conflict;
       }
       final snap = await tx.get(doc);
       _linkCheck(actor, check);
@@ -1671,11 +1677,13 @@ class _FirebaseAccounts
           : null;
       // The exact desired text already exists: a lost acknowledgement is
       // harmless. Do not write an additional revision or replace other text.
-      if (old != null && old.comment == comment) return;
+      if (old != null && old.comment == comment) {
+        return _FeedbackWriteOutcome.accepted;
+      }
       if (expected == null
           ? old != null
           : old == null || !old.sameRevision(expected)) {
-        throw const FeedbackConflict();
+        return _FeedbackWriteOutcome.conflict;
       }
       tx.set(doc, {
         'schemaVersion': 1,
@@ -1690,7 +1698,17 @@ class _FirebaseAccounts
             : snap.data()!['createdAt'],
         'updatedAt': FieldValue.serverTimestamp(),
       });
+      return _FeedbackWriteOutcome.accepted;
     }, timeout: _deadline);
+    _linkCheck(actor, check);
+    // Web transactions cross a JS boundary that erases Dart exception types.
+    // Return read-only outcomes from the callback and raise typed failures here.
+    if (outcome == _FeedbackWriteOutcome.denied) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    if (outcome == _FeedbackWriteOutcome.conflict) {
+      throw const FeedbackConflict();
+    }
     final confirmed = _decodeFeedback(
       await _linkGet(doc, actor, check),
       actor,
@@ -2314,6 +2332,8 @@ class _FirestoreWorkouts
     }
   }
 }
+
+enum _FeedbackWriteOutcome { accepted, conflict, denied }
 
 Future<T> _call<T>(Future<T> Function() action, {bool bounded = true}) async {
   try {
