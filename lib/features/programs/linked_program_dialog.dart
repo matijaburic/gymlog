@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../sync/account_controller.dart';
+import '../workout/workout_controller.dart' show accountTransitionProvider;
 import '../trainer/coaching_link.dart';
 import 'linked_programs.dart';
 import 'template_dialog.dart';
@@ -85,13 +86,14 @@ class _LinkedProgramDialogState extends ConsumerState<LinkedProgramDialog>
     try {
       check();
       final uid = widget.access.uid!;
-      if (consent != null)
+      if (consent != null) {
         await widget.source.setLinkedPlanConsent(
           uid,
           widget.membership,
           consent,
           check,
         );
+      }
       check();
       final permission = await widget.source.linkedPlanAccess(
         uid,
@@ -114,11 +116,12 @@ class _LinkedProgramDialogState extends ConsumerState<LinkedProgramDialog>
     } on SyncCancelled {
       return;
     } catch (_) {
-      if (mounted && !_retired && generation == _generation)
+      if (mounted && !_retired && generation == _generation) {
         setState(
           () => _message =
               'Pristup programima nije potvrđen. Provjeri vezu ili dopuštenje.',
         );
+      }
     } finally {
       if (mounted && generation == _generation) setState(() => _busy = false);
     }

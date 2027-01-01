@@ -349,8 +349,9 @@ class _LinkAccounts extends FakeAccounts
     void Function() check,
   ) async {
     _executionCheck(clientUid, membership, check);
-    if (enabled && (!executionAvailable || revoked))
+    if (enabled && (!executionAvailable || revoked)) {
       throw const BackendFailure(BackendFailureKind.access);
+    }
     executionConsent = enabled;
   }
 
@@ -361,8 +362,9 @@ class _LinkAccounts extends FakeAccounts
     void Function() check,
   ) async {
     final access = await linkedPlanAccess(clientUid, membership, check);
-    if (!access.available || !access.consented)
+    if (!access.available || !access.consented) {
       throw const BackendFailure(BackendFailureKind.access);
+    }
     return [_syntheticAssignment()];
   }
 

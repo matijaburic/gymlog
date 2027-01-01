@@ -1027,8 +1027,9 @@ class _FirebaseAccounts
         uid,
         check,
       );
-      if (_readPlan(scope, existing).payload != expected)
+      if (_readPlan(scope, existing).payload != expected) {
         throw const CloudPlanConflict();
+      }
     });
     for (final b in bindings) {
       await _call(() async {
@@ -1115,8 +1116,9 @@ class _FirebaseAccounts
       clientUid,
       check,
     );
-    if (gate.data()?['enabled'] != true)
+    if (gate.data()?['enabled'] != true) {
       throw const BackendFailure(BackendFailureKind.access);
+    }
     final consent = await _linkGet(_consentDoc(membership), clientUid, check);
     return (
       available: !revoked && gate.data()?['linkedExecution'] == true,
@@ -1133,8 +1135,9 @@ class _FirebaseAccounts
     void Function() check,
   ) => _call(() async {
     final current = await linkedPlanAccess(clientUid, membership, check);
-    if (enabled && !current.available)
+    if (enabled && !current.available) {
       throw const BackendFailure(BackendFailureKind.access);
+    }
     final target = _consentDoc(membership);
     await _firestore.runTransaction((tx) async {
       _linkCheck(clientUid, check);
@@ -1161,8 +1164,9 @@ class _FirebaseAccounts
     }, timeout: _deadline);
     _linkCheck(clientUid, check);
     final verified = await linkedPlanAccess(clientUid, membership, check);
-    if (verified.consented != enabled || (enabled && !verified.available))
+    if (verified.consented != enabled || (enabled && !verified.available)) {
       throw const BackendFailure(BackendFailureKind.access);
+    }
   });
 
   AssignedProgram _linkedAssignment(
@@ -1179,8 +1183,9 @@ class _FirebaseAccounts
     void Function() check,
   ) => _call(() async {
     final access = await linkedPlanAccess(clientUid, membership, check);
-    if (!access.available || !access.consented)
+    if (!access.available || !access.consented) {
       throw const BackendFailure(BackendFailureKind.access);
+    }
     final scope = PlanScope(
       membership.trainerUid,
       PlanCollection.assignment,
@@ -1194,17 +1199,20 @@ class _FirebaseAccounts
       if (cursor != null) query = query.startAfterDocument(cursor);
       final page = await query.get(_server);
       _linkCheck(clientUid, check);
-      if (page.metadata.isFromCache || page.metadata.hasPendingWrites)
+      if (page.metadata.isFromCache || page.metadata.hasPendingWrites) {
         throw const BackendFailure(BackendFailureKind.network);
+      }
       rows.addAll(page.docs.map((row) => _linkedAssignment(scope, row)));
-      if (rows.length > maxPlanRows)
+      if (rows.length > maxPlanRows) {
         throw const FormatException('Too many linked assignments');
+      }
       if (page.docs.length < _pageSize) break;
       cursor = page.docs.last;
     }
     final finalAccess = await linkedPlanAccess(clientUid, membership, check);
-    if (!finalAccess.available || !finalAccess.consented)
+    if (!finalAccess.available || !finalAccess.consented) {
       throw const BackendFailure(BackendFailureKind.access);
+    }
     return List.unmodifiable(rows);
   });
 
@@ -1235,15 +1243,18 @@ class _FirebaseAccounts
       jsonEncode(assignment.toMap()),
     );
     final server = await _linkGet(_assignmentDoc(b), clientUid, check);
-    if (_readPlan(scope, server).payload != expected)
+    if (_readPlan(scope, server).payload != expected) {
       throw const CloudPlanConflict();
+    }
     final forward = await _linkGet(_bindingDoc(b), clientUid, check);
     final reverse = await _linkGet(_grantDoc(b), clientUid, check);
-    if (_verifiedBinding(forward, b) != _verifiedBinding(reverse, b))
+    if (_verifiedBinding(forward, b) != _verifiedBinding(reverse, b)) {
       throw const CloudPlanConflict();
+    }
     final finalAccess = await linkedPlanAccess(clientUid, membership, check);
-    if (!finalAccess.available || !finalAccess.consented)
+    if (!finalAccess.available || !finalAccess.consented) {
       throw const BackendFailure(BackendFailureKind.access);
+    }
     return b;
   });
 

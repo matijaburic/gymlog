@@ -20,8 +20,9 @@ final _dayPublicationProvider = FutureProvider.autoDispose
       final source = ref.watch(backendBootstrapProvider).backend?.accounts;
       if (source is! LinkedProgramSource ||
           access.coaching == null ||
-          access.uid == null)
+          access.uid == null) {
         return false;
+      }
       void check() {
         access.check();
         if (!ref.mounted ||
@@ -165,12 +166,14 @@ class _ProgramListState extends ConsumerState<_ProgramList> {
         _busy ||
         source is! LinkedProgramSource ||
         widget.access.coaching?.clientId != assignment.clientId ||
-        widget.access.uid != assignment.trainerUid)
+        widget.access.uid != assignment.trainerUid) {
       return;
+    }
     void check() {
       if (!_active ||
-          ref.read(accountProvider).status != AccountStatus.authorized)
+          ref.read(accountProvider).status != AccountStatus.authorized) {
         throw const SyncCancelled();
+      }
     }
 
     setState(() {
@@ -192,8 +195,9 @@ class _ProgramListState extends ConsumerState<_ProgramList> {
         () => _error = 'Dani programa spremni su za povezani račun klijenta.',
       );
     } catch (_) {
-      if (_active)
+      if (_active) {
         setState(() => _error = 'Objava dana nije potvrđena. Pokušaj ponovno.');
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
