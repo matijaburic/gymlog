@@ -31,23 +31,34 @@ remain separate.
 
 The v1 assignment snapshot is intentionally opaque bounded JSON, not an
 authorization document. A client cannot obtain write permission merely by
-asserting an assignment or workout ID inside JSON. Add a separate create-only
-typed `assignedDayGrants/{reservedWorkoutId}` under the exact coaching
-subject, populated only by authorized trainer for an existing immutable
-assignment. Envelope: schemaVersion, trainerUid, clientId, assignmentId,
-dayId, workoutId, serverCreatedAt. Validate the existing assignment envelope
-and same owner/scope in Rules; no grants may target another UID/subject,
-and the exact linked client cannot create or edit grants. Client verifies
-grant identity against the decoded immutable assignment; opaque plan content
-itself never confers authority. Document the trust boundary: the trainer is
-authorized to choose the plan/days, not to fabricate another user's identity.
-Use explicit per-day grants, idempotent create, no replacement of reserved IDs.
-Multiple days use bounded batches; incomplete grant publication must not make
-a day startable. Existing #76 assigned snapshots remain unchanged; backfill
-missing grants from the exact selected saved snapshot under explicit trainer
-action, never regenerate the original reserved ID. Deny a grant if its
-referenced assignment is absent. Client access only to assignments for their
-current linked subject, with server read verification.
+asserting an assignment or workout ID inside JSON. Use two mutually bound create-only typed documents scoped under the same
+coaching subject. A nested `programAssignments/{assignmentId}/days/{dayId}`
+contains schemaVersion, trainerUid, clientId, assignmentId, dayId, workoutId,
+serverCreatedAt; `assignedDayGrants/{reservedWorkoutId}` contains the same
+identity tuple. Neither may be updated/deleted. The nested path guarantees
+one binding per exact assignment/day, and the reverse path guarantees one
+binding per reserved workout ID. Both must be created atomically by the
+authorized trainer: validate exact immutable assignment existence and matching
+owner/subject, document path identities and exact field schema, and require
+matching `getAfter()` of the reciprocal document. Never authorize a different
+binding from a pre-existing pair; identical retry is a read of both exact
+committed documents, not a second create. Rules must check both paths for
+client workout creation, current relationship and consent; the actual
+workout ID must equal the bound ID. Thus grants cannot alias a day to two
+IDs or reuse an ID for a different day. Opaque JSON is never an authority
+source. The trainer is authorized to choose the plan/days but not to
+fabricate another user's identity. The upgraded app additionally verifies
+both identity tuples against the immutable decoded assignment snapshot.
+
+Use one atomic pair per day; bounded batches may group complete pairs only
+within measured Rules access/call limits. A day without both confirmed
+reciprocal documents is not startable. Existing #76 assignment snapshots
+remain unchanged; backfill missing pairs from the exact selected saved
+snapshot under explicit trainer action, preserving the original reserved ID.
+If a mismatched existing binding or actual history is found, fail closed,
+retain the original data and surface the conflict; never generate another ID.
+Deny a grant if its referenced assignment is absent. Client access only to
+assignments for their current linked subject, with server read verification.
 
 **Use existing canonical `coachingSubjects/{clientId}/workouts/{workoutId}`
 for both trainer and client.** Two distinct actual-result collections would
@@ -72,6 +83,37 @@ records retain their existing semantics. Do not claim author identity for
 data whose source is actually unknown. Editing/deletion of a new client
 record is denied until a distinct reviewed correction contract; trainer may
 provide feedback or adjust the future plan instead.
+
+## Compatible rollout and canonical recovery
+
+Do not enable client v6 creation until the paired trainer/client upgraded
+readers are distributed and the operator explicitly verifies compatible
+rollout for affected linked participants; require a separate default-off
+server capability for v6 execution and block incompatible clients from new
+execution. A capability is not proof every old installed device was upgraded;
+if this cannot be established for the pilot, leave client creation disabled.
+Older +18 readers reject v6, skip it in linked history, and may retain a
+competing local payload with `remote-invalid` while excluding that row from
+assignment completion. Disabling creation after a v6 result exists cannot
+make it readable on +18. Document that old versions cannot show all linked
+history or correct attribution; require upgrade rather than promise that
+legacy readers understand new results.
+
+The upgraded reconciliation path must treat a valid server-confirmed
+canonical client result as the winner for its reserved ID, even when a
+trainer device has an offline pending/edit/rejected/conflicting local result.
+In a single local transaction, preserve the losing payload with original
+identity and provenance in a separate account/subject-scoped quarantine or
+recovery namespace (or equivalent atomically durable separate record), and
+replace the visible canonical record with the confirmed server winner. The
+quarantined record is never an ordinary workout, cannot contribute to
+completion or analytics, and is never automatically uploaded, edited or
+resurrected as the same reserved ID. On failure to preserve the losing bytes,
+retain both states safely and do not claim confirmed completion. A resumed
+acknowledgment is idempotent and includes the winner identity. Upgraded readers
+show exactly one actual workout, one completion and correct immutable actor
+attribution; no destructive retry, editing or deletion of the winning row.
+No silent fallback to the legacy local result.
 
 ## Local state, offline and revocation
 
@@ -123,10 +165,18 @@ assignments do not change retroactively.
 - Rules emulator: unauthorized/mismatched owner/role/UID, unverified,
   unadmitted, disabled capability, archived/revoked/old or replayed invite,
   absent/wrong grant, wrong subject, wrong assignment/day/workout ID,
+  two different IDs for one day, reuse of one reserved ID for another day,
+  partial/nonreciprocal pair, non-atomic publication, preservation of old IDs,
   denied extra fields, mismatched author, duplicate identical and divergent
   concurrent completion, legacy trainer/client races and tombstone,
   account switches and no arbitrary client reads/writes. Test all existing
   rules unchanged.
+- Mixed-version regression: two valid legacy workouts surrounding a v6 client
+  result across a pagination boundary, plus a competing pending trainer row
+  with the same reserved ID. Exercise exact +18 trainer and linked-history
+  readers and upgraded readers; prove unaffected history is retained, no
+  destructive retry/delete, and one upgraded completion/actor with durable
+  quarantine of the losing payload. Gate activation until compatible rollout.
 - Flutter tests: linked client assignment selection, independent draft,
   actual fractional reps/cardio, previous results, plan/actual distinction,
   source labels, retry and offline restart, pending/confirmed/conflict,
