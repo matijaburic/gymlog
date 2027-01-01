@@ -11,6 +11,7 @@ import 'package:gymlog/features/trainer/coaching_link.dart';
 import 'package:gymlog/features/programs/linked_programs.dart';
 import 'package:gymlog/features/programs/linked_workouts.dart';
 import 'package:gymlog/features/programs/linked_workout_editor.dart';
+import 'package:gymlog/features/programs/linked_program_dialog.dart';
 import 'package:gymlog/features/programs/training_program.dart';
 import 'package:gymlog/features/trainer/coaching_link_panel.dart';
 import 'package:gymlog/features/trainer/trainer_roster.dart';
@@ -136,6 +137,115 @@ void main() {
       auth.emit('C');
       await tester.pumpAndSettle();
       expect(find.text('Synthetic assigned plan'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Linked client retirement blocks same-scope reopen and retries accepted fractional inputs only for the actor',
+    (tester) async {
+      final auth = _LinkAccounts()
+        ..executionAvailable = true
+        ..executionConsent = true
+        ..writeAvailable = true
+        ..failUpload = true;
+      addTearDown(auth.identities.close);
+      final member = CoachingMembership(
+        token: _token,
+        clientUid: 'B',
+        trainerUid: 'A',
+        clientId: _profile.id,
+        linkedAt: DateTime.utc(2026),
+      );
+      auth.members.add(member);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      final stores = <String, MemoryWorkoutStore>{};
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            registrationRoleStoreProvider.overrideWithValue(
+              MemoryRegistrationRoleStore(),
+            ),
+            backendBootstrapProvider.overrideWithValue((
+              configured: true,
+              backend: (
+                environment: 'emulator',
+                project: 'demo-gymlog',
+                accounts: auth,
+                workouts: FakeRemote(),
+              ),
+            )),
+            scopedStoreFactoryProvider.overrideWithValue(
+              (key) => stores.putIfAbsent(
+                key,
+                () => MemoryWorkoutStore()
+                  ..completionState = key.startsWith('linked-actual-v1:')
+                      ? WorkoutSyncState.pending
+                      : WorkoutSyncState.local,
+              ),
+            ),
+            workoutRepositoryProvider.overrideWithValue(
+              LocalWorkoutRepository(store: MemoryWorkoutStore()),
+            ),
+          ],
+          child: const GymLog(),
+        ),
+      );
+      auth.emit('B');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.text('Profil'));
+      await tapVisible(tester, find.text('Treninzi s trenerom'));
+      await tapVisible(tester, find.text('Dodijeljeni programi'));
+      await tapVisible(tester, find.text('Synthetic assigned plan'));
+      await tapVisible(tester, find.text('Započni dan programa'));
+      final editor = find.byType(LinkedWorkoutEditor);
+      final weights = find.descendant(of: editor, matching: input('kg'));
+      final reps = find.descendant(of: editor, matching: input('1'));
+      final local =
+          stores[linkedWorkoutKey('emulator', 'demo-gymlog', member)]!;
+      final held = Completer<void>();
+      local.holdWrites = held;
+      await tester.enterText(weights.first, '62,5');
+      await tester.pump();
+      await tester.enterText(reps.first, '8,5');
+      await tester.pump();
+      auth.emit('C');
+      await tester.pumpAndSettle();
+      expect(find.text('8,5'), findsNothing);
+      // The account transition may close the entire linked dialog stack.
+      // Dismiss only if a retired route is still visible.
+      if (find.byType(LinkedWorkoutEditor).evaluate().isNotEmpty) {
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
+      if (find.text('Dodijeljeni programi').evaluate().isNotEmpty &&
+          find.byType(LinkedProgramDialog).evaluate().isNotEmpty) {
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('Ponovno spremi lokalni unos'), findsNothing);
+      local.failWrites = true;
+      held.complete();
+      await tester.pumpAndSettle();
+      auth.emit('B');
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Prethodni unos još nije sigurno spremljen.'),
+        findsOneWidget,
+      );
+      expect(find.text('Ponovno spremi lokalni unos'), findsOneWidget);
+      expect(find.text('Nastavi trening 1'), findsNothing);
+      local.failWrites = false;
+      await tapVisible(tester, find.text('Ponovno spremi lokalni unos'));
+      expect(
+        find.text('Prethodni unos još nije sigurno spremljen.'),
+        findsNothing,
+      );
+      await tapVisible(tester, find.text('Nastavi trening 1'));
+      expect(tester.widget<TextField>(weights.first).controller!.text, '62,5');
+      expect(tester.widget<TextField>(reps.first).controller!.text, '8,5');
       expect(tester.takeException(), isNull);
     },
   );

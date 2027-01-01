@@ -467,15 +467,179 @@ service cloud.firestore {
         && coach.get('linkedWorkoutWrite',false) == true && actor.get('linkedWorkoutWrite',false) == true
         && role.schemaVersion == 1 && role.ownerUid == uid && role.role == 'trainer'
         && roster.schemaVersion == 1 && roster.trainerUid == uid && roster.id == clientId && roster.archived == false
-        && validLinkedSubject(subject,uid,clientId) && subject.state == 'linked' && subject.linkedUid == request.auth.uid
-        && consentIdentity(c,uid,clientId,subject.inviteId,request.auth.uid) && c.enabled == true
-        && bindingIdentity(f,uid,clientId,d.assignmentId,d.dayId,sessionId) && f == r
+        && subject.schemaVersion == 2 && subject.trainerUid == uid && subject.clientId == clientId
+        && subject.state == 'linked' && subject.linkedUid == request.auth.uid && subject.revokedAt == null
+        && subject.inviteId is string && subject.inviteId.matches('^[0-9a-f]{32}$')
+        && c.schemaVersion == 1 && c.trainerUid == uid && c.clientId == clientId
+        && c.inviteId == subject.inviteId && c.clientUid == request.auth.uid && c.enabled == true
+        && f.schemaVersion == 1 && f.trainerUid == uid && f.clientId == clientId
+        && f.assignmentId == d.assignmentId && f.dayId == d.dayId && f.workoutId == sessionId && f == r
         && linkedMeasurementGate(coach,d.actual.schemaVersion) && linkedMeasurementGate(actor,d.actual.schemaVersion);
+    }
+
+    // Validators are staged as immutable bounded leaves and binary joins.
+    // Firestore Rules cannot iterate 250 sets in one request. A canonical
+    // result must equal a verified root, so a malformed nested value can
+    // never claim the reserved workout ID. Proofs are private, disposable
+    // copies, never workout history or authority by themselves.
+    function linkedProofPath(actorUid, sessionId, proofId) {
+      return /databases/$(database)/documents/users/$(actorUid)/linkedProofWorkouts/$(sessionId)/linkedProofs/$(proofId);
+    }
+
+    function proofText(s, max) {
+      return s == null || (s is string && s.toUtf8().size() <= max);
+    }
+
+    function proofNonblank(s, max) {
+      return s is string && s.toUtf8().size() <= max
+        && s.trim().size() > 0
+        && s.matches('(?s).*[^\\s\\x{0085}\\x{00A0}\\x{1680}\\x{2000}-\\x{200A}\\x{2028}\\x{2029}\\x{202F}\\x{205F}\\x{3000}\\x{FEFF}].*');
+    }
+
+    function proofTextCost(s) {
+      return s == null ? 0 : s.toUtf8().size() * 6;
+    }
+
+    function proofInt(n) {
+      return n == null || (n is int && n >= 0 && n <= 9007199254740991);
+    }
+
+    function proofNumber(n) {
+      return optionalNumber(n,9007199254740991);
+    }
+
+    function proofAdvanced(s) {
+      return s.keys().hasAny(['restSeconds','carryKettlebellCount','cadenceRpm','jumpHeightCm','boxHeightCm','carryLaterality','carryPosition','notes']);
+    }
+
+    function proofFraction(s) {
+      return s.repetitions != null && int(s.repetitions) != s.repetitions;
+    }
+
+    function proofSetCost(s) {
+      return 1024 + proofTextCost(s.id) + proofTextCost(s.resistanceBand) + proofTextCost(s.get('notes',null));
+    }
+
+    function validProofSet(s, version) {
+      let required = ['id','resistanceMode','resistanceBand','repetitions','durationSeconds','averageHeartRateBpm','weightKg','assistanceKg','distanceMeters','speedKmh','energyKcal'];
+      let advanced = ['restSeconds','carryKettlebellCount','cadenceRpm','jumpHeightCm','boxHeightCm','carryLaterality','carryPosition','notes'];
+      return s is map && s.keys().hasAll(required)
+        && s.keys().hasOnly(version == 3 ? required.concat(advanced) : required)
+        && s.id is string && s.id.size() > 0 && s.id.toUtf8().size() <= 256
+        && s.resistanceMode in [null,'externalWeight','bodyweight','assisted','band']
+        && proofText(s.resistanceBand,256)
+        && proofNumber(s.repetitions)
+        && (version != 1 || s.repetitions == null || s.repetitions is int)
+        && proofInt(s.durationSeconds) && proofInt(s.averageHeartRateBpm)
+        && proofNumber(s.weightKg) && proofNumber(s.assistanceKg)
+        && proofNumber(s.distanceMeters) && proofNumber(s.speedKmh) && proofNumber(s.energyKcal)
+        && (!s.keys().hasAny(['restSeconds']) || (s.restSeconds != null && proofInt(s.restSeconds)))
+        && (!s.keys().hasAny(['carryKettlebellCount']) || (s.carryKettlebellCount is int && s.carryKettlebellCount in [1,2]))
+        && (!s.keys().hasAny(['cadenceRpm']) || (s.cadenceRpm != null && proofNumber(s.cadenceRpm)))
+        && (!s.keys().hasAny(['jumpHeightCm']) || (s.jumpHeightCm != null && proofNumber(s.jumpHeightCm)))
+        && (!s.keys().hasAny(['boxHeightCm']) || (s.boxHeightCm != null && proofNumber(s.boxHeightCm)))
+        && (!s.keys().hasAny(['carryLaterality']) || s.carryLaterality in ['unilateral','bilateral'])
+        && (!s.keys().hasAny(['carryPosition']) || s.carryPosition in ['sides','overhead'])
+        && (!s.keys().hasAny(['notes']) || proofNonblank(s.notes,4096))
+        && (s.repetitions != null || s.durationSeconds != null || s.averageHeartRateBpm != null
+          || s.weightKg != null || s.assistanceKg != null || s.distanceMeters != null || s.speedKmh != null || s.energyKcal != null
+          || (s.resistanceBand != null && proofNonblank(s.resistanceBand,256))
+          || s.keys().hasAny(['restSeconds','cadenceRpm','jumpHeightCm','boxHeightCm','notes']));
+    }
+
+    function proofIdentity(d, actor, version) {
+      return d.actorUid == actor && d.version == version;
+    }
+
+    function proofLeaf(d) {
+      let first = d.values[0];
+      return d.node == 'sets' && d.exerciseIds == [] && d.values.size() == 1
+        && validProofSet(first,d.version)
+        && d.setIds == [first.id]
+        && d.advanced == proofAdvanced(first) && d.fraction == proofFraction(first)
+        && d.cost == proofSetCost(first);
+    }
+
+    function proofExercise(d, child) {
+      let e = d.values[0];
+      return d.node == 'exercises' && child.node == 'sets'
+        && proofIdentity(child,d.actorUid,d.version)
+        && d.values.size() == 1 && e is map
+        && e.keys().hasAll(['exerciseId','exerciseName','notes','sets'])
+        && e.keys().hasOnly(['exerciseId','exerciseName','notes','sets'])
+        && e.exerciseId is string && e.exerciseId.size() > 0 && e.exerciseId.toUtf8().size() <= 256
+        && proofNonblank(e.exerciseName,256) && proofText(e.notes,4096)
+        && e.sets == child.values && d.exerciseIds == [e.exerciseId] && d.setIds == child.setIds
+        && d.advanced == child.advanced && d.fraction == child.fraction
+        && d.cost == child.cost + 256 + proofTextCost(e.exerciseId) + proofTextCost(e.exerciseName) + proofTextCost(e.notes);
+    }
+
+    function proofJoin(d, left, right) {
+      return proofIdentity(left,d.actorUid,d.version) && proofIdentity(right,d.actorUid,d.version)
+        && left.node == d.node && right.node == d.node
+        && d.values == left.values.concat(right.values)
+        && d.setIds == left.setIds.concat(right.setIds)
+        && d.exerciseIds == left.exerciseIds.concat(right.exerciseIds)
+        && d.advanced == (left.advanced || right.advanced) && d.fraction == (left.fraction || right.fraction)
+        && d.cost == left.cost + right.cost;
+    }
+
+    function proofIdValid(id) {
+      return id is string && id.matches('^[0-9a-f]{32}$');
+    }
+
+    // Proofs are private scratch belonging only to the client. A proof
+    // grants no trainer-subject permissions; canonical creation independently
+    // verifies current trainer/client consent and the reciprocal binding.
+    function linkedProofWriter(uid) {
+      let actor = get(/databases/$(database)/documents/syncAccess/$(uid)).data;
+      return verifiedOwner(uid) && actor.enabled == true
+        && actor.get('coachingLink',false) == true
+        && actor.get('linkedExecution',false) == true
+        && actor.get('linkedWorkoutWrite',false) == true;
+    }
+
+    function validLinkedProof(d, uid, sessionId, proofId) {
+      let keys = ['actorUid','version','node','left','right','values','setIds','exerciseIds','advanced','fraction','cost'];
+      return proofIdValid(sessionId) && proofIdValid(proofId) && d.keys().hasAll(keys) && d.keys().hasOnly(keys)
+        && verifiedOwner(uid) && d.actorUid == uid
+        && d.version is int && d.version in [1,2,3] && d.node in ['sets','exercises']
+        && d.values is list && d.values.size() >= 1 && d.values.size() <= 250
+        && d.setIds is list && d.setIds.size() >= 1 && d.setIds.size() <= 250 && d.setIds.toSet().size() == d.setIds.size()
+        && d.exerciseIds is list && d.exerciseIds.size() <= 50 && d.exerciseIds.toSet().size() == d.exerciseIds.size()
+        && d.advanced is bool && d.fraction is bool && d.cost is int && d.cost >= 0 && d.cost <= 500000
+        && linkedProofWriter(uid)
+        && (d.left == null && d.right == null
+          ? proofLeaf(d)
+          : (proofIdValid(d.left) && (d.right == null
+            ? proofExercise(d,get(linkedProofPath(uid,sessionId,d.left)).data)
+            : proofIdValid(d.right) && d.left != d.right
+              && proofJoin(d,get(linkedProofPath(uid,sessionId,d.left)).data,
+                get(linkedProofPath(uid,sessionId,d.right)).data))));
+    }
+
+    function proofMatchesActual(d, sessionId) {
+      let p = get(linkedProofPath(d.recordedByUid,sessionId,d.validationId)).data;
+      return proofIdentity(p,d.recordedByUid,d.actual.schemaVersion)
+        && p.node == 'exercises' && p.values == d.actual.exercises && p.exerciseIds == d.actual.exerciseIds
+        && p.exerciseIds.size() >= 1 && p.exerciseIds.size() == p.values.size()
+        && (d.actual.schemaVersion == 3 ? p.advanced : !p.advanced && (d.actual.schemaVersion == 2) == p.fraction)
+        && proofText(d.actual.notes,4096)
+        && p.cost + proofTextCost(d.actual.notes) + 4096 <= 524288;
+    }
+
+    function validLinkedContent(d, uid, sessionId) {
+      let fields = ['schemaVersion','ownerUid','id','startedAtMs','completedAtMs','isCompleted','exerciseIds','notes','exercises'];
+      return d is map && d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+        && d.schemaVersion is int && d.schemaVersion in [1,2,3]
+        && d.ownerUid == uid && d.id == sessionId && d.isCompleted == true
+        && d.startedAtMs is int && d.startedAtMs >= 0
+        && d.completedAtMs is int && d.completedAtMs >= d.startedAtMs && d.completedAtMs <= 8640000000000000;
     }
 
     function validLinkedResult(uid, clientId, sessionId) {
       let d = request.resource.data;
-      let fields = ['schemaVersion','ownerUid','clientId','id','completedAtMs','recordedByUid','recordedByRole','assignmentId','dayId','actual','serverCreatedAt'];
+      let fields = ['schemaVersion','ownerUid','clientId','id','completedAtMs','recordedByUid','recordedByRole','assignmentId','dayId','actual','validationId','serverCreatedAt'];
       return d.keys().hasAll(fields) && d.keys().hasOnly(fields)
         && d.schemaVersion is int && d.schemaVersion == 6
         && d.ownerUid == uid && d.clientId == clientId && d.id == sessionId
@@ -483,10 +647,11 @@ service cloud.firestore {
         && d.recordedByUid == request.auth.uid && d.recordedByUid != uid && d.recordedByRole == 'client'
         && d.assignmentId is string && d.assignmentId.matches('^[0-9a-f]{32}$')
         && d.dayId is string && d.dayId.matches('^[0-9a-f]{32}$')
-        && validEditContent(d.actual,uid,sessionId)
+        && validLinkedContent(d.actual,uid,sessionId)
         && d.completedAtMs == d.actual.completedAtMs
         && d.serverCreatedAt == request.time
-        && linkedResultAuthorization(d,uid,clientId,sessionId);
+        && linkedResultAuthorization(d,uid,clientId,sessionId)
+        && proofIdValid(d.validationId) && proofMatchesActual(d,sessionId);
     }
 
     function planSyncEnabled(uid) {
@@ -515,6 +680,14 @@ service cloud.firestore {
         && resource.data.ownerUid == uid && resource.data.id == id
         && resource.data.kind == kind && resource.data.revision is int
         && request.resource.data.revision == resource.data.revision + 1;
+    }
+
+    match /users/{uid}/linkedProofWorkouts/{sessionId}/linkedProofs/{proofId} {
+      allow create: if validLinkedProof(request.resource.data,uid,sessionId,proofId);
+      // Actor-only, bounded enumeration permits cleanup of interrupted
+      // attempts. No trainer/other-account reads or proof updates.
+      allow list: if verifiedOwner(uid) && request.query.limit <= 50;
+      allow delete: if verifiedOwner(uid) && resource.data.actorUid == uid;
     }
 
     match /users/{uid}/workoutTemplates/{id} {
@@ -659,6 +832,7 @@ service cloud.firestore {
               : request.resource.data.schemaVersion == 5
                 && editingEnabled(uid) && validEdit(uid, sessionId)
                 && editSuccessor(uid, sessionId));
+
         }
 
         match /healthRecords/{recordId} {

@@ -150,9 +150,22 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - run: dart format --output=none --set-exit-if-changed lib test
       - run: flutter analyze --no-pub
+      - name: Prepare exact +18 linked-history reader
+        uses: actions/checkout@v5
+        with:
+          ref: 3e8827fa9bcf45b67c5cc992775ad5aa734e144b
+          path: legacy-18
+          persist-credentials: false
+      - name: Prepare legacy compatibility test (no source changes)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C legacy-18 rev-parse HEAD)" = 3e8827fa9bcf45b67c5cc992775ad5aa734e144b
+          cp scripts/compatibility/legacy_v6_linked_browser_test.dart.txt legacy-18/test/legacy_v6_linked_browser_test.dart
+          (cd legacy-18 && flutter pub get --enforce-lockfile)
       - name: Synthetic linked-client browser acceptance (no release)
         shell: bash
         run: |
           set -euo pipefail
           (cd firebase-tests && npm ci)
-          firebase-tests/node_modules/.bin/firebase emulators:exec --only auth,firestore --project demo-gymlog --config firebase.json 'node firebase-tests/seed.mjs --linked-execution && flutter test --no-pub --platform chrome --dart-define=GYMLOG_LINKED_ACCEPTANCE=true test/linked_firebase_acceptance_test.dart'
+          firebase-tests/node_modules/.bin/firebase emulators:exec --only auth,firestore --project demo-gymlog --config firebase.json 'node firebase-tests/seed.mjs --linked-execution && flutter test --no-pub --platform chrome --dart-define=GYMLOG_LINKED_ACCEPTANCE=true test/linked_firebase_acceptance_test.dart && (cd legacy-18 && flutter test --no-pub --platform chrome test/legacy_v6_linked_browser_test.dart)'

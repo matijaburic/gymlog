@@ -13,6 +13,8 @@ import 'package:gymlog/features/programs/linked_workouts.dart';
 import 'package:gymlog/features/programs/plan_sync.dart';
 import 'package:gymlog/features/programs/training_program.dart';
 import 'package:gymlog/features/sync/firebase_backend.dart';
+import 'package:gymlog/features/sync/sync_backend.dart';
+import 'package:gymlog/features/sync/workout_wire.dart';
 import 'package:gymlog/features/trainer/coaching_link.dart';
 import 'package:gymlog/features/trainer/coaching_subject.dart';
 import 'package:gymlog/features/trainer/trainer_roster.dart';
@@ -202,8 +204,61 @@ void main() {
           check,
         )).workouts;
         expect(history.single.session!.linkedAuthor!.clientUid, client);
+        // Place the v6 result between 50 newer and one older legacy result.
+        // The exact +18 linked-history adapter runs next against these same
+        // synthetic documents in the same local emulator session.
+        final legacy = <WorkoutSession>[];
+        for (final minutes in [-1, ...List.generate(50, (i) => i + 1)]) {
+          final date = actual.completedAt!.add(Duration(minutes: minutes));
+          legacy.add(
+            WorkoutSession(
+              id: newWorkoutId(),
+              startedAt: date.subtract(const Duration(minutes: 1)),
+              completedAt: date,
+              notes: minutes == -1
+                  ? 'Synthetic legacy older'
+                  : 'Synthetic legacy newer $minutes',
+              exercises: [
+                WorkoutExercise(
+                  exerciseId: 'bench-press',
+                  exerciseName: 'Bench press',
+                  sets: [
+                    WorkoutSet(
+                      id: newWorkoutId(),
+                      weightKg: 50,
+                      repetitions: 7.5,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        }
+        for (var start = 0; start < legacy.length; start += 8) {
+          final outcomes = await Future.wait(
+            legacy
+                .skip(start)
+                .take(8)
+                .map(
+                  (w) => coach.remote.upload(
+                    trainer,
+                    w,
+                    encodeWorkout(w, trainer),
+                    check,
+                  ),
+                ),
+          );
+          expect(outcomes.every((r) => r == UploadResult.confirmed), isTrue);
+        }
         await account.signOut();
         await account.signIn('pilot-b@example.test', 'Synthetic-demo-123');
+        final mixed = await links.sharedHistory(client, membership, check);
+        expect(mixed.unreadableRecords, 0);
+        expect(mixed.workouts.length, 52);
+        expect(
+          mixed.workouts.where((w) => w.linkedAuthor != null).single.id,
+          id,
+        );
         await plans.setLinkedPlanConsent(client, membership, false, check);
         await expectLater(
           writer.uploadLinkedActual(

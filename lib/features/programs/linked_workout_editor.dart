@@ -14,6 +14,7 @@ import '../workout/workout_previous_result.dart';
 import '../workout/workout_session.dart';
 import '../workout/workout_draft.dart';
 import 'linked_workouts.dart';
+import 'linked_local_drains.dart';
 import 'template_dialog.dart';
 
 /// A trainer's custom exercise may not be in the client's private catalog.
@@ -69,19 +70,27 @@ EditorProfile linkedEditorProfile(
 class LinkedEditorScope {
   LinkedEditorScope(
     this.access,
-    this.queue, {
+    this.queue,
+    this.lease, {
     this.freshPlan = false,
     this.previous = const [],
   });
   final WorkoutAccess access;
   final LinkedWorkoutQueue queue;
+  final LinkedLocalLease lease;
   final bool freshPlan;
   final List<WorkoutSession> previous;
 }
 
 final _linkedEditorProvider = NotifierProvider.autoDispose
     .family<WorkoutController, WorkoutView, LinkedEditorScope>(
-      (scope) => WorkoutController(scope.access, scope.queue.repository, true),
+      (scope) => WorkoutController(
+        scope.access,
+        scope.queue.repository,
+        true,
+        scope.lease.bind,
+        () => scope.lease.active,
+      ),
     );
 
 void refreshLinkedRecovery(WidgetRef ref, WorkoutAccess access) =>
@@ -96,6 +105,11 @@ bool linkedEditorActive(WidgetRef ref, WorkoutAccess access) =>
       AccountStatus.authorized,
       AccountStatus.offline,
     ].contains(ref.read(accountProvider).status);
+
+String linkedStorageKey(WidgetRef ref, CoachingMembership member) {
+  final backend = ref.read(backendBootstrapProvider).backend!;
+  return linkedWorkoutKey(backend.environment, backend.project, member);
+}
 
 LinkedWorkoutQueue linkedQueue(WidgetRef ref, CoachingMembership member) {
   final backend = ref.read(backendBootstrapProvider).backend!;
@@ -138,6 +152,7 @@ class _LinkedWorkoutEditorState extends ConsumerState<LinkedWorkoutEditor>
     with WidgetsBindingObserver {
   bool _retired = false;
   bool _showReferences = true;
+  bool _finishValidation = false;
   @override
   void initState() {
     super.initState();
@@ -158,15 +173,23 @@ class _LinkedWorkoutEditorState extends ConsumerState<LinkedWorkoutEditor>
   }
 
   bool get _active =>
-      mounted && !_retired && linkedEditorActive(ref, widget.scope.access);
+      mounted &&
+      !_retired &&
+      widget.scope.lease.active &&
+      linkedEditorActive(ref, widget.scope.access);
 
   Future<void> _finish(WorkoutController controller) async {
     if (!_active) return;
     await controller.finish();
-    if (mounted &&
-        _active &&
-        ref.read(_linkedEditorProvider(widget.scope)).finished) {
+    if (!mounted || !_active) return;
+    final view = ref.read(_linkedEditorProvider(widget.scope));
+    if (view.finished) {
       Navigator.pop(context, true);
+    } else {
+      setState(
+        () => _finishValidation =
+            view.draft?.canFinish == true && view.failure == null,
+      );
     }
   }
 
@@ -177,6 +200,7 @@ class _LinkedWorkoutEditorState extends ConsumerState<LinkedWorkoutEditor>
     final transitioning = ref.watch(accountTransitionProvider) != null;
     _retired |=
         !identical(current, widget.scope.access) ||
+        !widget.scope.lease.active ||
         widget.scope.access.closed ||
         ![
           AccountStatus.authorized,
@@ -280,6 +304,10 @@ class _LinkedWorkoutEditorState extends ConsumerState<LinkedWorkoutEditor>
                           onRemove: null,
                         ),
                       ],
+                      if (_finishValidation)
+                        const WorkoutValidationMessage(
+                          'Trening je prevelik ili sadrži vrijednosti koje nije moguće sinkronizirati. Uredi unos i pokušaj ponovno.',
+                        ),
                       FilledButton(
                         onPressed: view.writable
                             ? () => _finish(controller)
@@ -342,6 +370,8 @@ final _linkedRecoveryProvider = FutureProvider.autoDispose
           !identical(ref.watch(workoutAccessProvider), access)) {
         return const [];
       }
+      ref.watch(linkedLocalDrainsProvider);
+      final drains = ref.read(linkedLocalDrainsProvider.notifier);
       final factory = ref.read(scopedStoreFactoryProvider);
       final index = LinkedWorkspaceIndex(
         factory(
@@ -356,6 +386,11 @@ final _linkedRecoveryProvider = FutureProvider.autoDispose
       final queues = <LinkedWorkoutQueue>[];
       for (final member in await index.read()) {
         access.check();
+        if (drains.blocked(
+          linkedWorkoutKey(backend.environment, backend.project, member),
+        )) {
+          continue;
+        }
         final q = LinkedWorkoutQueue(
           member,
           factory(
@@ -387,7 +422,10 @@ class LinkedRecoveryPanel extends ConsumerWidget {
     }
     final value = ref.watch(_linkedRecoveryProvider(access));
     final queues = value.asData?.value ?? const <LinkedWorkoutQueue>[];
-    if (queues.isEmpty) return const SizedBox.shrink();
+    ref.watch(linkedLocalDrainsProvider);
+    final drains = ref.read(linkedLocalDrainsProvider.notifier);
+    final retired = drains.hasRetired(access);
+    if (queues.isEmpty && !retired) return const SizedBox.shrink();
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -395,28 +433,59 @@ class LinkedRecoveryPanel extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text('Lokalni treninzi s trenerom'),
+            if (retired)
+              const Text('Prethodni unos još nije sigurno spremljen.'),
+            if (drains.hasFailure(access))
+              TextButton(
+                onPressed: () async {
+                  await drains.retry(access);
+                  if (context.mounted && linkedEditorActive(ref, access)) {
+                    ref.invalidate(_linkedRecoveryProvider(access));
+                  }
+                },
+                child: const Text('Ponovno spremi lokalni unos'),
+              ),
             for (final (i, q) in queues.indexed) ...[
               TextButton(
                 onPressed: () async {
                   if (!linkedEditorActive(ref, access)) return;
-                  final draft = await q.resume();
-                  if (!context.mounted || !linkedEditorActive(ref, access)) {
-                    return;
-                  }
-                  if (draft.draft == null) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Nema nedovršenog treninga.'),
-                      ),
+                  LinkedLocalLease? lease;
+                  try {
+                    lease = drains.acquire(
+                      linkedStorageKey(ref, q.member),
+                      access,
                     );
-                    return;
-                  }
-                  await openLinkedWorkoutEditor(
-                    context,
-                    LinkedEditorScope(access, q),
-                  );
-                  if (context.mounted && linkedEditorActive(ref, access)) {
-                    ref.invalidate(_linkedRecoveryProvider(access));
+                    final draft = await q.resume();
+                    if (!context.mounted || !linkedEditorActive(ref, access)) {
+                      return;
+                    }
+                    if (draft.draft == null) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Nema nedovršenog treninga.'),
+                        ),
+                      );
+                      return;
+                    }
+                    await openLinkedWorkoutEditor(
+                      context,
+                      LinkedEditorScope(access, q, lease),
+                    );
+                  } catch (_) {
+                    if (context.mounted && linkedEditorActive(ref, access)) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Prethodni unos još nije sigurno spremljen.',
+                          ),
+                        ),
+                      );
+                    }
+                  } finally {
+                    if (lease != null) await drains.release(lease);
+                    if (context.mounted && linkedEditorActive(ref, access)) {
+                      ref.invalidate(_linkedRecoveryProvider(access));
+                    }
                   }
                 },
                 child: Text('Nastavi trening ${i + 1}'),
@@ -427,7 +496,10 @@ class LinkedRecoveryPanel extends ConsumerWidget {
                         AccountStatus.authorized
                     ? null
                     : () async {
-                        if (!linkedEditorActive(ref, access)) return;
+                        if (!linkedEditorActive(ref, access) ||
+                            drains.blocked(linkedStorageKey(ref, q.member))) {
+                          return;
+                        }
                         final source = ref
                             .read(backendBootstrapProvider)
                             .backend

@@ -7,6 +7,7 @@ import '../trainer/coaching_link.dart';
 import 'linked_programs.dart';
 import 'linked_workouts.dart';
 import 'linked_workout_editor.dart';
+import 'linked_local_drains.dart';
 import '../workout/workout_session.dart';
 import '../workout/storage/workout_store.dart';
 import '../history/history_workout_summary.dart';
@@ -218,10 +219,16 @@ class _LinkedProgramDialogState extends ConsumerState<LinkedProgramDialog>
       _busy = true;
       _message = null;
     });
+    final drains = ref.read(linkedLocalDrainsProvider.notifier);
+    LinkedLocalLease? lease;
     try {
       check();
       if (!linkedEditorActive(ref, widget.access)) throw const SyncCancelled();
       final q = linkedQueue(ref, widget.membership);
+      lease = drains.acquire(
+        linkedStorageKey(ref, widget.membership),
+        widget.access,
+      );
       final workoutId = assignment.workoutIds[day.id]!;
       final local = (await q.records())[workoutId];
       check();
@@ -263,6 +270,7 @@ class _LinkedProgramDialogState extends ConsumerState<LinkedProgramDialog>
             LinkedEditorScope(
               widget.access,
               q,
+              lease,
               freshPlan: true,
               previous: _actualHistory,
             ),
@@ -286,6 +294,7 @@ class _LinkedProgramDialogState extends ConsumerState<LinkedProgramDialog>
         );
       }
     } finally {
+      if (lease != null) await drains.release(lease);
       if (mounted && generation == _generation) setState(() => _busy = false);
     }
     if (mounted && !_retired && generation == _generation) {

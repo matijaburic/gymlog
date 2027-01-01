@@ -375,7 +375,13 @@ class LocalWorkoutRepository implements WorkoutRepository {
       notes: session.notes,
       exercises: session.exercises,
     );
-    if (completed.linkedAuthor != null) encodeLinkedWorkout(completed);
+    if (completed.linkedAuthor != null) {
+      try {
+        encodeLinkedWorkout(completed);
+      } on FormatException {
+        throw const InvalidWorkout();
+      }
+    }
     return _write(current, null, completed: completed);
   }
 

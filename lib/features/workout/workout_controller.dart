@@ -265,15 +265,20 @@ class WorkoutController extends Notifier<WorkoutView> {
     this._access,
     this._overrideRepository,
     this._linkedEditor = false,
+    this._bindLinkedDrain,
+    this._linkedLeaseActive,
   ]);
 
   final WorkoutAccess? _access;
   final WorkoutRepository? _overrideRepository;
   final bool _linkedEditor;
+  final void Function(Future<bool> Function())? _bindLinkedDrain;
+  final bool Function()? _linkedLeaseActive;
   Completer<void>? _operation;
   bool get _active =>
       ref.mounted &&
       !(_access?.closed ?? false) &&
+      (_linkedLeaseActive?.call() ?? true) &&
       (_overrideRepository == null ||
           identical(ref.read(workoutAccessProvider), _access));
 
@@ -332,6 +337,7 @@ class WorkoutController extends Notifier<WorkoutView> {
         (access == null
             ? ref.read(workoutRepositoryProvider)
             : LocalWorkoutRepository(store: access.store));
+    _bindLinkedDrain?.call(_settleRetiredCoachingWrites);
     access?.bindCoachingLocalDrain(_settleRetiredCoachingWrites, () {
       if (ref.mounted) ref.invalidateSelf();
     });

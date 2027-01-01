@@ -24,6 +24,7 @@ import '../programs/linked_workouts.dart';
 import '../programs/training_program.dart';
 import 'sync_backend.dart';
 import 'workout_wire.dart';
+import 'linked_result_proof.dart';
 
 const _project = 'demo-gymlog';
 const _server = GetOptions(source: Source.server);
@@ -1367,26 +1368,105 @@ class _FirebaseAccounts
       throw const FormatException('Wrong linked workout ID');
     }
     final content = encodeLinkedWorkout(session);
-    return _firestore.runTransaction((tx) async {
-      _linkCheck(clientUid, check);
-      final doc = _linkedActualDoc(b);
-      final existing = await tx.get(doc);
-      _linkCheck(clientUid, check);
-      if (existing.exists) {
-        final remote = _FirestoreWorkouts._decodeShared(existing, b.trainerUid);
-        return remote != null && equivalentWorkouts(session, remote)
-            ? LinkedActualResult.confirmed
-            : LinkedActualResult.conflict;
+    final doc = _linkedActualDoc(b);
+    LinkedActualResult compare(
+      DocumentSnapshot<Map<String, dynamic>> existing,
+    ) {
+      final remote = _FirestoreWorkouts._decodeShared(existing, b.trainerUid);
+      return remote != null && equivalentWorkouts(session, remote)
+          ? LinkedActualResult.confirmed
+          : LinkedActualResult.conflict;
+    }
+
+    final proofs = _firestore
+        .collection('users')
+        .doc(clientUid)
+        .collection('linkedProofWorkouts')
+        .doc(session.id)
+        .collection('linkedProofs');
+    Future<void> cleanInterruptedProofs() async {
+      try {
+        // Only after a canonical record is known to exist. An interrupted
+        // earlier attempt can no longer be needed to create this reserved ID.
+        for (var page = 0; page < 20; page++) {
+          _linkCheck(clientUid, check);
+          final rows = await proofs.limit(50).get(_server).timeout(_deadline);
+          _linkCheck(clientUid, check);
+          if (rows.metadata.isFromCache ||
+              rows.metadata.hasPendingWrites ||
+              rows.docs.isEmpty) {
+            return;
+          }
+          final batch = _firestore.batch();
+          for (final row in rows.docs) {
+            batch.delete(row.reference);
+          }
+          await batch.commit().timeout(_deadline);
+          if (rows.docs.length < 50) return;
+        }
+      } catch (_) {
+        // Cleanup is optional and cannot undo a confirmed canonical result.
       }
-      // Rules validate both gates, current link/consent, and reciprocal
-      // immutable binding at commit; revocation between read and write fails.
-      tx.set(doc, {
-        ...content,
-        'serverCreatedAt': FieldValue.serverTimestamp(),
-      });
-      return LinkedActualResult.confirmed;
-    }, timeout: _deadline);
-  });
+    }
+
+    final prior = await _linkGet(doc, clientUid, check);
+    if (prior.exists) {
+      await cleanInterruptedProofs();
+      return compare(prior);
+    }
+
+    final proof = LinkedResultProof.build(content);
+    final refs = <DocumentReference<Map<String, dynamic>>>[];
+    try {
+      final levels = proof.nodes.map((n) => n.level).toSet().toList()..sort();
+      for (final level in levels) {
+        final nodes = proof.nodes.where((n) => n.level == level).toList();
+        for (var start = 0; start < nodes.length; start += 8) {
+          _linkCheck(clientUid, check);
+          await Future.wait(
+            nodes.skip(start).take(8).map((node) async {
+              _linkCheck(clientUid, check);
+              final ref = proofs.doc(node.id);
+              await ref.set(node.fields).timeout(_deadline);
+              refs.add(ref);
+            }),
+          );
+        }
+      }
+      _linkCheck(clientUid, check);
+      return await _firestore.runTransaction((tx) async {
+        _linkCheck(clientUid, check);
+        final existing = await tx.get(doc);
+        _linkCheck(clientUid, check);
+        if (existing.exists) return compare(existing);
+        // This transaction must match a fully verified immutable proof root.
+        // The current consent and reciprocal grant are checked again by Rules.
+        tx.set(doc, {
+          ...content,
+          'validationId': proof.rootId,
+          'serverCreatedAt': FieldValue.serverTimestamp(),
+        });
+        return LinkedActualResult.confirmed;
+      }, timeout: _deadline);
+    } finally {
+      // Proofs are private derived copies, never canonical workout records.
+      // Cleanup is best effort; a later attempt uses new IDs and cannot be
+      // blocked by an unfinished proof. Never use another account to delete.
+      try {
+        _linkCheck(clientUid, check);
+        for (var start = 0; start < refs.length; start += 100) {
+          _linkCheck(clientUid, check);
+          final batch = _firestore.batch();
+          for (final ref in refs.skip(start).take(100)) {
+            batch.delete(ref);
+          }
+          await batch.commit().timeout(_deadline);
+        }
+      } catch (_) {
+        // The canonical result and local pending record do not depend on cleanup.
+      }
+    }
+  }, bounded: false);
 
   @override
   Future<CoachingMembership> claimInvitation(
@@ -1977,6 +2057,11 @@ class _FirestoreWorkouts
         return null;
       }
       if (fields['schemaVersion'] == linkedWorkoutSchema) {
+        final validationId = fields.remove('validationId');
+        if (validationId is! String ||
+            !RegExp(r'^[0-9a-f]{32}$').hasMatch(validationId)) {
+          return null;
+        }
         final subject = doc.reference.parent.parent;
         if (subject == null ||
             subject.parent.id != 'coachingSubjects' ||

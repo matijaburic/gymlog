@@ -8,6 +8,7 @@ import 'package:gymlog/features/programs/training_program.dart';
 import 'package:gymlog/features/sync/account_controller.dart';
 import 'package:gymlog/features/sync/workout_sync.dart';
 import 'package:gymlog/features/sync/workout_wire.dart';
+import 'package:gymlog/features/sync/linked_result_proof.dart';
 import 'package:gymlog/features/trainer/coaching_link.dart';
 import 'package:gymlog/features/trainer/coaching_subject.dart';
 import 'package:gymlog/features/workout/storage/workout_store.dart';
@@ -185,6 +186,120 @@ void main() {
       );
     },
   );
+
+  test('proof root preserves all 250 sets and 50 exercises with exact metadata, v6 normalizes only integral numbers', () {
+    final date = DateTime.utc(2027);
+    final actual = WorkoutSession(
+      id: _id,
+      startedAt: date,
+      completedAt: date,
+      linkedAuthor: _author,
+      notes: 'Synthetic',
+      exercises: List.generate(
+        50,
+        (e) => WorkoutExercise(
+          exerciseId: 'exercise-$e',
+          exerciseName: 'Vježba $e',
+          sets: List.generate(
+            5,
+            (n) => WorkoutSet(
+              id: 'set-$e-$n',
+              weightKg: 55.5,
+              repetitions: 8.5,
+              durationSeconds: 75,
+              restSeconds: 30,
+              notes: 'Synthetic note',
+            ),
+          ),
+        ),
+      ),
+    );
+    final wire = encodeLinkedWorkout(actual);
+    final proof = LinkedResultProof.build(wire);
+    final byId = {for (final n in proof.nodes) n.id: n};
+    final root = byId[proof.rootId]!;
+    expect(root.fields['actorUid'], 'client');
+    expect(root.fields['values'], (wire['actual'] as Map)['exercises']);
+    expect(root.fields['setIds'], hasLength(250));
+    expect((root.fields['setIds'] as List).toSet(), hasLength(250));
+    expect(root.fields['exerciseIds'], hasLength(50));
+    expect(root.fields['advanced'], isTrue);
+    expect(root.fields['fraction'], isTrue);
+    for (final n in proof.nodes) {
+      for (final k in ['left', 'right']) {
+        final child = n.fields[k];
+        if (child != null) expect(byId[child]!.level, lessThan(n.level));
+      }
+    }
+    final mutated = jsonDecode(jsonEncode(wire)) as Map<String, Object?>;
+    final nested = mutated['actual'] as Map<String, Object?>;
+    final set = ((nested['exercises'] as List).first as Map)['sets'][0] as Map;
+    set['durationSeconds'] = 75.0;
+    set['restSeconds'] = 30.0;
+    expect(
+      equivalentWorkouts(
+        actual,
+        decodeLinkedWorkout(
+          mutated,
+          uid: 'coach',
+          clientId: _membership.clientId,
+          id: _id,
+        ),
+      ),
+      isTrue,
+    );
+    set['durationSeconds'] = 75.5;
+    expect(
+      () => decodeLinkedWorkout(
+        mutated,
+        uid: 'coach',
+        clientId: _membership.clientId,
+        id: _id,
+      ),
+      throwsFormatException,
+    );
+  });
+
+  test('oversized linked measurement remains editable instead of becoming immutable pending', () async {
+    final store = MemoryWorkoutStore()
+      ..completionState = WorkoutSyncState.pending;
+    final queue = LinkedWorkoutQueue(_membership, store);
+    final source = FakeLinkedSource();
+    final target = await source.prepareLinkedWorkout(
+      'client',
+      _membership,
+      _assignment,
+      _day.id,
+      () {},
+    );
+    var d = await queue.start(_assignment, _day, target, () {});
+    d = await queue.repository.save(
+      d,
+      d.draft!.withExercises([
+        WorkoutExercise(
+          exerciseId: 'bench-press',
+          exerciseName: 'Bench press',
+          sets: [WorkoutSet(id: 'set', repetitions: 8.5, notes: 'ž' * 3000)],
+        ),
+      ]),
+    );
+    await expectLater(
+      queue.repository.finish(d),
+      throwsA(isA<InvalidWorkout>()),
+    );
+    expect(
+      (await queue.resume())
+          .draft!
+          .session
+          .exercises
+          .single
+          .sets
+          .single
+          .repetitions,
+      8.5,
+    );
+    expect(await queue.records(), isEmpty);
+  });
 
   test('durable actor-only draft, exact scope recovery, blank planned actual, offline sync, idempotent lost acknowledgment and conflict', () async {
     final store = MemoryWorkoutStore()

@@ -1,5 +1,6 @@
 import { after, before, test } from 'node:test';
 import { readFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
 import {
   assertFails,
   assertSucceeds,
@@ -895,7 +896,7 @@ test('linked execution requires current consent, reciprocal immutable bindings a
   const a = clients.A, b = clients.B;
   const cid = 'a1'.repeat(16), aid = 'a2'.repeat(16), invite = 'a3'.repeat(16);
   const day = 'a4'.repeat(16), wid = 'a5'.repeat(16), day2 = 'a6'.repeat(16), wid2 = 'a7'.repeat(16);
-  const day3='a8'.repeat(16),wid3='a9'.repeat(16),day4='aa'.repeat(16),wid4='ab'.repeat(16);
+  const day3='a8'.repeat(16),wid3='a9'.repeat(16),day4='aa'.repeat(16),wid4='ab'.repeat(16),day5='ac'.repeat(16),wid5='ad'.repeat(16);
   const role = db => doc(db,'trainerProfiles','A');
   const roster = db => doc(role(db),'clients',cid);
   const subject = db => doc(role(db),'coachingSubjects',cid);
@@ -909,6 +910,41 @@ test('linked execution requires current consent, reciprocal immutable bindings a
     const {serverCreatedAt,...actual}=workout('A',w,inner);
     return {schemaVersion:6,ownerUid:'A',clientId:cid,id:w,completedAtMs:actual.completedAtMs,recordedByUid:'B',recordedByRole:'client',assignmentId:aid,dayId:d,actual,serverCreatedAt:now(),...changes};
   };
+  const proofRef = (db,w,id) => doc(db,'users','B','linkedProofWorkouts',w,'linkedProofs',id);
+  const proofId = () => randomBytes(16).toString('hex');
+  const textCost = v => v == null ? 0 : Buffer.byteLength(v,'utf8')*6;
+  const advancedKeys=['restSeconds','carryKettlebellCount','cadenceRpm','jumpHeightCm','boxHeightCm','carryLaterality','carryPosition','notes'];
+  const hasAdvanced = s => advancedKeys.some(k=>Object.hasOwn(s,k));
+  const hasFraction = s => s.repetitions != null && !Number.isInteger(s.repetitions);
+  const common = (version,node,values,setIds,exerciseIds,advanced,fraction,cost,left=null,right=null) =>
+    ({actorUid:'B',version,node,values,setIds,exerciseIds,advanced,fraction,cost,left,right});
+  const leaf = (version,s) => common(version,'sets',[s],[s.id],[],hasAdvanced(s),hasFraction(s),
+    1024+textCost(s.id)+textCost(s.resistanceBand)+textCost(s.notes));
+  async function prove(db,w,actual) {
+    const write = async data => {const id=proofId();await setDoc(proofRef(db,w,id),data);return {id,data};};
+    const join = async (l,r) => write(common(actual.schemaVersion,l.data.node,
+      l.data.values.concat(r.data.values),l.data.setIds.concat(r.data.setIds),
+      l.data.exerciseIds.concat(r.data.exerciseIds),l.data.advanced||r.data.advanced,
+      l.data.fraction||r.data.fraction,l.data.cost+r.data.cost,l.id,r.id));
+    const combine = async rows => {
+      while(rows.length>1) {
+        const next=[];
+        for(let i=0;i<rows.length;i+=2) next.push(i+1<rows.length?await join(rows[i],rows[i+1]):rows[i]);
+        rows=next;
+      }
+      return rows[0];
+    };
+    const all=[];
+    for(const e of actual.exercises) {
+      const sets=await combine(await Promise.all(e.sets.map(s=>write(leaf(actual.schemaVersion,s)))));
+      all.push(await write(common(actual.schemaVersion,'exercises',[e],sets.data.setIds,[e.exerciseId],
+        sets.data.advanced,sets.data.fraction,sets.data.cost+256+textCost(e.exerciseId)+textCost(e.exerciseName)+textCost(e.notes),sets.id)));
+    }
+    return (await combine(all)).id;
+  }
+  async function withProof(db,result) {
+    return {...result,validationId:await prove(db,result.id,result.actual)};
+  }
   const gate = (db,owner) => doc(db,'syncAccess',owner);
   const record = (d = day,w = wid,id = aid) => ({schemaVersion:1,trainerUid:'A',clientId:cid,
     assignmentId:id,dayId:d,workoutId:w,serverCreatedAt:now()});
@@ -993,7 +1029,26 @@ test('linked execution requires current consent, reciprocal immutable bindings a
     });
     const fractional=workout('A',wid).exercises;
     fractional[0].sets[0].repetitions=7.5;
-    await assertSucceeds(setDoc(history(b),v6(day,wid,{}, {schemaVersion:2,exercises:fractional})));
+    // A forged root or nested malformed set cannot reserve the canonical ID.
+    const malformed=v6(day,wid,{validationId:proofId()},{exercises:[{}]});
+    await assertFails(setDoc(history(b),malformed));
+    const bare=leaf(1,workout('A',wid).exercises[0].sets[0]);
+    const badLeafId=proofId();
+    await assertFails(setDoc(proofRef(a,wid,proofId()),bare));
+    await assertFails(getDoc(proofRef(a,wid,badLeafId)));
+    await assertFails(setDoc(proofRef(b,wid,badLeafId),{...bare,values:[{}]}));
+    await assertFails(setDoc(proofRef(b,wid,proofId()),{...bare,values:[{...bare.values[0],repetitions:'7'}]}));
+    await assertFails(setDoc(proofRef(b,wid,proofId()),{...bare,values:[{...bare.values[0],extra:true}]}));
+    await assertFails(setDoc(proofRef(b,wid,proofId()),{...bare,values:[{...bare.values[0],weightKg:-1}]}));
+    const valid=await withProof(b,v6(day,wid,{}, {schemaVersion:2,exercises:fractional}));
+    await assertFails(setDoc(history(b),{...valid,actual:{...valid.actual,exercises:[{}]}}));
+    await assertFails(setDoc(history(b),{...valid,actual:{...valid.actual,exerciseIds:['different']}}));
+    await assertFails(updateDoc(proofRef(b,wid,valid.validationId),{values:[{}]}));
+    await assertFails(getDocs(query(proofRef(a,wid,valid.validationId).parent,limit(50))));
+    await assertFails(deleteDoc(proofRef(a,wid,valid.validationId)));
+    await assertSucceeds(getDocs(query(proofRef(b,wid,valid.validationId).parent,limit(50))));
+
+    await assertSucceeds(setDoc(history(b),valid));
     const confirmed=(await getDoc(history(a))).data();
     assert.equal(confirmed.schemaVersion,6);
     assert.equal(confirmed.recordedByUid,'B');
@@ -1006,12 +1061,25 @@ test('linked execution requires current consent, reciprocal immutable bindings a
     await assertSucceeds(pair(a,day2,wid2));
     await assertFails(setDoc(history(b,wid2),v6(day2,wid2))); // trainer already won
     await assertSucceeds(pair(a,day3,wid3));
-    const race=await Promise.allSettled([setDoc(history(a,wid3),workout('A',wid3)),setDoc(history(b,wid3),v6(day3,wid3))]);
+    const raceResult=await withProof(b,v6(day3,wid3));
+    const race=await Promise.allSettled([setDoc(history(a,wid3),workout('A',wid3)),setDoc(history(b,wid3),raceResult)]);
     assert.equal(race.filter(r=>r.status==='fulfilled').length,1);
     assert.ok([1,6].includes((await getDoc(history(b,wid3))).data().schemaVersion));
     await assertSucceeds(pair(a,day4,wid4));
     await assertSucceeds(setDoc(history(a,wid4),{schemaVersion:4,ownerUid:'A',id:wid4,completedAtMs:1710000000020,serverDeletedAt:now()}));
     await assertFails(setDoc(history(b,wid4),v6(day4,wid4))); // tombstone reserves ID
+    await assertSucceeds(pair(a,day5,wid5));
+    const intervals=Array.from({length:8},(_,i)=>({...workout('A',wid5).exercises[0].sets[0],
+      id:'interval-'+i,weightKg:null,repetitions:null,durationSeconds:75,restSeconds:30,cadenceRpm:82.5}));
+    const advancedResult=v6(day5,wid5,{}, {schemaVersion:3,exerciseIds:['air-bike'],
+      exercises:[{exerciseId:'air-bike',exerciseName:'Air bike',notes:null,sets:intervals}]});
+    const provenIntervals=await withProof(b,advancedResult);
+    await assertFails(setDoc(history(b,wid5),{...provenIntervals,actual:{...advancedResult.actual,
+      exercises:[{...advancedResult.actual.exercises[0],sets:[...intervals.slice(0,7),intervals[0]]}]}}));
+    await assertSucceeds(setDoc(history(b,wid5),provenIntervals));
+    assert.equal((await getDoc(history(a,wid5))).data().actual.exercises[0].sets.length,8);
+    await assertSucceeds(deleteDoc(proofRef(b,wid5,provenIntervals.validationId)));
+    assert.equal((await getDoc(history(a,wid5))).data().actual.exercises[0].sets.length,8);
     await assertFails(updateDoc(assignment(b),{payload:'changed'}));
     await assertFails(updateDoc(consent(a),{enabled:false,updatedAt:now()}));
     await assertSucceeds(updateDoc(consent(b),{enabled:false,updatedAt:now()}));

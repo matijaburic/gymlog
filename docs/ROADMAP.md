@@ -503,3 +503,10 @@ The write capability is separate from the plan-read capability and defaults
 off. Exact +18 compatibility and upgraded reader validation are required;
 do not enable writing until both linked parties have compatible readers.
 Trainer feedback (#78) is next; no release or production change is included.
+
+#77B focused review correction: immutable v6 must match a verified, private
+actor-owned validation root before claiming its reserved ID. Local write
+drains survive linked editor retirement and block same-scope reopen until
+accepted inputs are safely written; explicit actor-only retry is available.
+The targeted synthetic browser acceptance includes the exact +18 linked
+reader's mixed paginated history. Production flags remain off.
