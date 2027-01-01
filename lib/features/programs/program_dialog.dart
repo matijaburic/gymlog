@@ -8,11 +8,39 @@ import '../workout/exercise_catalog.dart';
 import '../workout/workout_controller.dart';
 import '../workout/workout_repository.dart';
 import 'program_store.dart';
+import 'linked_programs.dart';
 import 'plan_sync.dart';
 import 'template_dialog.dart';
 import 'template_store.dart';
 import 'training_program.dart';
 import 'workout_template.dart';
+
+final _dayPublicationProvider = FutureProvider.autoDispose
+    .family<bool, WorkoutAccess>((ref, access) async {
+      final source = ref.watch(backendBootstrapProvider).backend?.accounts;
+      if (source is! LinkedProgramSource ||
+          access.coaching == null ||
+          access.uid == null) {
+        return false;
+      }
+      void check() {
+        access.check();
+        if (!ref.mounted ||
+            !identical(ref.read(workoutAccessProvider), access) ||
+            ref.read(accountProvider).status != AccountStatus.authorized ||
+            ref.read(accountTransitionProvider) != null) {
+          throw const SyncCancelled();
+        }
+      }
+
+      check();
+      final value = await (source as LinkedProgramSource).canPublishPlanDays(
+        access.uid!,
+        check,
+      );
+      check();
+      return value;
+    });
 
 typedef AssignedWorkoutStart = ({WorkoutTemplate plan, String workoutId});
 
@@ -132,9 +160,54 @@ class _ProgramListState extends ConsumerState<_ProgramList> {
     }
   }
 
+  Future<void> _publishDays(AssignedProgram assignment) async {
+    final source = ref.read(backendBootstrapProvider).backend?.accounts;
+    if (!_active ||
+        _busy ||
+        source is! LinkedProgramSource ||
+        widget.access.coaching?.clientId != assignment.clientId ||
+        widget.access.uid != assignment.trainerUid) {
+      return;
+    }
+    void check() {
+      if (!_active ||
+          ref.read(accountProvider).status != AccountStatus.authorized) {
+        throw const SyncCancelled();
+      }
+    }
+
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      check();
+      // Synchronize first and publish only the exact immutable server snapshot.
+      final assigned = await ref
+          .read(programStoreProvider(widget.access))
+          .assignments();
+      check();
+      final current = assigned.where((a) => a.id == assignment.id).firstOrNull;
+      if (current == null) throw const CloudPlanConflict();
+      await (source as LinkedProgramSource).publishPlanDays(current, check);
+      check();
+      setState(
+        () => _error = 'Dani programa spremni su za povezani račun klijenta.',
+      );
+    } catch (_) {
+      if (_active) {
+        setState(() => _error = 'Objava dana nije potvrđena. Pokušaj ponovno.');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final library = ref.watch(programLibraryProvider(widget.access));
+    final publishDays =
+        ref.watch(_dayPublicationProvider(widget.access)).asData?.value == true;
     final syncStore = ref.watch(programStoreProvider(widget.access));
     // The History provider is scoped to the same exact selected subject.
     final history = widget.access.coaching == null
@@ -167,7 +240,11 @@ class _ProgramListState extends ConsumerState<_ProgramList> {
                       color: Theme.of(context).colorScheme.primary,
                     ),
                   ),
-                  const Text('Klijentski račun još nema pristup planu.'),
+                  Text(
+                    publishDays
+                        ? 'Povezanom klijentu možeš objaviti dane programa.'
+                        : 'Klijentski račun još nema pristup planu.',
+                  ),
                   if (_error != null) Text(_error!),
                   FilledButton.icon(
                     onPressed: _busy ? null : () => _edit(null),
@@ -218,6 +295,18 @@ class _ProgramListState extends ConsumerState<_ProgramList> {
                                       '${assignment.completedDays(recorded)} / ${assignment.program.days.length} završeno',
                                     ),
                               children: [
+                                if (publishDays)
+                                  OutlinedButton.icon(
+                                    onPressed: _busy
+                                        ? null
+                                        : () => _publishDays(assignment),
+                                    icon: const Icon(
+                                      Icons.cloud_upload_outlined,
+                                    ),
+                                    label: const Text(
+                                      'Objavi dane za klijenta',
+                                    ),
+                                  ),
                                 for (final day in assignment.program.days)
                                   Padding(
                                     padding: const EdgeInsets.all(12),

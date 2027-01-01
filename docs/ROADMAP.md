@@ -479,3 +479,17 @@ Independent review correction: persist an exact-scope denial barrier and
 route authoritative account/subject failures to existing activation retirement.
 Verify denial, offline retry, provider recreation, account/subject switch,
 server reauthorization and separate ordinary rollout-disable behavior.
+
+### Phase 8C — linked execution authorization foundation (#77, draft)
+
+The independently reviewed design specifies reciprocal immutable day bindings,
+separate exact client consent, dual rollout gates and compatible-reader
+rollout. The first implementation slice adds the Rules and synthetic emulator
+matrix for consent, revocation, unique atomic pairs and read isolation;
+client workout writes remain denied. Next: typed source/UI, canonical v6
+actual completion and mixed-version recovery, then trainer feedback (#78).
+
+The draft authorization slice also adds the typed source, trainer publication
+of existing assigned-day IDs, and a client consent/read-only plan view in
+Profile. Server-only verification and account-switch visibility checks are
+required before moving to v6 actual measurement entry.

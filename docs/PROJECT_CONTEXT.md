@@ -831,3 +831,18 @@ barrier in the mirror and retires the applicable live account/coaching
 activation. Offline or disabled rollout cannot clear a known denial; only a
 successful server collection read can release its exact barrier. Existing
 local plans and confirmed mirror values are not deleted or overwritten.
+
+Phase 8C authorization foundation (#77, design independently approved):
+create-only reciprocal typed day/reserved-workout bindings, exact current
+client consent at the immutable invitation identity, and dual default-off
+linkedExecution gates. The foundation grants only authorized linked plan
+reads; client workout creation remains denied until the separate execution
+slice and mixed-version reconciliation are verified. No production rollout.
+
+The linked-program source uses exact membership receipts and fresh server
+reads, validates reciprocal typed grant pairs and their equal creation
+stamp, and publishes days idempotently per pair from the selected confirmed
+immutable assignment. The Croatian plan view asks for explicit reversible
+consent, reads no plans without it, and clears plan UI on access change or
+backgrounding; it never stores the trainer's plans in personal archives.
+Actual client logging is still the following slice.
