@@ -754,6 +754,15 @@ class WorkoutController extends Notifier<WorkoutView> {
     unawaited(_queueSave());
   }
 
+  Future<void> discard(WorkoutDraft confirmed) => _run(() async {
+    // The confirmation belongs to this exact draft, not a later reload/edit.
+    if (!identical(_draft, confirmed) || _transitioning) return;
+    _committed = await _repository.discard(_committed!);
+    _draft = null;
+    _showValidation = false;
+    _finished = false;
+  }, retry: () => discard(confirmed));
+
   Future<void> finish() => _run(() async {
     final draft = _draft;
     if (draft == null) return;

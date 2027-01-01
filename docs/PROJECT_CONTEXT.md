@@ -805,3 +805,14 @@ exiting GymLog. Record only destination paths, leaving one active shell and
 preserving existing account/workspace authorization, the draft store, and
 normal dialog navigation. Web keeps GoRouter's existing browser navigation;
 reselecting the same destination does not add a history entry.
+
+### Phase 8 workflow decision
+
+Owner requests a simple complete trainer-client workflow, with actual workout
+entry and feedback tied to assigned immutable program snapshots. Cloud sync,
+linked-client authorization/ownership review, actual execution and feedback
+will be separate reviewed changes. Preserve existing imported records,
+account isolation, offline operation, and the Spark plan. Do not overwrite
+completed records with planned values. The #73 UX correction clears only the
+active draft via CAS and reuses the plan editor for inline program days; it
+does not change the cloud schema or authorize production rollout.

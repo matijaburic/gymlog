@@ -139,6 +139,42 @@ class _WorkoutScreenState extends ConsumerState<_ActiveWorkoutScreen> {
         false;
   }
 
+  Future<void> _discard(WorkoutDraft draft) async {
+    if (!_canEdit) return;
+    final nonempty =
+        draft.session.exercises.isNotEmpty ||
+        (draft.session.notes?.isNotEmpty ?? false) ||
+        draft.plannedTemplate != null;
+    if (nonempty) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Odustati od treninga?'),
+          content: const Text(
+            'Unosi ovog treninga neće biti spremljeni. Završeni treninzi ostaju sačuvani.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Nastavi trening'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Odustani od treninga'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+    if (!_canEdit ||
+        !identical(ref.read(workoutAccessProvider), widget.access) ||
+        !identical(ref.read(widget.provider).draft, draft)) {
+      return;
+    }
+    await ref.read(widget.provider.notifier).discard(draft);
+  }
+
   @override
   Widget build(BuildContext context) {
     final view = ref.watch(widget.provider);
@@ -199,7 +235,16 @@ class _WorkoutScreenState extends ConsumerState<_ActiveWorkoutScreen> {
               ),
             ),
           ),
-        if (draft == null && view.failure == null)
+        if (draft != null)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: view.writable ? () => _discard(draft) : null,
+              icon: const Icon(Icons.close),
+              label: const Text('Odustani od treninga'),
+            ),
+          ),
+        if (view.failure == null)
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: OutlinedButton.icon(
@@ -208,9 +253,11 @@ class _WorkoutScreenState extends ConsumerState<_ActiveWorkoutScreen> {
                       final template = await showWorkoutTemplates(
                         context,
                         widget.access,
+                        canStart: draft == null,
                       );
                       if (_canEdit &&
                           template != null &&
+                          ref.read(widget.provider).draft == null &&
                           identical(
                             ref.read(workoutAccessProvider),
                             widget.access,

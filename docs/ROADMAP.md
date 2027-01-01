@@ -433,9 +433,32 @@ a generated registrant reference to the debug-only integration plugin.
 Separate test-only dependency resolution before retrying Android release
 validation. Hosting, rules and production data remain unchanged.
 
-### Android Back navigation (#74, candidate)
+### Android Back navigation (#74, merged)
 
-Owner reported premature app exit on Android; preserve navigation history
-inside the app without retaining previous editor widgets. Web history and
-existing local/cloud data are unchanged. Require platform Back regression
-coverage and Android/Web validation before a separately approved release.
+PR #75 (main 3e8827fa) preserves Android in-app destination history without
+retaining previous editor widgets. Web history and existing local/cloud data
+are unchanged. Signed APK 0.3.0+18 was delivered after 203 Flutter tests and
+release checks passed; physical handset verification is pending. Web 0.3.0+17
+remains published on the existing Hosting site; verified version.json and
+HTTPS headers on 2027-01-01. No Hosting publication of +18 was performed.
+
+## Phase 8 — complete trainer/client workflow (in development)
+
+Owner-approved scope: correct #73, verify +18 Android Back and existing Spark
+Web/recovery acceptance, sync reusable templates/programs and immutable
+assignments, then implement linked-client execution and trainer feedback.
+Separate focused PRs: #73 UX, #65/#74 acceptance, #76 cloud plans,
+#77 linked-client design/execution and #78 feedback, with independent reviews.
+No merge, next APK, production rules or Hosting publish without final owner
+approval; no billing. No changes
+to imported history or active drafts. Physical Android acceptance and separate
+signing-key backup are not yet verified.
+
+### #73 UX correction (candidate)
+
+Make the template library available during a draft, disable starting another
+workout until the current one is finished or discarded, and clear the active
+slot alone with revision/ID CAS. Nonempty drafts require confirmation. Create
+program days directly through the planned measurement editor without creating a
+separate reusable template. Preserve unsaved program name/days across editor
+navigation, keep save visible at the bottom, and disable invalid save.

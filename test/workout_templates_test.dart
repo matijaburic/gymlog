@@ -310,6 +310,76 @@ void main() {
 
   for (final size in [const Size(390, 844), const Size(1200, 900)]) {
     testWidgets(
+      'empty and populated drafts can be cancelled and templates remain accessible at $size',
+      (tester) async {
+        final memory = MemoryWorkoutStore();
+        final templates = MemoryWorkoutStore();
+        final repository = LocalWorkoutRepository(store: memory);
+        await TemplateStore(templates, () {}).save(plan());
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              workoutRepositoryProvider.overrideWithValue(repository),
+              scopedStoreFactoryProvider.overrideWithValue((_) => templates),
+            ],
+            child: const GymLog(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tapVisible(tester, find.text('Trening').last);
+        await tapVisible(tester, find.text('Započni trening'));
+        final empty = await memory.readDraft();
+        await tapVisible(tester, find.text('Predlošci treninga'));
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Započni iz predloška'),
+              )
+              .onPressed,
+          isNull,
+        );
+        await tapVisible(tester, find.text('Uredi predložak'));
+        await tester.enterText(input('Naziv predloška'), 'Synthetic edited');
+        await tapVisible(tester, find.text('Spremi predložak'));
+        expect(
+          (await TemplateStore(templates, () {}).read()).single.name,
+          'Synthetic edited',
+        );
+        await tapVisible(tester, find.byTooltip('Zatvori').last);
+        expect(await memory.readDraft(), empty);
+        await tapVisible(tester, find.text('Odustani od treninga'));
+        expect((await repository.loadDraft()).draft, isNull);
+        expect(await repository.loadHistory(), isEmpty);
+        await tapVisible(tester, find.text('Započni trening'));
+        await tapVisible(tester, find.text('Dodaj vježbe'));
+        await tester.enterText(input('Pretraži vježbe'), 'Bench press');
+        await tapVisible(tester, find.byKey(const ValueKey('bench-press')));
+        await tapVisible(tester, find.text('Potvrdi odabir (1)'));
+        await tester.enterText(input('kg'), '42,5');
+        await tester.enterText(input('1'), '6,5');
+        await tester.pumpAndSettle();
+        final populated = await memory.readDraft();
+        await tapVisible(tester, find.text('Odustani od treninga'));
+        await tapVisible(tester, find.text('Nastavi trening'));
+        expect(await memory.readDraft(), populated);
+        await tapVisible(tester, find.text('Odustani od treninga'));
+        await tapVisible(
+          tester,
+          find.widgetWithText(FilledButton, 'Odustani od treninga'),
+        );
+        expect((await repository.loadDraft()).draft, isNull);
+        expect(await repository.loadHistory(), isEmpty);
+        expect(find.text('Započni trening'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final size in [const Size(390, 844), const Size(1200, 900)]) {
+    testWidgets(
       'start existing template displays plan and blank actuals at $size',
       (tester) async {
         final memory = MemoryWorkoutStore();

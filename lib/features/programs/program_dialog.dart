@@ -366,8 +366,24 @@ class _ProgramEditorState extends ConsumerState<_ProgramEditor> {
     final day = _days.removeAt(i);
     _days.insert(i + d, day);
   });
+  Future<void> _newDay() async {
+    if (!_active || _saving || _days.length >= 100) return;
+    final plan = await showProgramDayPlan(context, widget.access);
+    if (!_active || plan == null || _saving || _days.length >= 100) return;
+    setState(
+      () => _days.add(
+        ProgramDay(id: newWorkoutId(), name: plan.name, plan: plan),
+      ),
+    );
+  }
+
+  bool get _valid =>
+      _name.text.trim().isNotEmpty &&
+      _days.isNotEmpty &&
+      _days.every((day) => day.name.trim().isNotEmpty);
+
   Future<void> _save(ProgramStore store) async {
-    if (!_active || _saving) return;
+    if (!_active || _saving || !_valid) return;
     setState(() {
       _saving = true;
       _error = null;
@@ -403,15 +419,34 @@ class _ProgramEditorState extends ConsumerState<_ProgramEditor> {
             icon: const Icon(Icons.close),
           ),
         ),
+        bottomNavigationBar: SafeArea(
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: _saving || !_valid ? null : () => _save(store),
+                    child: const Text('Spremi program'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
         body: SafeArea(
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 720),
               child: ListView(
+                key: const ValueKey('program-editor-scroll'),
                 padding: const EdgeInsets.all(16),
                 children: [
                   const Text(
-                    'Dodaj dan iz spremljenog predloška. Dan zadržava vlastitu kopiju plana.',
+                    'Dodaj dane treninga i odaberi vježbe za svaki dan. Možeš koristiti i spremljeni predložak.',
                   ),
                   TextField(
                     controller: _name,
@@ -419,6 +454,12 @@ class _ProgramEditorState extends ConsumerState<_ProgramEditor> {
                     decoration: const InputDecoration(
                       labelText: 'Naziv programa',
                     ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  FilledButton.icon(
+                    onPressed: _saving || _days.length >= 100 ? null : _newDay,
+                    icon: const Icon(Icons.add),
+                    label: const Text('Složi novi dan treninga'),
                   ),
                   templates.when(
                     loading: () => const LinearProgressIndicator(),
@@ -430,8 +471,8 @@ class _ProgramEditorState extends ConsumerState<_ProgramEditor> {
                     data: (items) => Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (items.every((t) => t.archived))
-                          const Text('Prvo izradi aktivan predložak treninga.'),
+                        if (items.any((t) => !t.archived))
+                          const Text('Ili dodaj iz spremljenog predloška:'),
                         for (final plan in items.where((t) => !t.archived))
                           OutlinedButton.icon(
                             onPressed: _days.length >= 100 || _saving
@@ -464,10 +505,12 @@ class _ProgramEditorState extends ConsumerState<_ProgramEditor> {
                               decoration: const InputDecoration(
                                 labelText: 'Naziv dana',
                               ),
-                              onChanged: (name) => _days[i] = ProgramDay(
-                                id: day.id,
-                                name: name,
-                                plan: day.plan,
+                              onChanged: (name) => setState(
+                                () => _days[i] = ProgramDay(
+                                  id: day.id,
+                                  name: name,
+                                  plan: day.plan,
+                                ),
                               ),
                             ),
                             Text(day.plan.name),
@@ -502,10 +545,6 @@ class _ProgramEditorState extends ConsumerState<_ProgramEditor> {
                       ),
                     ),
                   if (_error != null) Text(_error!),
-                  FilledButton(
-                    onPressed: _saving ? null : () => _save(store),
-                    child: const Text('Spremi program'),
-                  ),
                 ],
               ),
             ),
