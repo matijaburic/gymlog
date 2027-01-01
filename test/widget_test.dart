@@ -1,7 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gymlog/app/destination.dart';
 import 'package:gymlog/app/gym_log.dart';
+import 'package:gymlog/app/shell.dart';
 import 'package:gymlog/features/workout/workout_controller.dart';
 import 'package:gymlog/features/workout/workout_draft.dart';
 import 'package:gymlog/features/workout/workout_repository.dart';
@@ -212,6 +215,79 @@ void main() {
       expect(tester.takeException(), isNull);
     }
   });
+
+  testWidgets(
+    'Android system Back unwinds visited destinations and exits only at root',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      await openApp(tester, const Size(390, 844));
+      Destination current() =>
+          tester.widget<GymShell>(find.byType(GymShell)).current;
+      Future<void> select(Destination destination) => tapVisible(
+        tester,
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text(destination.label),
+        ),
+      );
+      expect(current(), Destination.home);
+      await tapVisible(tester, find.text('Otvori trening'));
+      expect(current(), Destination.workout);
+      await select(Destination.history);
+      await select(Destination.history);
+      await select(Destination.profile);
+      expect(current(), Destination.profile);
+      for (final destination in [
+        Destination.history,
+        Destination.workout,
+        Destination.home,
+      ]) {
+        expect(await tester.binding.handlePopRoute(), isTrue);
+        await tester.pumpAndSettle();
+        expect(current(), destination);
+      }
+      expect(await tester.binding.handlePopRoute(), isFalse);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+    skip: kIsWeb,
+  );
+
+  testWidgets(
+    'Android Back dismisses picker first and preserves active workout draft',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final store = MemoryWorkoutStore();
+      await openApp(tester, const Size(390, 844), store: store);
+      await tapVisible(tester, find.text('Otvori trening'));
+      await tapVisible(tester, find.text('Započni trening'));
+      final repository = LocalWorkoutRepository(store: store);
+      final draftId = (await repository.loadDraft()).draft!.session.id;
+      await tapVisible(tester, find.text('Dodaj vježbe'));
+      expect(input('Pretraži vježbe'), findsOneWidget);
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(input('Pretraži vježbe'), findsNothing);
+      expect(
+        tester.widget<GymShell>(find.byType(GymShell)).current,
+        Destination.workout,
+      );
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<GymShell>(find.byType(GymShell)).current,
+        Destination.home,
+      );
+      expect((await repository.loadDraft()).draft!.session.id, draftId);
+      expect(await repository.loadHistory(), isEmpty);
+      await tapVisible(tester, find.text('Otvori trening'));
+      expect(find.text('Dodaj vježbe'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+    skip: kIsWeb,
+  );
 
   testWidgets(
     'Completed workout deletion needs confirmation and updates history and reference',
