@@ -39,6 +39,49 @@ WorkoutSession record(
 );
 
 void main() {
+  test(
+    'discard uses exact draft CAS, preserves all completed records',
+    () async {
+      final store = MemoryWorkoutStore();
+      final repository = LocalWorkoutRepository(store: store);
+      store.completionState = WorkoutSyncState.pending;
+      store.seed(
+        record('history', DateTime.utc(2026), [
+          entry(squat.id, [const WorkoutSet(id: 'old', repetitions: 7.5)]),
+        ]),
+      );
+      final history = await store.readRecords();
+      final started = await repository.start(await repository.loadDraft());
+      final modified = await repository.save(
+        started,
+        started.draft!.withExercises([
+          entry(squat.id, [const WorkoutSet(id: 'new', repetitions: 4.5)]),
+        ]),
+      );
+      await expectLater(
+        repository.discard(started),
+        throwsA(isA<StaleWorkout>()),
+      );
+      expect(
+        (await repository.loadDraft()).draft!.session.id,
+        modified.draft!.session.id,
+      );
+      await repository.discard(modified);
+      expect((await repository.loadDraft()).draft, isNull);
+      expect(await store.readRecords(), history);
+      final replacement = await repository.start(await repository.loadDraft());
+      await expectLater(
+        repository.discard(modified),
+        throwsA(isA<StaleWorkout>()),
+      );
+      expect(
+        (await repository.loadDraft()).draft!.session.id,
+        replacement.draft!.session.id,
+      );
+      expect(await store.readRecords(), history);
+    },
+  );
+
   test('advanced sets persist through restart, finish and prefill without losing fields', () async {
     final store = MemoryWorkoutStore();
     final repository = LocalWorkoutRepository(store: store);

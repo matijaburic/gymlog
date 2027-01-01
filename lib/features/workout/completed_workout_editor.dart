@@ -52,6 +52,10 @@ class CompletedEditDraftRepository implements WorkoutRepository {
   }
 
   @override
+  Future<DraftSnapshot> discard(DraftSnapshot expected) =>
+      throw const InvalidWorkout();
+
+  @override
   Future<DraftSnapshot> finish(DraftSnapshot expected) async {
     _expect(expected);
     final draft = _snapshot.draft;

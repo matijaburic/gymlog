@@ -41,6 +41,7 @@ abstract interface class WorkoutRepository {
     String? assignedWorkoutId,
   });
   Future<DraftSnapshot> save(DraftSnapshot expected, WorkoutDraft draft);
+  Future<DraftSnapshot> discard(DraftSnapshot expected);
   Future<DraftSnapshot> finish(DraftSnapshot expected);
   Future<List<WorkoutExercise>> prefill(List<Exercise> exercises);
 }
@@ -300,6 +301,14 @@ class LocalWorkoutRepository implements WorkoutRepository {
       throw const StaleWorkout();
     }
     return _write(expected, draft);
+  }
+
+  @override
+  Future<DraftSnapshot> discard(DraftSnapshot expected) {
+    if (expected.draft == null) throw const StaleWorkout();
+    // Clear only the active slot using the same store revision/ID CAS.
+    // No completed record, tombstone or synchronization write is created.
+    return _write(expected, null);
   }
 
   @override

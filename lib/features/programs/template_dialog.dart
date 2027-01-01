@@ -16,10 +16,32 @@ import 'workout_template.dart';
 
 Future<WorkoutTemplate?> showWorkoutTemplates(
   BuildContext context,
-  WorkoutAccess? access,
+  WorkoutAccess? access, {
+  bool canStart = true,
+}) => showDialog<WorkoutTemplate>(
+  context: context,
+  builder: (_) => _Guard(
+    access: access,
+    builder: (_) => _TemplateList(access, canStart: canStart),
+  ),
+);
+
+/// Reuse the planned measurement editor inside a program without creating a
+/// separate reusable template. The caller owns the returned immutable snapshot.
+Future<WorkoutTemplate?> showProgramDayPlan(
+  BuildContext context,
+  WorkoutAccess access,
 ) => showDialog<WorkoutTemplate>(
   context: context,
-  builder: (_) => _Guard(access: access, builder: (_) => _TemplateList(access)),
+  builder: (_) => _Guard(
+    access: access,
+    builder: (_) => _TemplateEditor(
+      access: access,
+      initial: null,
+      create: true,
+      inlineDay: true,
+    ),
+  ),
 );
 
 Future<void> copyWorkoutToTemplate(
@@ -86,8 +108,9 @@ class _GuardState extends ConsumerState<_Guard> {
 }
 
 class _TemplateList extends ConsumerStatefulWidget {
-  const _TemplateList(this.access);
+  const _TemplateList(this.access, {required this.canStart});
   final WorkoutAccess? access;
+  final bool canStart;
   @override
   ConsumerState<_TemplateList> createState() => _TemplateListState();
 }
@@ -127,7 +150,7 @@ class _TemplateListState extends ConsumerState<_TemplateList> {
   }
 
   Future<void> _start(WorkoutTemplate template) async {
-    if (!_active || _busy) return;
+    if (!_active || _busy || !widget.canStart) return;
     setState(() => _busy = true);
     try {
       await ref
@@ -196,6 +219,10 @@ class _TemplateListState extends ConsumerState<_TemplateList> {
                   const Text(
                     'Plan treninga nije zapis rezultata. Predlošci su spremljeni samo na ovom uređaju.',
                   ),
+                  if (!widget.canStart)
+                    const Text(
+                      'Završi ili odustani od aktivnog treninga prije početka novog.',
+                    ),
                   const SizedBox(height: 12),
                   FilledButton.icon(
                     onPressed: _busy ? null : () => _edit(),
@@ -247,6 +274,7 @@ class _TemplateListState extends ConsumerState<_TemplateList> {
                                         FilledButton(
                                           onPressed:
                                               _busy ||
+                                                  !widget.canStart ||
                                                   !template.canStartWith(
                                                     catalog,
                                                   )
@@ -305,10 +333,12 @@ class _TemplateEditor extends ConsumerStatefulWidget {
     required this.access,
     required this.initial,
     required this.create,
+    this.inlineDay = false,
   });
   final WorkoutAccess? access;
   final WorkoutTemplate? initial;
   final bool create;
+  final bool inlineDay;
   @override
   ConsumerState<_TemplateEditor> createState() => _TemplateEditorState();
 }
@@ -393,7 +423,7 @@ class _TemplateEditorState extends ConsumerState<_TemplateEditor> {
     return WorkoutSet.fromMap(map);
   }
 
-  Future<void> _save(TemplateStore store) async {
+  Future<void> _save(TemplateStore? store) async {
     if (!_active || _saving) return;
     setState(() {
       _saving = true;
@@ -413,7 +443,11 @@ class _TemplateEditorState extends ConsumerState<_TemplateEditor> {
             ),
         ],
       );
-      await store.save(next, expected: widget.create ? null : widget.initial);
+      if (widget.inlineDay) {
+        if (_active) Navigator.pop(context, next);
+        return;
+      }
+      await store!.save(next, expected: widget.create ? null : widget.initial);
       if (!mounted || !_active) return;
       ref.invalidate(templatesProvider(widget.access));
       Navigator.pop(context);
@@ -443,16 +477,49 @@ class _TemplateEditorState extends ConsumerState<_TemplateEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final store = ref.watch(templateStoreProvider(widget.access));
+    final store = widget.inlineDay
+        ? null
+        : ref.watch(templateStoreProvider(widget.access));
     final catalog = ref.watch(exerciseCatalogProvider);
     return Dialog.fullscreen(
       child: Scaffold(
         appBar: AppBar(
-          title: Text(widget.create ? 'Novi predložak' : 'Uredi predložak'),
+          title: Text(
+            widget.inlineDay
+                ? 'Novi dan treninga'
+                : widget.create
+                ? 'Novi predložak'
+                : 'Uredi predložak',
+          ),
           leading: IconButton(
             tooltip: 'Zatvori',
             onPressed: _saving ? null : () => Navigator.pop(context),
             icon: const Icon(Icons.close),
+          ),
+        ),
+        bottomNavigationBar: SafeArea(
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed:
+                        _saving ||
+                            _name.text.trim().isEmpty ||
+                            _exercises.isEmpty
+                        ? null
+                        : () => _save(store),
+                    child: Text(
+                      widget.inlineDay ? 'Dodaj dan' : 'Spremi predložak',
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
         body: SafeArea(
@@ -460,6 +527,7 @@ class _TemplateEditorState extends ConsumerState<_TemplateEditor> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 720),
               child: ListView(
+                key: const ValueKey('planned-editor-scroll'),
                 padding: const EdgeInsets.all(16),
                 children: [
                   const Text(
@@ -468,9 +536,12 @@ class _TemplateEditorState extends ConsumerState<_TemplateEditor> {
                   TextField(
                     controller: _name,
                     maxLength: 120,
-                    decoration: const InputDecoration(
-                      labelText: 'Naziv predloška',
+                    decoration: InputDecoration(
+                      labelText: widget.inlineDay
+                          ? 'Naziv dana'
+                          : 'Naziv predloška',
                     ),
+                    onChanged: (_) => setState(() {}),
                   ),
                   OutlinedButton.icon(
                     onPressed: _saving ? null : _pick,
@@ -642,11 +713,6 @@ class _TemplateEditorState extends ConsumerState<_TemplateEditor> {
                         color: Theme.of(context).colorScheme.error,
                       ),
                     ),
-                  const SizedBox(height: 12),
-                  FilledButton(
-                    onPressed: _saving ? null : () => _save(store),
-                    child: const Text('Spremi predložak'),
-                  ),
                 ],
               ),
             ),

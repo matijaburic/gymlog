@@ -682,6 +682,123 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets(
+    'discarding one coaching draft leaves personal and other clients untouched',
+    (tester) async {
+      final auth = _Auth();
+      final personal = _Remote();
+      final stores = <String, MemoryWorkoutStore>{};
+      await _open(tester, auth, personal, stores);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(GymLog)),
+      );
+      await _nav(tester, 'Trening');
+      await _startBench(tester);
+      await tester.enterText(input('kg'), '55');
+      await tester.enterText(input('1'), '6,5');
+      await tester.pumpAndSettle();
+      final own = stores[accountStorageKey(_env, _project, 'A')]!;
+      final ownDraft = await own.readDraft();
+      await _choose(tester, _b);
+      final b = container.read(workoutAccessProvider)!.store;
+      await _startBench(tester);
+      await tester.enterText(input('kg'), '20');
+      await tester.pumpAndSettle();
+      final bDraft = await b.readDraft();
+      await _choose(tester, _a);
+      final a = container.read(workoutAccessProvider)!.store;
+      await _startBench(tester);
+      await tester.enterText(input('kg'), '32,5');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.text('Odustani od treninga'));
+      await tapVisible(
+        tester,
+        find.widgetWithText(FilledButton, 'Odustani od treninga'),
+      );
+      expect((await a.readDraft()).payload, isNull);
+      expect(await own.readDraft(), ownDraft);
+      expect(await b.readDraft(), bDraft);
+      expect(await own.readRecords(), isEmpty);
+      expect(await a.readRecords(), isEmpty);
+      expect(await b.readRecords(), isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'create a program day directly, preserve name and other days, never write actuals',
+    (tester) async {
+      final auth = _Auth();
+      final personal = _Remote();
+      final stores = <String, MemoryWorkoutStore>{};
+      await _open(tester, auth, personal, stores);
+      await _nav(tester, 'Profil');
+      await tapVisible(tester, find.text('Moji programi'));
+      await tapVisible(tester, find.text('Novi program'));
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Spremi program'),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tester.enterText(input('Naziv programa'), 'Synthetic multi-day');
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Spremi program'),
+            )
+            .onPressed,
+        isNull,
+      );
+      for (final name in ['Day A', 'Day B']) {
+        await tapVisible(tester, find.text('Složi novi dan treninga'));
+        await tester.enterText(input('Naziv dana').last, name);
+        await tapVisible(tester, find.text('Odaberi vježbe'));
+        await tester.enterText(input('Pretraži vježbe'), 'Bench press');
+        await tapVisible(tester, find.byKey(const ValueKey('bench-press')));
+        await tapVisible(tester, find.text('Potvrdi odabir (1)'));
+        await tester.enterText(input('kg').first, '45,5');
+        await tester.enterText(input('Pon.').first, '7,5');
+        await tapVisible(tester, find.text('Dodaj dan'));
+        expect(
+          tester.widget<TextField>(input('Naziv programa')).controller!.text,
+          'Synthetic multi-day',
+        );
+      }
+      await tapVisible(tester, find.text('Složi novi dan treninga'));
+      await tester.enterText(input('Naziv dana').last, 'Cancelled day');
+      await tapVisible(tester, find.byTooltip('Zatvori').last);
+      await tapVisible(tester, find.text('Spremi program'));
+      final saved = (await ProgramStore(
+        stores[programsKey(_env, _project, 'A')]!,
+        null,
+        trainerUid: 'A',
+        clientId: null,
+        check: () {},
+      ).programs()).single;
+      expect(saved.name, 'Synthetic multi-day');
+      expect(saved.days.map((d) => d.name), ['Day A', 'Day B']);
+      expect(
+        saved.days.first.plan.exercises.single.sets.first.repetitions,
+        7.5,
+      );
+      expect(saved.days.last.plan.exercises.single.sets.first.weightKg, 45.5);
+      expect(
+        await TemplateStore(
+          stores[templateStorageKey(_env, _project, 'A')]!,
+          () {},
+        ).read(),
+        isEmpty,
+      );
+      expect(
+        await stores[accountStorageKey(_env, _project, 'A')]!.readRecords(),
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 Future<void> _open(
