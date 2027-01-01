@@ -101,7 +101,7 @@ class _Feedback extends FakeAccounts implements TrainerFeedbackSource {
   }
 }
 
-Future<_Account> open(
+Future<_Account> _open(
   WidgetTester tester,
   _Feedback source,
   WorkoutAccess access, {
@@ -164,13 +164,15 @@ void main() {
         uid: 'A',
         coaching: subject,
       );
-      final account = await open(tester, source, access);
+      final account = await _open(tester, source, access);
       await tester.enterText(input('Komentar'), 'Odlično odrađeno');
+      await tester.pumpAndSettle();
       await tapVisible(tester, find.text('Spremi komentar'));
       expect(source.records['workout']!.comment, 'Odlično odrađeno');
       await tapVisible(tester, find.byType(DropdownButton<String>));
       await tapVisible(tester, find.text('Čučanj').last);
       await tester.enterText(input('Komentar'), 'Smanji opterećenje');
+      await tester.pumpAndSettle();
       source.fail = true;
       await tapVisible(tester, find.text('Spremi komentar'));
       expect(
@@ -237,7 +239,7 @@ void main() {
         clientId: subject.clientId,
         linkedAt: DateTime.utc(2027),
       );
-      final account = await open(tester, source, access, membership: member);
+      final account = await _open(tester, source, access, membership: member);
       expect(find.text('Synthetic general comment'), findsOneWidget);
       expect(find.text('Synthetic exercise comment'), findsOneWidget);
       expect(input('Komentar'), findsNothing);

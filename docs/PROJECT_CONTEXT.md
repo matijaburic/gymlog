@@ -869,3 +869,14 @@ writer retirement lease is exact actor/environment/project/relationship,
 keeps accepted fractional measurements across account switches and blocks
 same-scope reopen until its captured CAS write settles. Legacy data is not
 changed.
+
+Phase 8D candidate stores trainer feedback independently of workouts
+under exact coaching subject/workout/target with deterministic target IDs,
+immutable trainer identity, revision CAS, server-managed timestamps and
+default-off trainerFeedback gate. No client writes; existing linked
+historical read contract is preserved. New comments stop after revocation.
+A separate Croatian feedback dialog opens from verified coaching history
+or linked client history, with general/exercise targets and explicit
+save/retry. Private data clears on account/background change. Feedback
+uses fresh server authorization, not personal history or a foreign cache;
+offline workout logging remains unchanged.
