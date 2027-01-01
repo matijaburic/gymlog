@@ -14,6 +14,8 @@ import '../workout/exercise_catalog.dart';
 import '../workout/custom_exercise.dart';
 import '../workout/workout_controller.dart';
 import 'coaching_link.dart';
+import '../programs/linked_programs.dart';
+import '../programs/linked_program_dialog.dart';
 import 'trainer_roster.dart';
 
 final coachingLinkCapabilityProvider = FutureProvider.autoDispose
@@ -467,6 +469,22 @@ class _CoachingLinkPanelState extends ConsumerState<CoachingLinkPanel>
                   trailing: const Icon(Icons.chevron_right),
                   onTap: disabled ? null : () => _loadHistory(member),
                 ),
+                if (!_revokedTokens.contains(member.token) &&
+                    widget.source is LinkedProgramSource)
+                  TextButton.icon(
+                    onPressed: disabled
+                        ? null
+                        : () => showDialog<void>(
+                            context: context,
+                            builder: (_) => LinkedProgramDialog(
+                              access: widget.access,
+                              membership: member,
+                              source: widget.source as LinkedProgramSource,
+                            ),
+                          ),
+                    icon: const Icon(Icons.assignment_outlined),
+                    label: const Text('Dodijeljeni programi'),
+                  ),
                 // The exact immutable membership, not the availability of
                 // workout or health records, is the basis for revocation.
                 if (!_revokedTokens.contains(member.token))

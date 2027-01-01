@@ -488,3 +488,8 @@ rollout. The first implementation slice adds the Rules and synthetic emulator
 matrix for consent, revocation, unique atomic pairs and read isolation;
 client workout writes remain denied. Next: typed source/UI, canonical v6
 actual completion and mixed-version recovery, then trainer feedback (#78).
+
+The draft authorization slice also adds the typed source, trainer publication
+of existing assigned-day IDs, and a client consent/read-only plan view in
+Profile. Server-only verification and account-switch visibility checks are
+required before moving to v6 actual measurement entry.

@@ -838,3 +838,11 @@ client consent at the immutable invitation identity, and dual default-off
 linkedExecution gates. The foundation grants only authorized linked plan
 reads; client workout creation remains denied until the separate execution
 slice and mixed-version reconciliation are verified. No production rollout.
+
+The linked-program source uses exact membership receipts and fresh server
+reads, validates reciprocal typed grant pairs and their equal creation
+stamp, and publishes days idempotently per pair from the selected confirmed
+immutable assignment. The Croatian plan view asks for explicit reversible
+consent, reads no plans without it, and clears plan UI on access change or
+backgrounding; it never stores the trainer's plans in personal archives.
+Actual client logging is still the following slice.

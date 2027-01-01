@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -18,6 +19,8 @@ import '../trainer/coaching_link.dart';
 import '../workout/workout_repository.dart' show newWorkoutId;
 import '../profile/registration_role.dart';
 import '../programs/plan_sync.dart';
+import '../programs/linked_programs.dart';
+import '../programs/training_program.dart';
 import 'sync_backend.dart';
 import 'workout_wire.dart';
 
@@ -129,7 +132,8 @@ class _FirebaseAccounts
         AccountRegistrationSource,
         CoachingLinkSource,
         CustomCatalogSource,
-        PlanCloudSource {
+        PlanCloudSource,
+        LinkedProgramSource {
   _FirebaseAccounts(this._auth, this._firestore);
 
   final FirebaseAuth _auth;
@@ -935,6 +939,313 @@ class _FirebaseAccounts
     }
     return d?['state'] == 'revoked';
   }
+
+  DocumentReference<Map<String, dynamic>> _assignmentDoc(
+    AssignmentDayBinding b,
+  ) => _coaching(
+    b.trainerUid,
+    b.clientId,
+  ).collection('programAssignments').doc(b.assignmentId);
+
+  DocumentReference<Map<String, dynamic>> _bindingDoc(AssignmentDayBinding b) =>
+      _assignmentDoc(b).collection('days').doc(b.dayId);
+
+  DocumentReference<Map<String, dynamic>> _grantDoc(AssignmentDayBinding b) =>
+      _coaching(
+        b.trainerUid,
+        b.clientId,
+      ).collection('assignedDayGrants').doc(b.workoutId);
+
+  Map<String, Object?> _bindingFields(AssignmentDayBinding b) => {
+    'schemaVersion': 1,
+    'trainerUid': b.trainerUid,
+    'clientId': b.clientId,
+    'assignmentId': b.assignmentId,
+    'dayId': b.dayId,
+    'workoutId': b.workoutId,
+  };
+
+  Timestamp _verifiedBinding(
+    DocumentSnapshot<Map<String, dynamic>> snap,
+    AssignmentDayBinding b,
+  ) {
+    final d = snap.data();
+    final fields = _bindingFields(b);
+    if (d == null ||
+        d.length != 7 ||
+        d['schemaVersion'] is! int ||
+        d['serverCreatedAt'] is! Timestamp ||
+        fields.entries.any((e) => d[e.key] != e.value)) {
+      throw const CloudPlanConflict();
+    }
+    return d['serverCreatedAt'] as Timestamp;
+  }
+
+  @override
+  Future<bool> canPublishPlanDays(String trainerUid, void Function() check) =>
+      _call(() async {
+        final snap = await _linkGet(
+          _firestore.collection('syncAccess').doc(trainerUid),
+          trainerUid,
+          check,
+        );
+        final d = snap.data();
+        return d?['enabled'] == true &&
+            d?['planSync'] == true &&
+            d?['linkedExecution'] == true &&
+            d?['trainerRoster'] == true &&
+            d?['coachingWorkspace'] == true;
+      });
+
+  @override
+  Future<void> publishPlanDays(
+    AssignedProgram assignment,
+    void Function() check,
+  ) async {
+    final uid = assignment.trainerUid;
+    if (!await canPublishPlanDays(uid, check)) throw const CloudPlanDisabled();
+    // Validate every ID before writing a single pair. Never regenerate legacy
+    // or malformed reserved IDs. Each transaction has only two writes, and
+    // can safely resume at the next missing pair after a network interruption.
+    final bindings = [
+      for (final day in assignment.program.days)
+        assignmentDayBinding(assignment, day.id),
+    ];
+    final scope = PlanScope(
+      uid,
+      PlanCollection.assignment,
+      clientId: assignment.clientId,
+    );
+    final expected = canonicalPlanPayload(
+      scope,
+      assignment.id,
+      jsonEncode(assignment.toMap()),
+    );
+    await _call(() async {
+      final existing = await _linkGet(
+        _assignmentDoc(bindings.first),
+        uid,
+        check,
+      );
+      if (_readPlan(scope, existing).payload != expected)
+        throw const CloudPlanConflict();
+    });
+    for (final b in bindings) {
+      await _call(() async {
+        await _firestore.runTransaction((tx) async {
+          _linkCheck(uid, check);
+          final forward = await tx.get(_bindingDoc(b));
+          _linkCheck(uid, check);
+          final reverse = await tx.get(_grantDoc(b));
+          _linkCheck(uid, check);
+          if (forward.exists || reverse.exists) {
+            if (!forward.exists ||
+                !reverse.exists ||
+                _verifiedBinding(forward, b) != _verifiedBinding(reverse, b)) {
+              throw const CloudPlanConflict();
+            }
+            return;
+          }
+          final d = {
+            ..._bindingFields(b),
+            'serverCreatedAt': FieldValue.serverTimestamp(),
+          };
+          tx.set(_bindingDoc(b), d);
+          tx.set(_grantDoc(b), d);
+        }, timeout: _deadline);
+        _linkCheck(uid, check);
+      });
+    }
+  }
+
+  Future<bool> _currentMember(
+    String uid,
+    CoachingMembership member,
+    void Function() check,
+  ) async {
+    final receipt = _readMembership(
+      await _linkGet(_memberships(uid).doc(member.token), uid, check),
+      uid,
+    );
+    if (receipt.trainerUid != member.trainerUid ||
+        receipt.clientId != member.clientId ||
+        receipt.linkedAt != member.linkedAt ||
+        receipt.clientUid != member.clientUid) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    return _membershipState(uid, member, check);
+  }
+
+  DocumentReference<Map<String, dynamic>> _consentDoc(CoachingMembership m) =>
+      _coaching(
+        m.trainerUid,
+        m.clientId,
+      ).collection('executionConsents').doc(m.token);
+
+  bool _consentEnabled(
+    DocumentSnapshot<Map<String, dynamic>> snap,
+    CoachingMembership m,
+  ) {
+    if (!snap.exists) return false;
+    final d = snap.data()!;
+    if (d.length != 8 ||
+        d['schemaVersion'] is! int ||
+        d['schemaVersion'] != 1 ||
+        d['trainerUid'] != m.trainerUid ||
+        d['clientId'] != m.clientId ||
+        d['clientUid'] != m.clientUid ||
+        d['inviteId'] != m.token ||
+        d['enabled'] is! bool ||
+        d['createdAt'] is! Timestamp ||
+        d['updatedAt'] is! Timestamp) {
+      throw const FormatException('Invalid linked execution consent');
+    }
+    return d['enabled'] as bool;
+  }
+
+  @override
+  Future<LinkedPlanAccess> linkedPlanAccess(
+    String clientUid,
+    CoachingMembership membership,
+    void Function() check,
+  ) => _call(() async {
+    final revoked = await _currentMember(clientUid, membership, check);
+    final gate = await _linkGet(
+      _firestore.collection('syncAccess').doc(clientUid),
+      clientUid,
+      check,
+    );
+    if (gate.data()?['enabled'] != true)
+      throw const BackendFailure(BackendFailureKind.access);
+    final consent = await _linkGet(_consentDoc(membership), clientUid, check);
+    return (
+      available: !revoked && gate.data()?['linkedExecution'] == true,
+      consented: _consentEnabled(consent, membership),
+      revoked: revoked,
+    );
+  });
+
+  @override
+  Future<void> setLinkedPlanConsent(
+    String clientUid,
+    CoachingMembership membership,
+    bool enabled,
+    void Function() check,
+  ) => _call(() async {
+    final current = await linkedPlanAccess(clientUid, membership, check);
+    if (enabled && !current.available)
+      throw const BackendFailure(BackendFailureKind.access);
+    final target = _consentDoc(membership);
+    await _firestore.runTransaction((tx) async {
+      _linkCheck(clientUid, check);
+      final old = await tx.get(target);
+      _linkCheck(clientUid, check);
+      if (_consentEnabled(old, membership) == enabled) return;
+      if (old.exists) {
+        tx.update(target, {
+          'enabled': enabled,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      } else {
+        tx.set(target, {
+          'schemaVersion': 1,
+          'trainerUid': membership.trainerUid,
+          'clientId': membership.clientId,
+          'inviteId': membership.token,
+          'clientUid': clientUid,
+          'enabled': true,
+          'createdAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
+    }, timeout: _deadline);
+    _linkCheck(clientUid, check);
+    final verified = await linkedPlanAccess(clientUid, membership, check);
+    if (verified.consented != enabled || (enabled && !verified.available))
+      throw const BackendFailure(BackendFailureKind.access);
+  });
+
+  AssignedProgram _linkedAssignment(
+    PlanScope scope,
+    DocumentSnapshot<Map<String, dynamic>> row,
+  ) => AssignedProgram.fromMap(
+    jsonDecode(_readPlan(scope, row).payload) as Map<String, Object?>,
+  );
+
+  @override
+  Future<List<AssignedProgram>> readLinkedPrograms(
+    String clientUid,
+    CoachingMembership membership,
+    void Function() check,
+  ) => _call(() async {
+    final access = await linkedPlanAccess(clientUid, membership, check);
+    if (!access.available || !access.consented)
+      throw const BackendFailure(BackendFailureKind.access);
+    final scope = PlanScope(
+      membership.trainerUid,
+      PlanCollection.assignment,
+      clientId: membership.clientId,
+    );
+    final rows = <AssignedProgram>[];
+    DocumentSnapshot<Map<String, dynamic>>? cursor;
+    while (true) {
+      _linkCheck(clientUid, check);
+      var query = _plans(scope).orderBy(FieldPath.documentId).limit(_pageSize);
+      if (cursor != null) query = query.startAfterDocument(cursor);
+      final page = await query.get(_server);
+      _linkCheck(clientUid, check);
+      if (page.metadata.isFromCache || page.metadata.hasPendingWrites)
+        throw const BackendFailure(BackendFailureKind.network);
+      rows.addAll(page.docs.map((row) => _linkedAssignment(scope, row)));
+      if (rows.length > maxPlanRows)
+        throw const FormatException('Too many linked assignments');
+      if (page.docs.length < _pageSize) break;
+      cursor = page.docs.last;
+    }
+    final finalAccess = await linkedPlanAccess(clientUid, membership, check);
+    if (!finalAccess.available || !finalAccess.consented)
+      throw const BackendFailure(BackendFailureKind.access);
+    return List.unmodifiable(rows);
+  });
+
+  @override
+  Future<AssignmentDayBinding> verifyLinkedDay(
+    String clientUid,
+    CoachingMembership membership,
+    AssignedProgram assignment,
+    String dayId,
+    void Function() check,
+  ) => _call(() async {
+    final access = await linkedPlanAccess(clientUid, membership, check);
+    if (!access.available ||
+        !access.consented ||
+        assignment.trainerUid != membership.trainerUid ||
+        assignment.clientId != membership.clientId) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    final b = assignmentDayBinding(assignment, dayId);
+    final scope = PlanScope(
+      membership.trainerUid,
+      PlanCollection.assignment,
+      clientId: membership.clientId,
+    );
+    final expected = canonicalPlanPayload(
+      scope,
+      assignment.id,
+      jsonEncode(assignment.toMap()),
+    );
+    final server = await _linkGet(_assignmentDoc(b), clientUid, check);
+    if (_readPlan(scope, server).payload != expected)
+      throw const CloudPlanConflict();
+    final forward = await _linkGet(_bindingDoc(b), clientUid, check);
+    final reverse = await _linkGet(_grantDoc(b), clientUid, check);
+    if (_verifiedBinding(forward, b) != _verifiedBinding(reverse, b))
+      throw const CloudPlanConflict();
+    final finalAccess = await linkedPlanAccess(clientUid, membership, check);
+    if (!finalAccess.available || !finalAccess.consented)
+      throw const BackendFailure(BackendFailureKind.access);
+    return b;
+  });
 
   @override
   Future<CoachingMembership> claimInvitation(
