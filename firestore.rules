@@ -648,7 +648,7 @@ service cloud.firestore {
         && d.assignmentId is string && d.assignmentId.matches('^[0-9a-f]{32}$')
         && d.dayId is string && d.dayId.matches('^[0-9a-f]{32}$')
         && validLinkedContent(d.actual,uid,sessionId)
-        && d.completedAtMs == d.actual.completedAtMs
+        && d.completedAtMs is int && d.completedAtMs == d.actual.completedAtMs
         && d.serverCreatedAt == request.time
         && linkedResultAuthorization(d,uid,clientId,sessionId)
         && proofIdValid(d.validationId) && proofMatchesActual(d,sessionId);

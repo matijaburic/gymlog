@@ -1,6 +1,7 @@
 import { after, before, test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
+import { createMockUserToken } from '@firebase/util';
 import {
   assertFails,
   assertSucceeds,
@@ -945,6 +946,33 @@ test('linked execution requires current consent, reciprocal immutable bindings a
   async function withProof(db,result) {
     return {...result,validationId:await prove(db,result.id,result.actual)};
   }
+  // The JavaScript SDK serializes an integral JS Number as integerValue.
+  // Exercise the real Firestore Rules with explicit REST doubleValue instead.
+  // The test token and endpoint are strictly limited to the local emulator.
+  const restValue = value => {
+    if (value === null) return {nullValue:null};
+    if (typeof value === 'string') return {stringValue:value};
+    if (typeof value === 'boolean') return {booleanValue:value};
+    if (typeof value === 'number') return Number.isInteger(value)
+      ? {integerValue:String(value)} : {doubleValue:value};
+    if (Array.isArray(value)) return {arrayValue:{values:value.map(restValue)}};
+    return {mapValue:{fields:Object.fromEntries(Object.entries(value).map(([k,v])=>[k,restValue(v)]))}};
+  };
+  async function explicitTimestampWrite(result, outerTimestamp) {
+    const host=process.env.FIRESTORE_EMULATOR_HOST;
+    const endpoint=new URL('http://'+host);
+    assert.ok(['127.0.0.1','localhost','[::1]'].includes(endpoint.hostname));
+    assert.equal(projectId,'demo-gymlog');
+    const {serverCreatedAt,...data}=result;
+    const fields=restValue(data).mapValue.fields;
+    fields.completedAtMs=outerTimestamp;
+    const name='projects/'+projectId+'/databases/(default)/documents/'+history(b,result.id).path;
+    const token=createMockUserToken({sub:'B',email:'B@example.test',email_verified:true},projectId);
+    return fetch(endpoint.origin+'/v1/projects/'+projectId+'/databases/(default)/documents:commit',{
+      method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+      body:JSON.stringify({writes:[{update:{name,fields},updateTransforms:[{fieldPath:'serverCreatedAt',setToServerValue:'REQUEST_TIME'}]}]}),
+    });
+  }
   const gate = (db,owner) => doc(db,'syncAccess',owner);
   const record = (d = day,w = wid,id = aid) => ({schemaVersion:1,trainerUid:'A',clientId:cid,
     assignmentId:id,dayId:d,workoutId:w,serverCreatedAt:now()});
@@ -1048,7 +1076,12 @@ test('linked execution requires current consent, reciprocal immutable bindings a
     await assertFails(deleteDoc(proofRef(a,wid,valid.validationId)));
     await assertSucceeds(getDocs(query(proofRef(b,wid,valid.validationId).parent,limit(50))));
 
-    await assertSucceeds(setDoc(history(b),valid));
+    const malformedTimestamp=await explicitTimestampWrite(valid,{doubleValue:valid.completedAtMs});
+    assert.equal(malformedTimestamp.status,403,'outer integral-valued double MUST NOT reserve the ID');
+    assert.equal((await malformedTimestamp.json()).error.status,'PERMISSION_DENIED');
+    const acceptedTimestamp=await explicitTimestampWrite(valid,{integerValue:String(valid.completedAtMs)});
+    assert.equal(acceptedTimestamp.status,200,'same authenticated proven integer result must succeed');
+    await acceptedTimestamp.json();
     const confirmed=(await getDoc(history(a))).data();
     assert.equal(confirmed.schemaVersion,6);
     assert.equal(confirmed.recordedByUid,'B');
