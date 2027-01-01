@@ -3,11 +3,13 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../sync/account_controller.dart';
+import '../sync/workout_sync.dart';
 import '../trainer/trainer_panel.dart';
 import '../workout/storage/workout_store.dart';
 import '../workout/workout_controller.dart';
 import '../workout/workout_repository.dart';
 import 'training_program.dart';
+import 'plan_sync.dart';
 
 String programsKey(String environment, String project, String trainerUid) =>
     'programs-v1:${accountStorageKey(environment, project, trainerUid)}';
@@ -53,21 +55,56 @@ final programStoreProvider = Provider.autoDispose
 
       check();
       final factory = ref.read(scopedStoreFactoryProvider);
+      final libraryKey = programsKey(
+        backend!.environment,
+        backend.project,
+        uid!,
+      );
+      final clientKey = subject == null
+          ? null
+          : assignmentsKey(
+              backend.environment,
+              backend.project,
+              uid,
+              subject.clientId,
+            );
+      final library = factory(libraryKey);
+      final client = clientKey == null ? null : factory(clientKey);
+      final source = backend.accounts;
       return ProgramStore(
-        factory(programsKey(backend!.environment, backend.project, uid!)),
-        subject == null
-            ? null
-            : factory(
-                assignmentsKey(
-                  backend.environment,
-                  backend.project,
-                  uid,
-                  subject.clientId,
-                ),
-              ),
+        library,
+        client,
         trainerUid: uid,
         clientId: subject?.clientId,
         check: check,
+        librarySync: source is PlanCloudSource
+            ? PlanSync(
+                library,
+                factory(planMirrorKey(libraryKey)),
+                PlanScope(uid, PlanCollection.program),
+                source as PlanCloudSource,
+                check,
+                canAttempt: () =>
+                    ref.read(accountProvider).status ==
+                    AccountStatus.authorized,
+              )
+            : null,
+        clientSync: source is PlanCloudSource && client != null
+            ? PlanSync(
+                client,
+                factory(planMirrorKey(clientKey!)),
+                PlanScope(
+                  uid,
+                  PlanCollection.assignment,
+                  clientId: subject!.clientId,
+                ),
+                source as PlanCloudSource,
+                check,
+                canAttempt: () =>
+                    ref.read(accountProvider).status ==
+                    AccountStatus.authorized,
+              )
+            : null,
       );
     });
 
@@ -77,6 +114,19 @@ final programLibraryProvider = FutureProvider.autoDispose
       WorkoutAccess
     >((ref, access) async {
       final store = ref.watch(programStoreProvider(access));
+      if (store.librarySync != null) {
+        ref.listen(syncViewProvider, (previous, next) {
+          final before = previous?.asData?.value;
+          final after = next.asData?.value;
+          if (before?.running == true &&
+              after != null &&
+              !after.running &&
+              after.failure == null &&
+              identical(after.access, access)) {
+            ref.invalidateSelf();
+          }
+        });
+      }
       return (
         programs: await store.programs(),
         assigned: await store.assignments(),
@@ -90,7 +140,15 @@ class ProgramStore {
     required this.trainerUid,
     required this.clientId,
     required this.check,
+    this.librarySync,
+    this.clientSync,
   });
+  final PlanSync? librarySync;
+  final PlanSync? clientSync;
+  PlanSyncOutcome get libraryOutcome =>
+      librarySync?.outcome ?? PlanSyncOutcome.localOnly;
+  PlanSyncOutcome get clientOutcome =>
+      clientSync?.outcome ?? PlanSyncOutcome.localOnly;
   final SyncWorkoutStore library;
   final SyncWorkoutStore? client;
   final String trainerUid;
@@ -108,6 +166,8 @@ class ProgramStore {
 
   Future<List<TrainingProgram>> programs() async {
     check();
+    await librarySync?.reconcile();
+    check();
     final rows = await library.readRecords();
     check();
     final result = <TrainingProgram>[];
@@ -124,6 +184,8 @@ class ProgramStore {
   Future<List<AssignedProgram>> assignments() async {
     check();
     if (client == null) return const [];
+    await clientSync?.reconcile();
+    check();
     final rows = await client!.readRecords();
     check();
     final result = <AssignedProgram>[];

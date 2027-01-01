@@ -821,3 +821,72 @@ test('custom catalog is owner-only, default-off, bounded and immutable', async (
   await setAdmission('A', true);
   await assertFails(getDoc(own));
 });
+
+test('plan sync is default-off, owner-scoped, bounded CAS; assignments immutable and linked client access denied', async () => {
+  const a = clients.A, b = clients.B;
+  const pid = '91'.repeat(16), cid = '92'.repeat(16), aid = '93'.repeat(16);
+  const template = (db, uid) => doc(db, 'users', uid, 'workoutTemplates', pid);
+  const role = (db, uid) => doc(db, 'trainerProfiles', uid);
+  const program = (db, uid) => doc(role(db, uid), 'trainingPrograms', pid);
+  const roster = (db, uid) => doc(role(db, uid), 'clients', cid);
+  const subject = (db, uid) => doc(role(db, uid), 'coachingSubjects', cid);
+  const assignment = (db, uid) => doc(subject(db, uid), 'programAssignments', aid);
+  const plan = (uid, kind, id = pid, revision = 1, payload = '{"synthetic":true}') =>
+    ({schemaVersion:1,ownerUid:uid,kind,id,revision,payload,serverUpdatedAt:serverTimestamp()});
+  const gate = async (enabled, planEnabled, coaching = true) => env.withSecurityRulesDisabled(async admin => {
+    await setDoc(doc(admin.firestore(),'syncAccess','A'), {enabled, planSync:planEnabled,
+      trainerRoster:true,coachingWorkspace:coaching,coachingLink:true});
+  });
+  try {
+    await gate(true, false);
+    await assertFails(setDoc(template(a,'A'), plan('A','template')));
+    await assertFails(getDoc(template(a,'A')));
+    await gate(true,true);
+    await assertSucceeds(setDoc(template(a,'A'), plan('A','template')));
+    await assertSucceeds(getDoc(template(a,'A')));
+    await assertFails(getDoc(template(b,'A')));
+    await assertFails(setDoc(template(b,'A'), plan('A','template',pid,2)));
+    await assertFails(setDoc(template(a,'A'),plan('B','template',pid,2)));
+    await assertFails(setDoc(template(a,'A'),plan('A','program',pid,2)));
+    await assertFails(setDoc(template(a,'A'),plan('A','template',pid,3)));
+    await assertFails(setDoc(template(a,'A'),plan('A','template',pid,2,'x'.repeat(180001))));
+    await assertFails(setDoc(template(a,'A'),{...plan('A','template',pid,2),extra:true}));
+    await assertSucceeds(setDoc(template(a,'A'),plan('A','template',pid,2,'{"archived":true}')));
+    await assertFails(setDoc(template(a,'A'),plan('A','template',pid,2)));
+    await assertFails(deleteDoc(template(a,'A')));
+    await assertFails(getDocs(collection(a,'users','A','workoutTemplates')));
+    await assertSucceeds(getDocs(query(collection(a,'users','A','workoutTemplates'),limit(50))));
+    await assertFails(getDocs(query(collectionGroup(a,'workoutTemplates'),limit(50))));
+    await assertFails(setDoc(program(a,'A'),plan('A','program')));
+    await assertSucceeds(setDoc(role(a,'A'),{schemaVersion:1,ownerUid:'A',role:'trainer',createdAt:serverTimestamp()}));
+    await assertSucceeds(setDoc(program(a,'A'),plan('A','program')));
+    await assertSucceeds(setDoc(program(a,'A'),plan('A','program',pid,2)));
+    await assertFails(getDoc(program(b,'A')));
+    await assertFails(setDoc(assignment(a,'A'),plan('A','assignment',aid)));
+    await assertSucceeds(setDoc(roster(a,'A'),{schemaVersion:1,trainerUid:'A',id:cid,name:'Synthetic plan client',contact:null,notes:null,archived:false,revision:0,createdAt:serverTimestamp(),updatedAt:serverTimestamp()}));
+    await assertSucceeds(setDoc(subject(a,'A'),{schemaVersion:1,trainerUid:'A',clientId:cid,state:'unlinked',linkedUid:null,createdAt:serverTimestamp()}));
+    await assertSucceeds(setDoc(assignment(a,'A'),plan('A','assignment',aid)));
+    await assertSucceeds(getDoc(assignment(a,'A')));
+    await assertFails(setDoc(assignment(a,'A'),plan('A','assignment',aid,2)));
+    await assertFails(deleteDoc(assignment(a,'A')));
+    await assertFails(getDoc(assignment(b,'A')));
+    // Seed a legal linked ACL directly as synthetic admin fixture, never
+    // grant linked client plan reads or writes until Phase 8C.
+    await env.withSecurityRulesDisabled(async admin => {
+      const adb = admin.firestore();
+      await setDoc(doc(adb,'syncAccess','B'),{enabled:true,planSync:true,coachingLink:true});
+      await setDoc(subject(adb,'A'),{schemaVersion:2,trainerUid:'A',clientId:cid,
+        state:'linked',linkedUid:'B',inviteId:'94'.repeat(16),createdAt:serverTimestamp(),
+        linkedAt:serverTimestamp(),revokedAt:null});
+    });
+    await assertSucceeds(getDoc(assignment(a,'A')));
+    await assertFails(getDoc(assignment(b,'A')));
+    await assertFails(setDoc(assignment(b,'A'),plan('B','assignment',aid,2)));
+    await gate(true,true,false);
+    await assertFails(getDoc(assignment(a,'A')));
+    await assertSucceeds(getDoc(template(a,'A')));
+    await gate(false,true);
+    await assertFails(getDoc(template(a,'A')));
+    await assertFails(getDoc(program(a,'A')));
+  } finally { await env.clearFirestore(); }
+});

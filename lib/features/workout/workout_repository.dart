@@ -13,6 +13,7 @@ import 'workout_session.dart';
 
 typedef AssignedHistorySnapshot = ({
   Set<String> occupiedIds,
+  Set<String> pendingIds,
   List<WorkoutSession> completed,
 });
 
@@ -85,6 +86,15 @@ class LocalWorkoutRepository implements WorkoutRepository {
     final rows = await store.readRecords();
     return (
       occupiedIds: Set.unmodifiable(rows.keys),
+      pendingIds: Set.unmodifiable(
+        rows.entries
+            .where(
+              (e) =>
+                  e.value.state == WorkoutSyncState.pending ||
+                  e.value.state == WorkoutSyncState.editPending,
+            )
+            .map((e) => e.key),
+      ),
       completed: await _loadHistory(
         forPrefill: true,
         snapshot: {

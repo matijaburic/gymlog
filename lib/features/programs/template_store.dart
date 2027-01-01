@@ -3,9 +3,11 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../sync/account_controller.dart';
+import '../sync/workout_sync.dart';
 import '../workout/storage/workout_store.dart';
 import '../workout/workout_controller.dart';
 import 'workout_template.dart';
+import 'plan_sync.dart';
 
 String templateStorageKey(String? environment, String? project, String? uid) {
   if (uid == null) return 'templates-v1:local-only';
@@ -36,21 +38,54 @@ final templateStoreProvider = Provider.autoDispose
 
       check();
       final backend = bootstrap.backend;
-      final store = ref.read(scopedStoreFactoryProvider)(
-        templateStorageKey(backend?.environment, backend?.project, access?.uid),
+      final factory = ref.read(scopedStoreFactoryProvider);
+      final key = templateStorageKey(
+        backend?.environment,
+        backend?.project,
+        access?.uid,
       );
-      return TemplateStore(store, check);
+      final store = factory(key);
+      final source = backend?.accounts;
+      final uid = access?.uid;
+      final sync = uid != null && source is PlanCloudSource
+          ? PlanSync(
+              store,
+              factory(planMirrorKey(key)),
+              PlanScope(uid, PlanCollection.template),
+              source as PlanCloudSource,
+              check,
+              canAttempt: () =>
+                  ref.read(accountProvider).status == AccountStatus.authorized,
+            )
+          : null;
+      return TemplateStore(store, check, sync: sync);
     });
 
 final templatesProvider = FutureProvider.autoDispose
     .family<List<WorkoutTemplate>, WorkoutAccess?>((ref, access) async {
-      return ref.watch(templateStoreProvider(access)).read();
+      final store = ref.watch(templateStoreProvider(access));
+      if (store.sync != null) {
+        ref.listen(syncViewProvider, (previous, next) {
+          final before = previous?.asData?.value;
+          final after = next.asData?.value;
+          if (before?.running == true &&
+              after != null &&
+              !after.running &&
+              after.failure == null &&
+              identical(after.access, access)) {
+            ref.invalidateSelf();
+          }
+        });
+      }
+      return store.read();
     });
 
-/// A separate local-only namespace reuses the native/IndexedDB atomic CAS
-/// storage without adding template data to workout history or Firestore.
+/// The original local namespace remains the draft-independent library.
+/// An optional actor-bound sync mirrors plans without touching actual history.
 class TemplateStore {
-  TemplateStore(this.store, this.check);
+  TemplateStore(this.store, this.check, {this.sync});
+  final PlanSync? sync;
+  PlanSyncOutcome get syncOutcome => sync?.outcome ?? PlanSyncOutcome.localOnly;
   final SyncWorkoutStore store;
   final void Function() check;
 
@@ -68,6 +103,8 @@ class TemplateStore {
   }
 
   Future<List<WorkoutTemplate>> read() async {
+    check();
+    await sync?.reconcile();
     check();
     final rows = await store.readRecords();
     check();

@@ -3,6 +3,9 @@
   "fieldOverrides": [
     { "collectionGroup": "workouts", "fieldPath": "exercises", "indexes": [] },
     { "collectionGroup": "workouts", "fieldPath": "notes", "indexes": [] },
-    { "collectionGroup": "healthRecords", "fieldPath": "notes", "indexes": [] }
+    { "collectionGroup": "healthRecords", "fieldPath": "notes", "indexes": [] },
+    { "collectionGroup": "workoutTemplates", "fieldPath": "payload", "indexes": [] },
+    { "collectionGroup": "trainingPrograms", "fieldPath": "payload", "indexes": [] },
+    { "collectionGroup": "programAssignments", "fieldPath": "payload", "indexes": [] }
   ]
 }

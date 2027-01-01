@@ -17,6 +17,7 @@ import '../trainer/coaching_subject.dart';
 import '../trainer/coaching_link.dart';
 import '../workout/workout_repository.dart' show newWorkoutId;
 import '../profile/registration_role.dart';
+import '../programs/plan_sync.dart';
 import 'sync_backend.dart';
 import 'workout_wire.dart';
 
@@ -127,7 +128,8 @@ class _FirebaseAccounts
         CoachingWorkspaceSource,
         AccountRegistrationSource,
         CoachingLinkSource,
-        CustomCatalogSource {
+        CustomCatalogSource,
+        PlanCloudSource {
   _FirebaseAccounts(this._auth, this._firestore);
 
   final FirebaseAuth _auth;
@@ -223,6 +225,147 @@ class _FirebaseAccounts
     }
     return decodeCustomExercise(data, snapshot.id);
   }
+
+  CollectionReference<Map<String, dynamic>> _plans(PlanScope scope) =>
+      switch (scope.kind) {
+        PlanCollection.template =>
+          _firestore
+              .collection('users')
+              .doc(scope.ownerUid)
+              .collection('workoutTemplates'),
+        PlanCollection.program => _trainer(
+          scope.ownerUid,
+        ).collection('trainingPrograms'),
+        PlanCollection.assignment =>
+          _trainer(scope.ownerUid)
+              .collection('coachingSubjects')
+              .doc(scope.clientId!)
+              .collection('programAssignments'),
+      };
+
+  CloudPlan _readPlan(
+    PlanScope scope,
+    DocumentSnapshot<Map<String, dynamic>> document,
+  ) {
+    final data = document.data();
+    if (data == null ||
+        data.length != 7 ||
+        data['schemaVersion'] is! int ||
+        data['schemaVersion'] != 1 ||
+        data['ownerUid'] != scope.ownerUid ||
+        data['kind'] != scope.kind.name ||
+        data['id'] != document.id ||
+        data['revision'] is! int ||
+        data['payload'] is! String ||
+        data['serverUpdatedAt'] is! Timestamp) {
+      throw const FormatException('Invalid cloud plan envelope');
+    }
+    return checkedCloudPlan(scope, (
+      id: document.id,
+      revision: data['revision'] as int,
+      payload: data['payload'] as String,
+    ));
+  }
+
+  @override
+  Future<List<CloudPlan>?> readPlans(PlanScope scope, void Function() check) =>
+      _call(() async {
+        check();
+        _user(scope.ownerUid);
+        final gate = await _firestore
+            .collection('syncAccess')
+            .doc(scope.ownerUid)
+            .get(_server);
+        check();
+        _user(scope.ownerUid);
+        if (gate.metadata.isFromCache || gate.metadata.hasPendingWrites) {
+          throw const BackendFailure(BackendFailureKind.network);
+        }
+        if (gate.data()?['enabled'] != true) {
+          throw const BackendFailure(BackendFailureKind.access);
+        }
+        if (gate.data()?['planSync'] != true) return null;
+        final result = <CloudPlan>[];
+        DocumentSnapshot<Map<String, dynamic>>? cursor;
+        while (true) {
+          check();
+          _user(scope.ownerUid);
+          var query = _plans(scope)
+              .orderBy(FieldPath.documentId)
+              .limit(_pageSize);
+          if (cursor != null) query = query.startAfterDocument(cursor);
+          final page = await query.get(_server);
+          check();
+          _user(scope.ownerUid);
+          if (page.metadata.isFromCache || page.metadata.hasPendingWrites) {
+            throw const BackendFailure(BackendFailureKind.network);
+          }
+          result.addAll(page.docs.map((doc) => _readPlan(scope, doc)));
+          if (result.length > maxPlanRows) {
+            throw const FormatException('Plan collection too large');
+          }
+          if (page.docs.length < _pageSize) break;
+          cursor = page.docs.last;
+        }
+        return List.unmodifiable(result);
+      });
+
+  @override
+  Future<CloudPlan> writePlan(
+    PlanScope scope, {
+    required CloudPlan? expected,
+    required String id,
+    required String payload,
+    required void Function() check,
+  }) => _call(() async {
+    check();
+    _user(scope.ownerUid);
+    final normalized = canonicalPlanPayload(scope, id, payload);
+    if (expected != null &&
+        (expected.id != id ||
+            expected.revision >= maxPlanRevision ||
+            scope.kind == PlanCollection.assignment)) {
+      throw const CloudPlanConflict();
+    }
+    final doc = _plans(scope).doc(id);
+    final next = (
+      id: id,
+      revision: (expected?.revision ?? 0) + 1,
+      payload: normalized,
+    );
+    final saved = await _firestore.runTransaction((transaction) async {
+      check();
+      _user(scope.ownerUid);
+      final gate = await transaction.get(
+        _firestore.collection('syncAccess').doc(scope.ownerUid),
+      );
+      check();
+      _user(scope.ownerUid);
+      if (gate.data()?['enabled'] != true || gate.data()?['planSync'] != true) {
+        throw const BackendFailure(BackendFailureKind.access);
+      }
+      final existing = await transaction.get(doc);
+      check();
+      _user(scope.ownerUid);
+      final current = existing.exists ? _readPlan(scope, existing) : null;
+      // Identical committed retry is safe even if its acknowledgment was lost.
+      if (current == next) return next;
+      if (current != expected) throw const CloudPlanConflict();
+      transaction.set(doc, {
+        'schemaVersion': 1,
+        'ownerUid': scope.ownerUid,
+        'kind': scope.kind.name,
+        'id': id,
+        'revision': next.revision,
+        'payload': next.payload,
+        'serverUpdatedAt': FieldValue.serverTimestamp(),
+      });
+      return next;
+    });
+    check();
+    _user(scope.ownerUid);
+    return saved;
+  });
 
   @override
   Future<List<Exercise>?> readCustomCatalog(
