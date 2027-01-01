@@ -510,3 +510,18 @@ drains survive linked editor retirement and block same-scope reopen until
 accepted inputs are safely written; explicit actor-only retry is available.
 The targeted synthetic browser acceptance includes the exact +18 linked
 reader's mixed paginated history. Production flags remain off.
+
+### Phase 8D — trainer feedback (#78 candidate)
+
+Create and revise one general comment and individual exercise comments
+against canonical completed client workouts without modifying actual
+measurements, assigned snapshots or personal history. Explicit
+trainerFeedback rollout capability, exact trainer/subject/workout/exercise
+scope, optimistic revision CAS and server-only read for linked clients
+(including retained history after revocation). Trainer can leave feedback
+for an unregistered client; linking the exact subject exposes its own
+comments. Offline workout logging remains available; feedback delivery
+requires server confirmation and keeps unsaved editor input on transient
+failure. Explicit access denial hides prior feedback and requires fresh
+authorization before another save. Web CAS conflicts retain their typed
+result across the transaction bridge. Tested separately from ETK and production.

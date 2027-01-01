@@ -1140,3 +1140,83 @@ test('linked execution requires current consent, reciprocal immutable bindings a
     assert.equal((await getDoc(history(b))).data().recordedByUid,'B');
   } finally { await env.clearFirestore(); }
 });
+
+test('trainer feedback is separate, revisioned, exact exercise scoped and read-only for linked client', async () => {
+  const a=clients.A,b=clients.B;
+  const cid='c1'.repeat(16),invite='c2'.repeat(16),wid='c3'.repeat(16),edited='c4'.repeat(16),v6id='c5'.repeat(16),other='c6'.repeat(16);
+  const role=db=>doc(db,'trainerProfiles','A'), roster=db=>doc(role(db),'clients',cid),
+    subject=db=>doc(role(db),'coachingSubjects',cid), session=(db,id=wid)=>doc(subject(db),'workouts',id);
+  const key=id=>id==null?'workout':'e-'+Buffer.from(id,'utf8').toString('base64url');
+  const feedback=(db,id=null,w=wid)=>doc(session(db,w),'trainerFeedback',key(id));
+  const now=serverTimestamp;
+  const comment=(id=null,w=wid,text='Synthetic feedback',updates={})=>({
+    schemaVersion:1,trainerUid:'A',clientId:cid,workoutId:w,exerciseId:id,
+    comment:text,revision:1,createdAt:now(),updatedAt:now(),...updates
+  });
+  const special='custom/čučanj';
+  try {
+    await env.withSecurityRulesDisabled(async admin=>{
+      const db=admin.firestore();
+      await setDoc(doc(db,'syncAccess','A'),{enabled:true,trainerRoster:true,coachingWorkspace:true,coachingLink:true,workoutDeletion:true});
+      await setDoc(doc(db,'syncAccess','B'),{enabled:true,coachingLink:true});
+      await setDoc(role(db),{schemaVersion:1,ownerUid:'A',role:'trainer',createdAt:now()});
+      await setDoc(roster(db),{schemaVersion:1,trainerUid:'A',id:cid,name:'Synthetic',contact:null,notes:null,
+        archived:false,revision:0,createdAt:now(),updatedAt:now()});
+      await setDoc(subject(db),{schemaVersion:2,trainerUid:'A',clientId:cid,state:'linked',linkedUid:'B',
+        inviteId:invite,createdAt:now(),linkedAt:now(),revokedAt:null});
+      const old=workout('A',wid);
+      await setDoc(session(db),{...old,exerciseIds:['bench-press',special],
+        exercises:[...old.exercises,{...old.exercises[0],exerciseId:special,exerciseName:'Čučanj'}]});
+      const {serverCreatedAt,...actual}=workout('A',edited);
+      await setDoc(session(db,edited),{schemaVersion:5,ownerUid:'A',id:edited,completedAtMs:actual.completedAtMs,
+        revision:1,original:actual,current:{...actual,exerciseIds:[special],exercises:[{...actual.exercises[0],exerciseId:special}]},
+        serverCreatedAt:now(),serverEditedAt:now()});
+      const {serverCreatedAt:discard,...clientActual}=workout('A',v6id);
+      await setDoc(session(db,v6id),{schemaVersion:6,ownerUid:'A',clientId:cid,id:v6id,completedAtMs:clientActual.completedAtMs,
+        recordedByUid:'B',recordedByRole:'client',assignmentId:'d1'.repeat(16),dayId:'d2'.repeat(16),
+        actual:clientActual,validationId:'d3'.repeat(16),serverCreatedAt:now()});
+    });
+    const before=(await getDoc(session(a))).data();
+    await assertFails(setDoc(feedback(a),comment()));
+    await assertFails(getDoc(feedback(a)));
+    await env.withSecurityRulesDisabled(async admin=>updateDoc(doc(admin.firestore(),'syncAccess','A'),{trainerFeedback:true}));
+    await assertFails(setDoc(feedback(a,'unknown'),comment('unknown')));
+    await assertFails(setDoc(feedback(a,null,other),comment(null,other)));
+    await assertFails(setDoc(feedback(a),comment(null,wid,'',{})));
+    await assertFails(setDoc(feedback(a),comment(null,wid,'x'.repeat(2001))));
+    await assertFails(setDoc(feedback(a),comment(null,wid,'Synthetic',{trainerUid:'B'})));
+    await assertFails(setDoc(feedback(a),comment(null,wid,'Synthetic',{clientId:other})));
+    await assertFails(setDoc(feedback(a),comment(null,wid,'Synthetic',{revision:2})));
+    await assertFails(setDoc(feedback(a),comment(null,wid,'Synthetic',{exerciseId:special})));
+    await assertSucceeds(setDoc(feedback(a),comment()));
+    await assertSucceeds(setDoc(feedback(a,special),comment(special)));
+    await assertFails(setDoc(feedback(a,'bench-press',edited),comment('bench-press',edited)));
+    await assertSucceeds(setDoc(feedback(a,special,edited),comment(special,edited)));
+    await assertSucceeds(setDoc(feedback(a,'bench-press',v6id),comment('bench-press',v6id)));
+    await assertFails(getDoc(feedback(b)));
+    await env.withSecurityRulesDisabled(async admin=>updateDoc(doc(admin.firestore(),'syncAccess','B'),{trainerFeedback:true}));
+    await assertSucceeds(getDoc(feedback(b)));
+    await assertSucceeds(getDocs(query(feedback(b).parent,limit(50))));
+    await assertFails(getDocs(feedback(b).parent));
+    await assertFails(getDoc(feedback(clients.unverified)));
+    await assertFails(getDoc(feedback(clients.unsigned)));
+    await assertFails(updateDoc(feedback(b),{comment:'Client write',revision:2,updatedAt:now()}));
+    await assertFails(setDoc(feedback(b,'bench-press'),comment('bench-press')));
+    await assertFails(deleteDoc(feedback(a)));
+    await assertFails(updateDoc(feedback(a),{comment:'stale',revision:1,updatedAt:now()}));
+    await assertFails(updateDoc(feedback(a),{comment:'skip',revision:3,updatedAt:now()}));
+    await assertFails(updateDoc(feedback(a),{comment:'identity',workoutId:other,revision:2,updatedAt:now()}));
+    await assertSucceeds(updateDoc(feedback(a),{comment:'Updated',revision:2,updatedAt:now()}));
+    await assertSucceeds(updateDoc(feedback(a),{comment:'',revision:3,updatedAt:now()}));
+    assert.deepEqual((await getDoc(session(a))).data(),before);
+    await assertSucceeds(setDoc(session(a,edited),{schemaVersion:4,ownerUid:'A',id:edited,completedAtMs:1710000000020,serverDeletedAt:now()}));
+    await assertFails(getDoc(feedback(a,special,edited)));
+    await assertFails(getDoc(feedback(b,special,edited)));
+    await assertFails(updateDoc(feedback(a,special,edited),{comment:'deleted',revision:2,updatedAt:now()}));
+    await assertSucceeds(updateDoc(subject(b),{state:'revoked',revokedAt:now()}));
+    await assertFails(getDoc(feedback(a)));
+    await assertFails(updateDoc(feedback(a),{comment:'revoked',revision:4,updatedAt:now()}));
+    await assertSucceeds(getDoc(feedback(b,special))); // history contract remains read-only after revoke
+    await assertFails(updateDoc(feedback(b,special),{comment:'client',revision:2,updatedAt:now()}));
+  } finally {await env.clearFirestore();}
+});

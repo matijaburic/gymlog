@@ -16,6 +16,7 @@ import '../health/health_sync.dart';
 import '../trainer/trainer_roster.dart';
 import '../trainer/coaching_subject.dart';
 import '../trainer/coaching_link.dart';
+import '../trainer/trainer_feedback.dart';
 import '../workout/workout_repository.dart' show newWorkoutId;
 import '../profile/registration_role.dart';
 import '../programs/plan_sync.dart';
@@ -136,7 +137,8 @@ class _FirebaseAccounts
         CustomCatalogSource,
         PlanCloudSource,
         LinkedProgramSource,
-        LinkedWorkoutSource {
+        LinkedWorkoutSource,
+        TrainerFeedbackSource {
   _FirebaseAccounts(this._auth, this._firestore);
 
   final FirebaseAuth _auth;
@@ -1468,6 +1470,255 @@ class _FirebaseAccounts
     }
   }, bounded: false);
 
+  DocumentReference<Map<String, dynamic>> _feedbackWorkoutDoc(
+    String trainerUid,
+    String clientId,
+    String workoutId,
+  ) {
+    if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(workoutId) ||
+        !RegExp(r'^[0-9a-f]{32}$').hasMatch(clientId)) {
+      throw const FormatException('Invalid feedback workout route');
+    }
+    return _coaching(
+      trainerUid,
+      clientId,
+    ).collection('workouts').doc(workoutId);
+  }
+
+  Future<bool> _feedbackGate(String actor, void Function() check) async {
+    final snap = await _linkGet(
+      _firestore.collection('syncAccess').doc(actor),
+      actor,
+      check,
+    );
+    if (snap.data()?['enabled'] != true) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    return snap.data()?['trainerFeedback'] == true;
+  }
+
+  TrainerFeedback _decodeFeedback(
+    DocumentSnapshot<Map<String, dynamic>> snap,
+    String trainerUid,
+    String clientId,
+    String workoutId,
+  ) {
+    final data = snap.data();
+    const keys = {
+      'schemaVersion',
+      'trainerUid',
+      'clientId',
+      'workoutId',
+      'exerciseId',
+      'comment',
+      'revision',
+      'createdAt',
+      'updatedAt',
+    };
+    if (data == null ||
+        data.length != keys.length ||
+        !data.keys.every(keys.contains) ||
+        data['schemaVersion'] is! int ||
+        data['schemaVersion'] != 1 ||
+        data['trainerUid'] != trainerUid ||
+        data['clientId'] != clientId ||
+        data['workoutId'] != workoutId ||
+        (data['exerciseId'] != null && data['exerciseId'] is! String) ||
+        data['comment'] is! String ||
+        data['revision'] is! int ||
+        data['createdAt'] is! Timestamp ||
+        data['updatedAt'] is! Timestamp) {
+      throw const FormatException('Invalid feedback record');
+    }
+    final row = TrainerFeedback(
+      trainerUid: trainerUid,
+      clientId: clientId,
+      workoutId: workoutId,
+      exerciseId: data['exerciseId'] as String?,
+      comment: data['comment'] as String,
+      revision: data['revision'] as int,
+      createdAt: (data['createdAt'] as Timestamp).toDate(),
+      updatedAt: (data['updatedAt'] as Timestamp).toDate(),
+    );
+    if (row.key != snap.id) throw const FormatException('Wrong feedback key');
+    return row;
+  }
+
+  WorkoutSession _feedbackSession(
+    DocumentSnapshot<Map<String, dynamic>> snap,
+    String trainerUid,
+  ) {
+    final current = _FirestoreWorkouts._decodeShared(snap, trainerUid);
+    if (current == null || current.completedAt == null) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    return current;
+  }
+
+  Future<FeedbackBundle> _readFeedbackBundle(
+    String actor,
+    String trainerUid,
+    String clientId,
+    String workoutId,
+    void Function() check,
+  ) async {
+    final doc = _feedbackWorkoutDoc(trainerUid, clientId, workoutId);
+    final current = _feedbackSession(
+      await _linkGet(doc, actor, check),
+      trainerUid,
+    );
+    final feedback = await _linkedRows(
+      doc.collection('trainerFeedback').orderBy(FieldPath.documentId),
+      actor,
+      check,
+    );
+    final entries = feedback
+        .map((row) => _decodeFeedback(row, trainerUid, clientId, workoutId))
+        .toList();
+    // Never return a stale expanded workout after a concurrent revision,
+    // tombstone, access change, or revoked capability during the read.
+    final after = _feedbackSession(
+      await _linkGet(doc, actor, check),
+      trainerUid,
+    );
+    if (!equivalentWorkouts(current, after) ||
+        !await _feedbackGate(actor, check)) {
+      throw const FeedbackConflict();
+    }
+    _linkCheck(actor, check);
+    return FeedbackBundle(after, entries);
+  }
+
+  @override
+  Future<FeedbackBundle?> readTrainerFeedback(
+    CoachingSubject subject,
+    String workoutId,
+    void Function() check,
+  ) => _call(() async {
+    final actor = subject.trainerUid;
+    if (!await _feedbackGate(actor, check)) return null;
+    return _readFeedbackBundle(
+      actor,
+      actor,
+      subject.clientId,
+      workoutId,
+      check,
+    );
+  });
+
+  @override
+  Future<FeedbackBundle?> readClientFeedback(
+    String clientUid,
+    CoachingMembership membership,
+    String workoutId,
+    void Function() check,
+  ) => _call(() async {
+    if (!await _feedbackGate(clientUid, check)) return null;
+    final revoked = await _currentMember(clientUid, membership, check);
+    final bundle = await _readFeedbackBundle(
+      clientUid,
+      membership.trainerUid,
+      membership.clientId,
+      workoutId,
+      check,
+    );
+    if (await _currentMember(clientUid, membership, check) != revoked) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    _linkCheck(clientUid, check);
+    return bundle;
+  });
+
+  @override
+  Future<TrainerFeedback> saveTrainerFeedback(
+    CoachingSubject subject,
+    String workoutId,
+    String? exerciseId,
+    String comment, {
+    required TrainerFeedback? expected,
+    required void Function() check,
+  }) => _call(() async {
+    final actor = subject.trainerUid;
+    if (!validFeedbackComment(comment) ||
+        (expected == null && comment.isEmpty)) {
+      throw const FormatException('Invalid feedback comment');
+    }
+    if (expected != null &&
+        (expected.trainerUid != actor ||
+            expected.clientId != subject.clientId ||
+            expected.workoutId != workoutId ||
+            expected.exerciseId != exerciseId)) {
+      throw const FeedbackConflict();
+    }
+    if (!await _feedbackGate(actor, check)) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    final workout = _feedbackWorkoutDoc(actor, subject.clientId, workoutId);
+    final doc = workout
+        .collection('trainerFeedback')
+        .doc(feedbackTargetKey(exerciseId));
+    final outcome = await _firestore.runTransaction((tx) async {
+      _linkCheck(actor, check);
+      final current = _FirestoreWorkouts._decodeShared(
+        await tx.get(workout),
+        actor,
+      );
+      if (current == null || current.completedAt == null) {
+        return _FeedbackWriteOutcome.denied;
+      }
+      if (exerciseId != null &&
+          !current.exercises.any((e) => e.exerciseId == exerciseId)) {
+        return _FeedbackWriteOutcome.conflict;
+      }
+      final snap = await tx.get(doc);
+      _linkCheck(actor, check);
+      final old = snap.exists
+          ? _decodeFeedback(snap, actor, subject.clientId, workoutId)
+          : null;
+      // The exact desired text already exists: a lost acknowledgement is
+      // harmless. Do not write an additional revision or replace other text.
+      if (old != null && old.comment == comment) {
+        return _FeedbackWriteOutcome.accepted;
+      }
+      if (expected == null
+          ? old != null
+          : old == null || !old.sameRevision(expected)) {
+        return _FeedbackWriteOutcome.conflict;
+      }
+      tx.set(doc, {
+        'schemaVersion': 1,
+        'trainerUid': actor,
+        'clientId': subject.clientId,
+        'workoutId': workoutId,
+        'exerciseId': exerciseId,
+        'comment': comment,
+        'revision': (old?.revision ?? 0) + 1,
+        'createdAt': old == null
+            ? FieldValue.serverTimestamp()
+            : snap.data()!['createdAt'],
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      return _FeedbackWriteOutcome.accepted;
+    }, timeout: _deadline);
+    _linkCheck(actor, check);
+    // Web transactions cross a JS boundary that erases Dart exception types.
+    // Return read-only outcomes from the callback and raise typed failures here.
+    if (outcome == _FeedbackWriteOutcome.denied) {
+      throw const BackendFailure(BackendFailureKind.access);
+    }
+    if (outcome == _FeedbackWriteOutcome.conflict) {
+      throw const FeedbackConflict();
+    }
+    final confirmed = _decodeFeedback(
+      await _linkGet(doc, actor, check),
+      actor,
+      subject.clientId,
+      workoutId,
+    );
+    if (confirmed.comment != comment) throw const FeedbackConflict();
+    return confirmed;
+  });
+
   @override
   Future<CoachingMembership> claimInvitation(
     String clientUid,
@@ -2081,6 +2332,8 @@ class _FirestoreWorkouts
     }
   }
 }
+
+enum _FeedbackWriteOutcome { accepted, conflict, denied }
 
 Future<T> _call<T>(Future<T> Function() action, {bool bounded = true}) async {
   try {

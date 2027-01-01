@@ -264,3 +264,33 @@ A second real Chrome test runs the exact APK +18 source against the same
 synthetic emulator session containing 50 newer v1–3 records, one v6 record
 and one older v1–3 record; it checks both pages, one unreadable v6 result,
 and no personal import. This remains a rollout condition until CI passes.
+
+## Phase 8D trainer feedback (#78 candidate)
+
+Feedback is a separate revisioned document under the exact coaching
+subject's completed workout, not an edit to the workout or plan. The
+stable target is "workout" or an exercise ID encoded as unpadded base64url,
+so arbitrary existing Unicode/custom IDs cannot select another route.
+The server verifies the target against the *current* actual exercise IDs
+(legacy v1–3, edited v5 current, or immutable v6 actual) and rejects
+tombstones. The trainer's authenticated UID is the author. A new
+default-off `trainerFeedback` capability gates trainer writes and
+client reads. The linked client can read only the exact existing shared
+history, including historical feedback after revocation under the
+established read-only contract; no new trainer writes after revocation,
+and no client writes. Unlinked trainer-owned client workspaces may receive
+feedback that becomes visible only if that specific client later links.
+
+A general comment and individual exercise comments can be saved or
+revised independently. Each update uses revision CAS, immutable identity
+and server-created/updated timestamps. The same desired text is idempotent
+after lost acknowledgement; a divergent stale revision is rejected, not
+silently overwritten. Clearing a comment creates an empty new revision
+without deleting training history. The trainer editor and client view load
+fresh data on demand, so opening the general history adds no feedback
+reads for collapsed workouts. Existing local training and offline recovery
+are unchanged. Feedback itself requires a confirmed connection and
+relationship; own unsaved input is retained in the active dialog after a
+transient network failure or revision conflict, but foreign feedback is
+never cached for offline display. Account/background retirement hides
+private values immediately. No production rollout or billing is included.
