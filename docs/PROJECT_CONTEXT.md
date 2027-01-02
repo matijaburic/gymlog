@@ -885,11 +885,25 @@ feedback and disable saving until renewed authorization; only the active
 actor’s unsaved changes are retained. The Web transaction returns a typed
 read-only CAS outcome, raising conflicts outside the JS callback boundary.
 
-### Explicitly share personal history with a linked trainer (#84 candidate)
+### Explicitly share personal history with a linked trainer (#84, shipped +20)
 
 Owner requested sharing imported personal workouts and a private/share choice
 for each new personal workout. Preserve one actual personal record, existing
 coaching records, current account isolation and free Spark. The user can also
 act as a trainer independently. See [sharing design](PERSONAL_WORKOUT_SHARING.md).
-The opt-in referenced history and default-off capability are a focused candidate,
-not a production rollout; independent review and owner approval remain required.
+The opt-in referenced history, default-off capability, independent review and
+synthetic Chrome acceptance passed; PR #85 merged and shipped as +20 on
+2027-01-02. Exact Firestore Rules and Web publication were verified, with the
+owner capability enabled only for the verified owner. Physical linked-trainer
+acceptance remains pending.
+
+### Active workout completion marks (#86 candidate)
+
+The workout editor has a reversible checkmark for each entered valid set or
+interval and a derived all/partial/none exercise indicator in the header.
+Marks follow stable set IDs, stay in the local draft (including offline
+recovery), and disappear on removal or invalid input. Blank slots cannot be
+marked. Both the compact row and expanded editor use the same draft state;
+completed-history edits omit the controls. Marks track workout progress only:
+existing finish validation, actual measurements, completed history, templates,
+assignment completion and the Firebase wire schema do not change.

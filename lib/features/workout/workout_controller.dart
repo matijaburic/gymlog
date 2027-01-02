@@ -493,6 +493,44 @@ class WorkoutController extends Notifier<WorkoutView> {
     await _queueSave();
   }, retry: () => replaceExercises(selectedIds));
 
+  /// These marks track the local workout in progress; they never synthesize
+  /// measurements or change the completed-workout serialization.
+  void toggleSetCompletion(String exerciseId, String setId) {
+    final draft = _draft;
+    if (!_canEdit || draft == null) return;
+    final exercise = draft.session.exercises
+        .where((entry) => entry.exerciseId == exerciseId)
+        .firstOrNull;
+    final set = exercise?.sets.where((set) => set.id == setId).firstOrNull;
+    if (set == null || draft.problemFor(set) != null) return;
+    final ids = {...draft.completedSetIds};
+    if (!ids.remove(setId)) ids.add(setId);
+    _draft = draft.withCompletedSetIds(ids);
+    unawaited(_queueSave());
+  }
+
+  void toggleExerciseCompletion(String exerciseId) {
+    final draft = _draft;
+    if (!_canEdit || draft == null) return;
+    final exercise = draft.session.exercises
+        .where((entry) => entry.exerciseId == exerciseId)
+        .firstOrNull;
+    if (exercise == null) return;
+    final eligible = exercise.sets
+        .where((set) => draft.problemFor(set) == null)
+        .map((set) => set.id)
+        .toSet();
+    if (eligible.isEmpty) return;
+    final ids = {...draft.completedSetIds};
+    if (ids.containsAll(eligible)) {
+      ids.removeAll(eligible);
+    } else {
+      ids.addAll(eligible);
+    }
+    _draft = draft.withCompletedSetIds(ids);
+    unawaited(_queueSave());
+  }
+
   void addSet(String exerciseId) {
     final draft = _draft;
     if (!_canEdit || draft == null) return;
@@ -762,6 +800,7 @@ class WorkoutController extends Notifier<WorkoutView> {
       inputs: draft.inputs,
       compactInputs: draft.compactInputs,
       plannedTemplate: draft.plannedTemplate,
+      completedSetIds: draft.completedSetIds,
     );
     unawaited(_queueSave());
   }

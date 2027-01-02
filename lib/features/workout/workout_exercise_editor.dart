@@ -32,6 +32,7 @@ class WorkoutExerciseEditor extends StatefulWidget {
     required this.controller,
     required this.onRemove,
     this.previousResult,
+    this.showCompletion = true,
   });
 
   final WorkoutExercise exercise;
@@ -41,6 +42,7 @@ class WorkoutExerciseEditor extends StatefulWidget {
   final WorkoutController controller;
   final VoidCallback? onRemove;
   final PreviousExerciseResult? previousResult;
+  final bool showCompletion;
 
   @override
   State<WorkoutExerciseEditor> createState() => _WorkoutExerciseEditorState();
@@ -98,6 +100,34 @@ class _WorkoutExerciseEditorState extends State<WorkoutExerciseEditor> {
         ),
       ),
     );
+    final completedCount = exercise.sets.where(draft.isSetCompleted).length;
+    final eligible = exercise.sets.any((set) => draft.problemFor(set) == null);
+    final completionValue = completedCount == 0
+        ? false
+        : completedCount == exercise.sets.length
+        ? true
+        : null;
+    final header = Row(
+      children: [
+        Expanded(child: toggle),
+        if (widget.showCompletion) ...[
+          Text(
+            '$completedCount/${exercise.sets.length}',
+            style: Theme.of(context).textTheme.labelSmall,
+          ),
+          _CompletionCheck(
+            label: 'Označi cijelu vježbu · $name',
+            value: completionValue,
+            tristate: true,
+            onChanged: view.writable && eligible
+                ? () => widget.controller.toggleExerciseCompletion(
+                    exercise.exerciseId,
+                  )
+                : null,
+          ),
+        ],
+      ],
+    );
     return Align(
       alignment: AlignmentDirectional.centerStart,
       child: ConstrainedBox(
@@ -115,7 +145,7 @@ class _WorkoutExerciseEditorState extends State<WorkoutExerciseEditor> {
               children: [
                 if (!_expanded && (compact != null || retained != null))
                   _CompactRow(
-                    toggle: toggle,
+                    toggle: header,
                     exercise: exercise,
                     profile: profile,
                     draft: draft,
@@ -123,18 +153,19 @@ class _WorkoutExerciseEditorState extends State<WorkoutExerciseEditor> {
                     retained: retained != null,
                     view: view,
                     controller: widget.controller,
+                    showCompletion: widget.showCompletion,
                   )
                 else
                   Row(
                     children: [
-                      Expanded(child: toggle),
+                      Expanded(child: header),
                       if (_expanded && widget.onRemove != null)
                         IconButton(
                           tooltip: 'Ukloni vježbu $name',
                           onPressed: view.writable ? widget.onRemove : null,
                           icon: const Icon(Icons.delete_outline),
                         )
-                      else
+                      else if (!widget.showCompletion)
                         Text('Serije: ${exercise.sets.length}'),
                     ],
                   ),
@@ -171,6 +202,9 @@ class _WorkoutExerciseEditorState extends State<WorkoutExerciseEditor> {
                       exerciseName: name,
                       writable: view.writable,
                       showValidation: view.showValidation,
+                      showCompletion: widget.showCompletion,
+                      onToggleCompletion: () => widget.controller
+                          .toggleSetCompletion(exercise.exerciseId, set.id),
                       onChanged: (field, text) => widget.controller.editSet(
                         exercise.exerciseId,
                         set.id,
@@ -226,6 +260,7 @@ class _CompactRow extends StatelessWidget {
     required this.retained,
     required this.view,
     required this.controller,
+    required this.showCompletion,
   });
 
   final Widget toggle;
@@ -236,6 +271,7 @@ class _CompactRow extends StatelessWidget {
   final bool retained;
   final WorkoutView view;
   final WorkoutController controller;
+  final bool showCompletion;
 
   @override
   Widget build(BuildContext context) {
@@ -253,53 +289,87 @@ class _CompactRow extends StatelessWidget {
       for (final text in repetitions)
         parseMeasurement(profile.primary, text).valid,
     ];
-    final fields = [
-      if (profile.sharedWeight && !retained)
-        _CompactField(
-          label: 'kg',
-          accessibleLabel: profile.carry
-              ? 'Ukupna težina (kg) · $name'
-              : 'Zajednička težina (kg) · $name',
-          value: input.weight,
-          valid: validWeight,
-          writable: view.writable,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          action: TextInputAction.next,
-          onChanged: (text) => controller.editCompact(
-            exercise.exerciseId,
-            text,
-            primary: profile.primary,
-            sharedWeight: profile.sharedWeight,
+    Widget withCheck(Widget field, int? index) {
+      if (!showCompletion) return field;
+      if (index == null) {
+        return Column(children: [field, const SizedBox(height: 48)]);
+      }
+      final set = sets[input.slots[index]];
+      return Column(
+        children: [
+          field,
+          _CompletionCheck(
+            label: 'Označi seriju ${index + 1} · $name',
+            value: set != null && draft.isSetCompleted(set),
+            onChanged:
+                view.writable && set != null && draft.problemFor(set) == null
+                ? () => controller.toggleSetCompletion(
+                    exercise.exerciseId,
+                    set.id,
+                  )
+                : null,
           ),
+        ],
+      );
+    }
+
+    final fields = <Widget>[
+      if (profile.sharedWeight && !retained)
+        withCheck(
+          _CompactField(
+            label: 'kg',
+            accessibleLabel: profile.carry
+                ? 'Ukupna težina (kg) · $name'
+                : 'Zajednička težina (kg) · $name',
+            value: input.weight,
+            valid: validWeight,
+            writable: view.writable,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            action: TextInputAction.next,
+            onChanged: (text) => controller.editCompact(
+              exercise.exerciseId,
+              text,
+              primary: profile.primary,
+              sharedWeight: profile.sharedWeight,
+            ),
+          ),
+          null,
         ),
       for (final (index, text) in repetitions.indexed)
-        _CompactField(
-          label: '${index + 1}',
-          accessibleLabel: profile.primary.seconds
-              ? 'Trajanje serije ${index + 1} (s) · $name'
-              : 'Ponavljanja serije ${index + 1} · $name',
-          value: text,
-          valid: validReps[index],
-          writable: view.writable,
-          keyboardType: profile.primary.seconds
-              ? TextInputType.datetime
-              : const TextInputType.numberWithOptions(decimal: true),
-          action: index == repetitions.length - 1
-              ? TextInputAction.done
-              : TextInputAction.next,
-          onChanged: (text) {
-            if (retained) {
-              controller.editRetainedDuration(exercise.exerciseId, index, text);
-            } else {
-              controller.editCompact(
-                exercise.exerciseId,
-                text,
-                repetitionIndex: index,
-                primary: profile.primary,
-                sharedWeight: profile.sharedWeight,
-              );
-            }
-          },
+        withCheck(
+          _CompactField(
+            label: '${index + 1}',
+            accessibleLabel: profile.primary.seconds
+                ? 'Trajanje serije ${index + 1} (s) · $name'
+                : 'Ponavljanja serije ${index + 1} · $name',
+            value: text,
+            valid: validReps[index],
+            writable: view.writable,
+            keyboardType: profile.primary.seconds
+                ? TextInputType.datetime
+                : const TextInputType.numberWithOptions(decimal: true),
+            action: index == repetitions.length - 1
+                ? TextInputAction.done
+                : TextInputAction.next,
+            onChanged: (text) {
+              if (retained) {
+                controller.editRetainedDuration(
+                  exercise.exerciseId,
+                  index,
+                  text,
+                );
+              } else {
+                controller.editCompact(
+                  exercise.exerciseId,
+                  text,
+                  repetitionIndex: index,
+                  primary: profile.primary,
+                  sharedWeight: profile.sharedWeight,
+                );
+              }
+            },
+          ),
+          index,
         ),
     ];
     return Column(
@@ -356,6 +426,39 @@ class _CompactRow extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Uses the Material checkbox's semantics and a full-height compact target.
+class _CompletionCheck extends StatelessWidget {
+  const _CompletionCheck({
+    required this.label,
+    required this.value,
+    this.tristate = false,
+    this.onChanged,
+  });
+
+  final String label;
+  final bool? value;
+  final bool tristate;
+  final VoidCallback? onChanged;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: label,
+    excludeFromSemantics: true,
+    child: Semantics(
+      label: label,
+      child: SizedBox(
+        height: 48,
+        child: Checkbox(
+          key: ValueKey(('completion', label)),
+          value: value,
+          tristate: tristate,
+          onChanged: onChanged == null ? null : (_) => onChanged!(),
+        ),
+      ),
+    ),
+  );
 }
 
 class _CompactField extends StatefulWidget {
@@ -447,6 +550,8 @@ class _SetEditor extends StatefulWidget {
     required this.onChanged,
     required this.onMetadata,
     required this.onRemove,
+    required this.showCompletion,
+    required this.onToggleCompletion,
   });
 
   final WorkoutSet set;
@@ -459,6 +564,8 @@ class _SetEditor extends StatefulWidget {
   final void Function(SetField, String) onChanged;
   final void Function(String, String?) onMetadata;
   final VoidCallback? onRemove;
+  final bool showCompletion;
+  final VoidCallback onToggleCompletion;
 
   @override
   State<_SetEditor> createState() => _SetEditorState();
@@ -536,6 +643,16 @@ class _SetEditorState extends State<_SetEditor> {
           Row(
             children: [
               Expanded(child: Text('Serija $number')),
+              if (widget.showCompletion)
+                _CompletionCheck(
+                  label: 'Označi seriju $number · ${widget.exerciseName}',
+                  value: widget.draft.isSetCompleted(widget.set),
+                  onChanged:
+                      widget.writable &&
+                          widget.draft.problemFor(widget.set) == null
+                      ? widget.onToggleCompletion
+                      : null,
+                ),
               IconButton(
                 tooltip: 'Ukloni seriju $number · ${widget.exerciseName}',
                 onPressed: widget.writable ? widget.onRemove : null,

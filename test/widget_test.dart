@@ -60,6 +60,56 @@ void main() {
     await font.load();
   });
 
+  testWidgets('Compact and detailed completion controls share local marks', (
+    tester,
+  ) async {
+    final store = MemoryWorkoutStore();
+    await openApp(tester, const Size(320, 844), store: store);
+    await tapVisible(tester, find.text('Trening'));
+    await tapVisible(tester, find.text('Započni trening'));
+    await tapVisible(tester, find.text('Dodaj vježbe'));
+    await tester.enterText(input('Pretraži vježbe'), 'CUCANJ');
+    await tester.pumpAndSettle();
+    await tapVisible(tester, find.widgetWithText(CheckboxListTile, 'Čučanj'));
+    await tapVisible(tester, find.text('Potvrdi odabir (1)'));
+    Finder check(String label) => find.byKey(ValueKey(('completion', label)));
+    final all = check('Označi cijelu vježbu · Čučanj');
+    final one = check('Označi seriju 1 · Čučanj');
+    final two = check('Označi seriju 2 · Čučanj');
+    final four = check('Označi seriju 4 · Čučanj');
+    expect(tester.widget<Checkbox>(one).onChanged, isNull);
+    expect(tester.widget<Checkbox>(all).onChanged, isNull);
+    await tester.enterText(input('kg'), '50');
+    await tester.enterText(input('1'), '5,5');
+    await tester.enterText(input('2'), '8');
+    await tester.pumpAndSettle();
+    expect(tester.widget<Checkbox>(four).onChanged, isNull);
+    await tapVisible(tester, one);
+    expect(tester.widget<Checkbox>(one).value, isTrue);
+    expect(tester.widget<Checkbox>(all).value, isNull);
+    await tapVisible(tester, all);
+    expect(tester.widget<Checkbox>(all).value, isTrue);
+    expect(tester.widget<Checkbox>(two).value, isTrue);
+    await tapVisible(tester, find.byTooltip('Prikaži serije · Čučanj'));
+    expect(tester.widget<Checkbox>(one).value, isTrue);
+    await tapVisible(tester, two);
+    expect(tester.widget<Checkbox>(all).value, isNull);
+    await tapVisible(tester, find.byTooltip('Sakrij serije · Čučanj'));
+    expect(tester.widget<Checkbox>(one).value, isTrue);
+    expect(tester.widget<Checkbox>(two).value, isFalse);
+    await tapVisible(tester, find.text('Profil'));
+    await tapVisible(tester, find.text('Trening'));
+    expect(tester.widget<Checkbox>(one).value, isTrue);
+    expect(tester.widget<Checkbox>(two).value, isFalse);
+    expect(
+      (await LocalWorkoutRepository(
+        store: store,
+      ).loadDraft()).draft!.completedSetIds.length,
+      1,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'History is date-only, compact and preserves every recorded set',
     (tester) async {
@@ -845,7 +895,7 @@ void main() {
       await tester.pumpAndSettle();
       await tapVisible(tester, find.widgetWithText(CheckboxListTile, 'Čučanj'));
       await tapVisible(tester, find.text('Potvrdi odabir (1)'));
-      expect(find.text('Serije: 6'), findsOneWidget);
+      expect(find.text('0/6'), findsOneWidget);
       expect(input('kg'), findsNothing);
       await tapVisible(tester, find.byTooltip('Prikaži serije · Čučanj'));
 
@@ -1124,7 +1174,7 @@ void main() {
     await tester.pumpAndSettle();
     await tapVisible(tester, find.widgetWithText(CheckboxListTile, 'Air bike'));
     await tapVisible(tester, find.text('Potvrdi odabir (1)'));
-    expect(find.text('Serije: 8'), findsOneWidget);
+    expect(find.text('0/8'), findsOneWidget);
     expect(
       find.text('1. Trajanje: 75 s · Odmor: 30 s · Kadenca: 91,5 o/min'),
       findsOneWidget,
@@ -1132,6 +1182,17 @@ void main() {
     expect(find.text('8. Trajanje: 15 s'), findsOneWidget);
     await tapVisible(tester, find.byTooltip('Prikaži serije · Air bike'));
     expect(input('Trajanje (s ili min:sek)'), findsNWidgets(8));
+    final eighthCheck = find.byKey(
+      const ValueKey(('completion', 'Označi seriju 8 · Air bike')),
+    );
+    await tapVisible(tester, eighthCheck);
+    expect(tester.widget<Checkbox>(eighthCheck).value, isTrue);
+    final exerciseCheck = find.byKey(
+      const ValueKey(('completion', 'Označi cijelu vježbu · Air bike')),
+    );
+    await tapVisible(tester, exerciseCheck);
+    expect(tester.widget<Checkbox>(exerciseCheck).value, isTrue);
+    expect(find.text('8/8'), findsOneWidget);
     expect(
       tester
           .widget<TextField>(input('Trajanje (s ili min:sek)').first)

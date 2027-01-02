@@ -342,9 +342,18 @@ void main() {
       ]),
     );
     expect(snapshot.draft!.session.linkedAuthor, _author);
+    snapshot = await queue.repository.save(
+      snapshot,
+      snapshot.draft!.withCompletedSetIds(['measure']),
+    );
+    expect((await restarted.resume()).draft!.completedSetIds, {'measure'});
     await queue.repository.finish(snapshot);
     expect((await restarted.resume()).draft, isNull);
     expect((await restarted.records())[_id]!.state, WorkoutSyncState.pending);
+    expect(
+      jsonDecode((await restarted.records())[_id]!.payload!) as Map,
+      isNot(contains('completedSetIds')),
+    );
     source.offline = true;
     await expectLater(
       restarted.syncOne(_id, _assignment, source, () {}),

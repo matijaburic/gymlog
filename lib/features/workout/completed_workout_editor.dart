@@ -369,6 +369,7 @@ class _CompletedWorkoutEditorState
                               draft: draft,
                               view: view,
                               controller: controller,
+                              showCompletion: false,
                               onRemove: () =>
                                   _remove(draft, exercise, controller),
                             ),

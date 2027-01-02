@@ -161,11 +161,19 @@ class WorkoutDraft {
     Map<String, Map<String, String>> inputs = const {},
     Map<String, CompactExerciseInput> compactInputs = const {},
     this.plannedTemplate,
+    Iterable<String> completedSetIds = const [],
   }) : compactInputs = Map.unmodifiable(compactInputs),
        inputs = Map.unmodifiable({
          for (final entry in inputs.entries)
            entry.key: Map<String, String>.unmodifiable(entry.value),
-       });
+       }) {
+    final requested = completedSetIds.toSet();
+    _completedSetIds = Set.unmodifiable({
+      for (final exercise in session.exercises)
+        for (final set in exercise.sets)
+          if (requested.contains(set.id) && problemFor(set) == null) set.id,
+    });
+  }
 
   final WorkoutSession session;
 
@@ -178,6 +186,21 @@ class WorkoutDraft {
   /// Slot positions and shared input that may not yet belong to any set.
   final Map<String, CompactExerciseInput> compactInputs;
 
+  /// Local-only progress marks, never part of a completed session or plan.
+  /// Stable IDs prevent a mark from moving to another set after removal.
+  late final Set<String> _completedSetIds;
+  Set<String> get completedSetIds => _completedSetIds;
+
+  bool isSetCompleted(WorkoutSet set) => completedSetIds.contains(set.id);
+
+  WorkoutDraft withCompletedSetIds(Iterable<String> ids) => WorkoutDraft(
+    session,
+    plannedTemplate: plannedTemplate,
+    inputs: inputs,
+    compactInputs: compactInputs,
+    completedSetIds: ids,
+  );
+
   factory WorkoutDraft.fromMap(Map<String, Object?> map) => WorkoutDraft(
     WorkoutSession.fromMap(map['session'] as Map<String, Object?>),
     plannedTemplate: map['plannedTemplate'] == null
@@ -188,6 +211,9 @@ class WorkoutDraft {
     inputs: (map['inputs'] as Map<String, Object?>? ?? const {}).map(
       (id, fields) => MapEntry(id, Map<String, String>.from(fields as Map)),
     ),
+    completedSetIds: map['completedSetIds'] is List
+        ? (map['completedSetIds'] as List).whereType<String>()
+        : const [],
     compactInputs: (map['compactInputs'] as Map<String, Object?>? ?? const {})
         .map(
           (id, input) => MapEntry(
@@ -201,6 +227,8 @@ class WorkoutDraft {
     'session': session.toMap(),
     if (plannedTemplate != null) 'plannedTemplate': plannedTemplate!.toMap(),
     'inputs': inputs,
+    if (completedSetIds.isNotEmpty)
+      'completedSetIds': completedSetIds.toList()..sort(),
     if (compactInputs.isNotEmpty)
       'compactInputs': compactInputs.map(
         (id, input) => MapEntry(id, input.toMap()),
@@ -369,6 +397,7 @@ class WorkoutDraft {
         exercises: exercises,
       ),
       plannedTemplate: plannedTemplate,
+      completedSetIds: completedSetIds,
       inputs: {
         for (final entry in (editedInputs ?? inputs).entries)
           if (ids.contains(entry.key)) entry.key: entry.value,
