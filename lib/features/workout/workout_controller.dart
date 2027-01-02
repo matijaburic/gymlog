@@ -692,17 +692,23 @@ class WorkoutController extends Notifier<WorkoutView> {
     );
   }
 
-  /// Update just duration in a compact slot with noncompact measurements.
+  /// Update just the primary measurement in a compact slot with noncompact measurements.
   /// Unlike editCompact, this never reconstructs an existing set from only
-  /// the visible fields. Clearing duration keeps any other saved measurement.
-  void editRetainedDuration(String exerciseId, int index, String text) {
+  /// the visible fields. Clearing the primary measurement keeps any other saved measurement.
+  void editRetainedPrimary(
+    String exerciseId,
+    int index,
+    String text,
+    SetField primary,
+  ) {
+    if (primary != SetField.duration && primary != SetField.repetitions) return;
     final draft = _draft;
     if (!_canEdit || draft == null) return;
     final exercise = draft.session.exercises
         .where((entry) => entry.exerciseId == exerciseId)
         .firstOrNull;
     if (exercise == null) return;
-    final compact = draft.retainedDurationSlots(exercise);
+    final compact = draft.retainedPrimarySlots(exercise, primary);
     if (compact == null || index < 0 || index >= compact.slots.length) return;
     final slots = compact.slots.toList();
     final oldId = slots[index];
@@ -715,13 +721,11 @@ class WorkoutController extends Notifier<WorkoutView> {
         (oldSet.toMap().entries.any(
               (entry) =>
                   entry.key != 'id' &&
-                  entry.key != SetField.duration.key &&
+                  entry.key != primary.key &&
                   entry.value != null,
             ) ||
             (draft.inputs[id]?.entries.any(
-                  (entry) =>
-                      entry.key != SetField.duration.key &&
-                      entry.value.isNotEmpty,
+                  (entry) => entry.key != primary.key && entry.value.isNotEmpty,
                 ) ??
                 false));
     final keep = text.trim().isNotEmpty || extra;
@@ -729,11 +733,11 @@ class WorkoutController extends Notifier<WorkoutView> {
     final updated = WorkoutSet.fromMap({
       ...?(oldSet?.toMap()),
       'id': id,
-      SetField.duration.key: parseMeasurement(SetField.duration, text).value,
+      primary.key: parseMeasurement(primary, text).value,
     });
     final inputs = {
       ...draft.inputs,
-      id: {...?draft.inputs[id], SetField.duration.key: text},
+      id: {...?draft.inputs[id], primary.key: text},
     };
     _changeSets(
       exerciseId,
@@ -747,7 +751,7 @@ class WorkoutController extends Notifier<WorkoutView> {
         exerciseId: CompactExerciseInput(
           compact.weight,
           slots,
-          primary: SetField.duration,
+          primary: primary,
         ),
       },
     );

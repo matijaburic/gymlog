@@ -43,6 +43,16 @@ implemented functionality or scope for the current phase.
   prematurely. Significant implementation and design decisions remain
   subject to owner approval.
 
+### Bodyweight workout entry (issue #90, candidate)
+
+Dips and pull-up variants should display repetitions and actual resistance
+without requiring expansion. The existing per-set details choose bodyweight,
+band, assisted or external load; collapsed cards show their individual
+resistance and retain editable repetition slots where up to four sets fit.
+Missing metadata stays unknown. Editing repetitions cannot erase extra
+measurements, including when a repetition field is cleared. Longer workouts
+retain a readable summary of all sets.
+
 ## Phase 1 foundation
 
 The approved APK design uses a mobile-first Material 3 layout that also adapts to
