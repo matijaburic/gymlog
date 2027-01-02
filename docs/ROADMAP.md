@@ -442,6 +442,13 @@ release checks passed; physical handset verification is pending. Web 0.3.0+17
 remains published on the existing Hosting site; verified version.json and
 HTTPS headers on 2027-01-01. No Hosting publication of +18 was performed.
 
+### Android viewport recovery (#88, candidate)
+
+Recover from a stale Flutter keyboard inset confirmed hidden by native Android
+IME visibility. Preserve genuine keyboard avoidance and all non-Android layout.
+Synthetic widget reproduction and independent review precede the next APK;
+owner physical reproduction and acceptance remain necessary.
+
 ## Phase 8 — complete trainer/client workflow (in development)
 
 Owner-approved scope: correct #73, verify +18 Android Back and existing Spark

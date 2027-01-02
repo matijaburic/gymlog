@@ -1,6 +1,7 @@
 package com.matijaburic.gymlog
 
 import android.os.Build
+import android.view.WindowInsets
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -9,6 +10,7 @@ import io.flutter.plugin.common.StandardMethodCodec
 class MainActivity : FlutterActivity() {
     private var workoutChannel: MethodChannel? = null
     private var appInfoChannel: MethodChannel? = null
+    private var viewportChannel: MethodChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -34,6 +36,22 @@ class MainActivity : FlutterActivity() {
                 } catch (_: Exception) {
                     result.error("installed_version", null, null)
                 }
+            }
+        }
+        // A read-only native IME visibility signal. Android R+ exposes it
+        // independently of Flutter's cached viewport inset; older versions
+        // report unsupported; an unattached root returns unknown.
+        viewportChannel = MethodChannel(messenger, "com.matijaburic.gymlog/viewport").apply {
+            setMethodCallHandler { call, result ->
+                if (call.method != "imeVisible") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                result.success(window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()))
             }
         }
         workoutChannel = MethodChannel(
@@ -87,6 +105,8 @@ class MainActivity : FlutterActivity() {
         workoutChannel = null
         appInfoChannel?.setMethodCallHandler(null)
         appInfoChannel = null
+        viewportChannel?.setMethodCallHandler(null)
+        viewportChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 }

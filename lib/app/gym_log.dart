@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../features/sync/account_controller.dart';
 import '../features/sync/workout_sync.dart';
 import '../features/workout/workout_controller.dart';
+import 'android_ime_viewport_guard.dart';
 import 'router.dart';
 import 'theme.dart';
 
@@ -61,6 +62,8 @@ class GymLog extends ConsumerWidget {
       darkTheme: gymTheme(Brightness.dark),
       themeMode: ref.watch(themeProvider),
       routerConfig: router,
+      builder: (context, child) =>
+          AndroidImeViewportGuard(child: child ?? const SizedBox.shrink()),
     );
   }
 }

@@ -806,6 +806,18 @@ preserving existing account/workspace authorization, the draft store, and
 normal dialog navigation. Web keeps GoRouter's existing browser navigation;
 reselecting the same destination does not add a history entry.
 
+### Android stale keyboard viewport (#88 candidate)
+
+Owner reported an intermittent mid-screen cutoff across destinations after using
+GymLog, resolved by restarting. The recording is consistent with a stale IME
+inset, not a lost workout; physical root cause is not yet confirmed. On Android
+R+ only, the root viewport guard queries the native IME visibility independently
+of Flutter's inset and removes only a positive stale bottom inset when the IME
+is confirmed hidden. Genuine keyboard resize, unknown signals and Web are
+unchanged. The wrapper remains mounted across transitions, restoring bottom
+safe padding and leaving drafts, records and Firebase untouched. A local probe
+is active only while foregrounded and a positive Flutter inset persists.
+
 ### Phase 8 workflow decision
 
 Owner requests a simple complete trainer-client workflow, with actual workout
