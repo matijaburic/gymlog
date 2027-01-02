@@ -16,6 +16,9 @@ import 'package:gymlog/features/sync/account_controller.dart';
 import 'package:gymlog/features/sync/sync_backend.dart';
 import 'package:gymlog/features/sync/workout_sync.dart';
 import 'package:gymlog/features/trainer/coaching_subject.dart';
+import 'package:gymlog/features/trainer/coaching_link.dart';
+import 'package:gymlog/features/trainer/personal_workout_sharing.dart';
+import 'package:gymlog/features/trainer/personal_workout_share_dialog.dart';
 import 'package:gymlog/features/trainer/trainer_roster.dart';
 import 'package:gymlog/features/workout/storage/workout_store.dart';
 import 'package:gymlog/features/workout/custom_catalog_store.dart';
@@ -799,6 +802,275 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets(
+    'personal completion offers private or exact trainer sharing, with historical bulk changes',
+    (tester) async {
+      final auth = _ShareAuth();
+      final stores = <String, MemoryWorkoutStore>{};
+      await _open(tester, auth, _Remote(), stores);
+      await _nav(tester, 'Trening');
+      await _startBench(tester);
+      await tester.enterText(input('kg'), '50');
+      await tester.enterText(input('1'), '8,5');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.text('Završi trening'));
+      await tapVisible(tester, find.text('Samo za mene'));
+      expect(auth.sharedIds, isEmpty);
+      final own = stores[accountStorageKey(_env, _project, 'A')]!;
+      expect(await own.readRecords(), hasLength(1));
+      await _startBench(tester);
+      await tester.enterText(input('kg'), '55');
+      await tester.enterText(input('1'), '9,5');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.text('Završi trening'));
+      await tapVisible(tester, find.text('Podijeli s trenerom'));
+      expect(auth.sharedIds, hasLength(1));
+      expect(await own.readRecords(), hasLength(2));
+      await _nav(tester, 'Povijest');
+      await tapVisible(tester, find.text('Podijeli postojeće treninge'));
+      await tapVisible(tester, find.text('Odaberi sve'));
+      await tapVisible(tester, find.text('Spremi dijeljenje'));
+      expect(auth.sharedIds, hasLength(2));
+      await tapVisible(tester, find.text('Podijeli postojeće treninge'));
+      await tapVisible(tester, find.text('Poništi odabir'));
+      await tapVisible(tester, find.text('Spremi dijeljenje'));
+      expect(auth.sharedIds, isEmpty);
+      expect(await own.readRecords(), hasLength(2));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'failed share keeps completed workout private until confirmed retry',
+    (tester) async {
+      final auth = _ShareAuth()..failSharing = true;
+      final stores = <String, MemoryWorkoutStore>{};
+      await _open(tester, auth, _Remote(), stores);
+      await _nav(tester, 'Trening');
+      await _startBench(tester);
+      await tester.enterText(input('kg'), '50');
+      await tester.enterText(input('1'), '8,5');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.text('Završi trening'));
+      await tapVisible(tester, find.text('Podijeli s trenerom'));
+      expect(
+        find.textContaining('Nisu potvrđene sve promjene'),
+        findsOneWidget,
+      );
+      expect(find.text('Samo za mene'), findsNothing);
+      expect(auth.sharedIds, isEmpty);
+      final own = stores[accountStorageKey(_env, _project, 'A')]!;
+      expect(await own.readRecords(), hasLength(1));
+      auth.failSharing = false;
+      await tapVisible(tester, find.text('Podijeli s trenerom'));
+      expect(auth.sharedIds, hasLength(1));
+      expect(await own.readRecords(), hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'private choice rechecks concurrent share and requires explicit withdrawal',
+    (tester) async {
+      final auth = _ShareAuth();
+      final stores = <String, MemoryWorkoutStore>{};
+      await _open(tester, auth, _Remote(), stores);
+      await _nav(tester, 'Trening');
+      await _startBench(tester);
+      await tester.enterText(input('kg'), '50');
+      await tester.enterText(input('1'), '8,5');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.text('Završi trening'));
+      final own = stores[accountStorageKey(_env, _project, 'A')]!;
+      auth.sharedIds.add((await own.readRecords()).keys.single);
+      await tapVisible(tester, find.text('Samo za mene'));
+      expect(find.textContaining('Trening je već podijeljen'), findsOneWidget);
+      expect(auth.sharedIds, hasLength(1));
+      await tapVisible(tester, find.text('Prestani dijeliti s ovim trenerom'));
+      expect(auth.sharedIds, isEmpty);
+      expect(await own.readRecords(), hasLength(1));
+    },
+  );
+
+  testWidgets('disabled sharing permits historical withdrawal but not adding', (
+    tester,
+  ) async {
+    final auth = _ShareAuth();
+    final stores = <String, MemoryWorkoutStore>{};
+    await _open(tester, auth, _Remote(), stores);
+    await _nav(tester, 'Trening');
+    await _startBench(tester);
+    await tester.enterText(input('kg'), '50');
+    await tester.enterText(input('1'), '8,5');
+    await tester.pumpAndSettle();
+    await tapVisible(tester, find.text('Završi trening'));
+    await tapVisible(tester, find.text('Podijeli s trenerom'));
+    await _startBench(tester);
+    await tester.enterText(input('kg'), '55');
+    await tester.enterText(input('1'), '7');
+    await tester.pumpAndSettle();
+    await tapVisible(tester, find.text('Završi trening'));
+    await tapVisible(tester, find.text('Samo za mene'));
+    auth.sharingAvailable = false;
+    await _nav(tester, 'Povijest');
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(GymLog)),
+    );
+    container.invalidate(
+      personalShareTargetsProvider(container.read(workoutAccessProvider)!),
+    );
+    await tester.pumpAndSettle();
+    await tapVisible(tester, find.text('Upravljaj dijeljenjem treninga'));
+    expect(find.textContaining('samo prestanak dijeljenja'), findsOneWidget);
+    final boxes = tester
+        .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
+        .toList();
+    expect(boxes.where((box) => box.value == false).single.onChanged, isNull);
+    await tapVisible(tester, find.text('Poništi odabir'));
+    await tapVisible(tester, find.text('Spremi dijeljenje'));
+    expect(auth.sharedIds, isEmpty);
+    expect(
+      await stores[accountStorageKey(_env, _project, 'A')]!.readRecords(),
+      hasLength(2),
+    );
+  });
+
+  testWidgets(
+    'multiple trainers require a recognizable label verified against the exact invitation code',
+    (tester) async {
+      final auth = _ShareAuth()..multiple = true;
+      final stores = <String, MemoryWorkoutStore>{};
+      await _open(tester, auth, _Remote(), stores);
+      await _nav(tester, 'Trening');
+      await _startBench(tester);
+      await tester.enterText(input('kg'), '50');
+      await tester.enterText(input('1'), '8,5');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.text('Završi trening'));
+      await tapVisible(tester, find.text('Povezivanje: 111111'));
+      await tester.enterText(input('Ime trenera'), 'Synthetic first trainer');
+      await tester.enterText(input('Cijeli kod pozivnice'), '0' * 32);
+      await tapVisible(tester, find.text('Potvrdi trenera'));
+      expect(find.textContaining('Provjeri ime trenera'), findsOneWidget);
+      expect(auth.sharedIds, isEmpty);
+      await tester.enterText(input('Cijeli kod pozivnice'), auth.member.token);
+      await tapVisible(tester, find.text('Potvrdi trenera'));
+      expect(find.text('Synthetic first trainer'), findsOneWidget);
+      await tapVisible(tester, find.text('Podijeli s trenerom'));
+      expect(auth.sharedIds, hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'open progress picker drops shared-only custom name after refresh and background',
+    (tester) async {
+      final auth = _ShareAuth();
+      final stores = <String, MemoryWorkoutStore>{};
+      final custom = newCustomExercise(
+        'Synthetic private exercise',
+        MeasurementProfile.strength,
+        MuscleGroup.arms,
+      );
+      final workout = WorkoutSession(
+        id: 'd' * 32,
+        startedAt: DateTime.utc(2026),
+        completedAt: DateTime.utc(2026),
+        exercises: [
+          WorkoutExercise(
+            exerciseId: custom.id,
+            exerciseName: custom.name,
+            sets: [
+              const WorkoutSet(id: 'synthetic', weightKg: 12, repetitions: 8),
+            ],
+          ),
+        ],
+      );
+      auth.coachRows = [SharedPersonalWorkout('synthetic-client', workout)];
+      await _open(tester, auth, _Remote(), stores);
+      await _choose(tester, _a);
+      await _nav(tester, 'Napredak');
+      await tapVisible(tester, find.text('Odaberi vježbu'));
+      await tester.enterText(
+        input('Pretraži vježbe'),
+        'Synthetic private exercise',
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey(custom.id)), findsOneWidget);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(GymLog)),
+      );
+      auth.coachRows = [];
+      container.invalidate(
+        sharedPersonalHistoryProvider(container.read(workoutAccessProvider)!),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey(custom.id)), findsNothing);
+      auth.coachRows = [SharedPersonalWorkout('synthetic-client', workout)];
+      container.invalidate(
+        sharedPersonalHistoryProvider(container.read(workoutAccessProvider)!),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey(custom.id)), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey(custom.id)), findsNothing);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      auth.coachRows = [];
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey(custom.id)), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'trainer history and progress show shared actuals without writable coaching copies',
+    (tester) async {
+      final auth = _ShareAuth();
+      final stores = <String, MemoryWorkoutStore>{};
+      final workout = WorkoutSession(
+        id: 'e' * 32,
+        startedAt: DateTime.utc(2026, 9, 9),
+        completedAt: DateTime.utc(2026, 9, 9),
+        exercises: [
+          WorkoutExercise(
+            exerciseId: 'bench-press',
+            exerciseName: 'Bench press',
+            sets: [
+              const WorkoutSet(id: 'synthetic', weightKg: 50, repetitions: 8.5),
+            ],
+          ),
+        ],
+      );
+      auth.coachRows = [SharedPersonalWorkout('synthetic-client', workout)];
+      await _open(tester, auth, _Remote(), stores);
+      await _choose(tester, _a);
+      await _nav(tester, 'Povijest');
+      expect(find.text('Podijelio klijent'), findsOneWidget);
+      await tapVisible(tester, find.text('Podijelio klijent'));
+      expect(find.text('Uredi trening'), findsNothing);
+      expect(find.text('Izbriši trening'), findsNothing);
+      await _nav(tester, 'Napredak');
+      await tapVisible(tester, find.text('Odaberi vježbu'));
+      await tester.enterText(input('Pretraži vježbe'), 'Bench press');
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.byKey(const ValueKey('bench-press')));
+      final chart = tester.widget<ProgressChart>(
+        find.byWidgetPredicate((w) => w is ProgressChart && w.repetitions),
+      );
+      expect(chart.points.single.totalRepetitions, 8.5);
+      expect(
+        await stores[CoachingSubject.storageKey(_env, _project, 'A', _a.id)]!
+            .readRecords(),
+        isEmpty,
+      );
+      auth.coachRows = [];
+      await tapVisible(tester, find.text('Osvježi podijeljene treninge'));
+      expect(find.byType(ProgressChart), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 Future<void> _open(
@@ -1015,4 +1287,102 @@ class _Remote extends FakeRemote implements RemoteHealthRecords {
     HealthRecord record,
     void Function() check,
   ) => health.uploadHealth(uid, record, check);
+}
+
+class _ShareAuth extends _Auth implements PersonalWorkoutShareSource {
+  final sharedIds = <String>{};
+  bool failSharing = false;
+  List<SharedPersonalWorkout> coachRows = [];
+  final member = CoachingMembership(
+    token: '1' * 32,
+    clientUid: 'A',
+    trainerUid: 'B',
+    clientId: '2' * 32,
+    linkedAt: DateTime.utc(2026),
+  );
+  @override
+  Future<bool> personalSharingEnabled(String uid, void Function() check) async {
+    check();
+    return uid == 'A';
+  }
+
+  @override
+  Future<List<PersonalShareTarget>> personalShareTargets(
+    String uid,
+    void Function() check,
+  ) async {
+    check();
+    return uid == 'A'
+        ? [
+            PersonalShareTarget(
+              member,
+              canCreate: sharingAvailable,
+              label: names[member.token],
+            ),
+            if (multiple)
+              PersonalShareTarget(
+                otherMember,
+                canCreate: sharingAvailable,
+                label: names[otherMember.token],
+              ),
+          ]
+        : [];
+  }
+
+  bool sharingAvailable = true;
+  bool multiple = false;
+  final names = <String, String>{};
+  final otherMember = CoachingMembership(
+    token: '3' * 32,
+    clientUid: 'A',
+    trainerUid: 'C',
+    clientId: '4' * 32,
+    linkedAt: DateTime.utc(2026),
+  );
+  @override
+  Future<void> namePersonalShareTarget(
+    CoachingMembership membership,
+    String label,
+    void Function() check,
+  ) async {
+    check();
+    names[membership.token] = label;
+  }
+
+  @override
+  Future<Set<String>> sharedPersonalIds(
+    CoachingMembership membership,
+    void Function() check,
+  ) async {
+    check();
+    expect(membership.token, member.token);
+    return {...sharedIds};
+  }
+
+  @override
+  Future<void> setPersonalWorkoutShare(
+    CoachingMembership membership,
+    WorkoutSession workout,
+    bool share,
+    void Function() check,
+  ) async {
+    check();
+    expect(membership.token, member.token);
+    expect(workout.completedAt, isNotNull);
+    if (failSharing) throw const BackendFailure(BackendFailureKind.network);
+    if (share) {
+      sharedIds.add(workout.id);
+    } else {
+      sharedIds.remove(workout.id);
+    }
+  }
+
+  @override
+  Future<List<SharedPersonalWorkout>> readSharedPersonalWorkouts(
+    CoachingSubject subject,
+    void Function() check,
+  ) async {
+    check();
+    return subject.clientId == _a.id ? coachRows : [];
+  }
 }

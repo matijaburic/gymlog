@@ -14,6 +14,7 @@ import '../workout/exercise_catalog.dart';
 import '../workout/custom_exercise.dart';
 import '../workout/workout_controller.dart';
 import 'coaching_link.dart';
+import 'personal_workout_share_dialog.dart' show personalShareTargetsProvider;
 import '../programs/linked_programs.dart';
 import '../programs/linked_program_dialog.dart';
 import 'trainer_roster.dart';
@@ -390,7 +391,7 @@ class _CoachingLinkPanelState extends ConsumerState<CoachingLinkPanel>
             ),
             if (_expanded) ...[
               const Text(
-                'Unesi kod koji ti je trener dao. Tvoji osobni treninzi ostaju privatni i odvojeni.',
+                'Unesi kod koji ti je trener dao. Svoje treninge možeš podijeliti s trenerom po vlastitom izboru.',
               ),
               TextField(
                 controller: _code,
@@ -423,7 +424,7 @@ class _CoachingLinkPanelState extends ConsumerState<CoachingLinkPanel>
                   'Kod vrijedi do ${locale.formatCompactDate(preview.expiresAt.toLocal())} ${locale.formatTimeOfDay(TimeOfDay.fromDateTime(preview.expiresAt.toLocal()))}.',
                 ),
                 const Text(
-                  'Potvrdom povezuješ račun s postojećim profilom klijenta. Trener nastavlja unositi klijentske treninge; ti ih možeš pregledavati. Tvoji osobni treninzi nisu dostupni treneru.',
+                  'Potvrdom povezuješ račun s postojećim profilom klijenta. Trener nastavlja unositi klijentske treninge; ti ih možeš pregledavati. Postojeće osobne treninge možeš naknadno podijeliti iz Povijesti.',
                 ),
                 FilledButton(
                   onPressed: disabled
@@ -440,6 +441,9 @@ class _CoachingLinkPanelState extends ConsumerState<CoachingLinkPanel>
                             _code.clear();
                             _message = 'Račun je povezan.';
                           });
+                          ref.invalidate(
+                            personalShareTargetsProvider(widget.access),
+                          );
                           await _loadMembers(check);
                         }),
                   child: const Text('Potvrdi povezivanje'),
@@ -511,6 +515,9 @@ class _CoachingLinkPanelState extends ConsumerState<CoachingLinkPanel>
                                 check,
                               );
                               check();
+                              ref.invalidate(
+                                personalShareTargetsProvider(widget.access),
+                              );
                               setState(() {
                                 _revokedTokens.add(member.token);
                                 _revokeTarget = null;
