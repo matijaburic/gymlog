@@ -526,12 +526,20 @@ failure. Explicit access denial hides prior feedback and requires fresh
 authorization before another save. Web CAS conflicts retain their typed
 result across the transaction bridge. Tested separately from ETK and production.
 
-### Phase 8 follow-up — personal workout sharing (#84, candidate)
+### Phase 8 follow-up — personal workout sharing (#84, shipped +20)
 
 Personal workout completion offers an explicit trainer sharing choice; History
 supports selecting existing sessions in bulk and withdrawing sharing. Trainer
 History/Progress use authorized read-only references, not additional actual
 workout copies. See [design and rollout](PERSONAL_WORKOUT_SHARING.md). Native,
-Rules and real browser acceptance plus independent review are required before
-merge, Firebase deployment, Web publication and APK rollout. No real workouts
-are modified in the implementation or test phase.
+Rules, real browser acceptance and independent review passed. PR #85 merged,
+Rules and Web +20 verified, signed APK +20 delivered. No real workout was
+modified; physical linked-trainer acceptance remains pending.
+
+### Active workout checkmarks (#86, candidate)
+
+Per-set and whole-exercise completion marks in the active personal, coaching
+and linked assigned workout editor. Keep the compact layout, reversible progress,
+local recovery, existing finish/save semantics and all completed records. No
+Firebase schema or Rules change; native and responsive UI regressions required
+before owner-approved merge and release.

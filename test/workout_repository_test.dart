@@ -40,6 +40,96 @@ WorkoutSession record(
 
 void main() {
   test(
+    'draft completion marks persist by identity and never alter actual history',
+    () async {
+      final store = MemoryWorkoutStore();
+      final repository = LocalWorkoutRepository(store: store);
+      final container = ProviderContainer(
+        overrides: [
+          workoutRepositoryProvider.overrideWithValue(repository),
+          exerciseCatalogProvider.overrideWithValue([squat]),
+        ],
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(workoutProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+      await controller.start();
+      await controller.replaceExercises([squat.id]);
+      controller.editCompact(squat.id, '50');
+      controller.editCompact(squat.id, '5,5', repetitionIndex: 0);
+      controller.editCompact(squat.id, '8', repetitionIndex: 2);
+      final initial = container.read(workoutProvider).draft!;
+      final ids = initial.session.exercises.single.sets
+          .map((set) => set.id)
+          .toList();
+      expect(initial.completedSetIds, isEmpty);
+      controller.toggleSetCompletion(squat.id, ids[0]);
+      expect(container.read(workoutProvider).draft!.completedSetIds, {ids[0]});
+      controller.toggleExerciseCompletion(squat.id);
+      expect(
+        container.read(workoutProvider).draft!.completedSetIds,
+        ids.toSet(),
+      );
+      await Future<void>.delayed(Duration.zero);
+      final reopened = LocalWorkoutRepository(store: store);
+      final loaded = (await reopened.loadDraft()).draft!;
+      expect(loaded.completedSetIds, ids.toSet());
+      expect(loaded.session.toMap(), initial.session.toMap());
+      final legacy = WorkoutDraft.fromMap(
+        {...loaded.toMap()}..remove('completedSetIds'),
+      );
+      expect(legacy.completedSetIds, isEmpty);
+      controller.editCompact(squat.id, '', repetitionIndex: 0);
+      expect(container.read(workoutProvider).draft!.completedSetIds, {ids[1]});
+      controller.editCompact(squat.id, 'invalid', repetitionIndex: 2);
+      expect(container.read(workoutProvider).draft!.completedSetIds, isEmpty);
+      controller.toggleExerciseCompletion(squat.id);
+      expect(container.read(workoutProvider).draft!.completedSetIds, isEmpty);
+      controller.editCompact(squat.id, '8,5', repetitionIndex: 2);
+      expect(container.read(workoutProvider).draft!.completedSetIds, isEmpty);
+      controller.toggleExerciseCompletion(squat.id);
+      controller.toggleExerciseCompletion(squat.id);
+      expect(container.read(workoutProvider).draft!.completedSetIds, isEmpty);
+      await controller.finish();
+      final history = (await reopened.loadHistory()).single;
+      expect(history.exercises.single.sets.single.repetitions, 8.5);
+      expect(history.toMap().containsKey('completedSetIds'), isFalse);
+      expect((await reopened.loadDraft()).draft, isNull);
+    },
+  );
+
+  test('local marks restore advanced sets, prune invalid and unknown IDs', () {
+    final sets = [
+      for (var i = 0; i < 8; i++)
+        WorkoutSet(id: 'interval-$i', durationSeconds: 30, cadenceRpm: 90.5),
+      const WorkoutSet(id: 'blank'),
+    ];
+    final draft = WorkoutDraft(
+      WorkoutSession(
+        id: 'draft',
+        startedAt: DateTime.utc(2027),
+        exercises: [entry('air-bike', sets)],
+      ),
+      completedSetIds: [...sets.map((set) => set.id), 'unknown'],
+      inputs: {
+        'interval-1': {SetField.duration.key: 'bad'},
+      },
+    );
+    expect(draft.completedSetIds, {
+      'interval-0',
+      for (var i = 2; i < 8; i++) 'interval-$i',
+    });
+    final restored = WorkoutDraft.fromMap(draft.toMap());
+    expect(restored.completedSetIds, draft.completedSetIds);
+    expect(restored.session.toMap(), draft.session.toMap());
+    final edited = restored.withExercises([
+      entry('air-bike', sets.skip(4).toList()),
+    ]);
+    expect(edited.completedSetIds, {for (var i = 4; i < 8; i++) 'interval-$i'});
+    expect(edited.withExercises([]).completedSetIds, isEmpty);
+  });
+
+  test(
     'discard uses exact draft CAS, preserves all completed records',
     () async {
       final store = MemoryWorkoutStore();

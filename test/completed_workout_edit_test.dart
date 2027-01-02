@@ -613,6 +613,18 @@ void main() {
       expect(displayed('7'), findsOneWidget);
       await tapVisible(tester, find.text('Uredi trening'));
       expect(input('1'), findsOneWidget);
+      expect(
+        find.byKey(
+          const ValueKey(('completion', 'Označi cijelu vježbu · Bench press')),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.byKey(
+          const ValueKey(('completion', 'Označi seriju 1 · Bench press')),
+        ),
+        findsNothing,
+      );
       await tester.enterText(input('1'), '8,25');
       await tester.pumpAndSettle();
       await tapVisible(tester, find.byTooltip('Odustani od izmjena'));
