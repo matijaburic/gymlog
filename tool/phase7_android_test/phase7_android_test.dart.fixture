@@ -1,4 +1,6 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gymlog/app/android_ime_viewport_guard.dart';
 import 'package:integration_test/integration_test.dart';
 
 import '../test/support/phase7_cross_platform.dart';
@@ -8,6 +10,19 @@ void main() {
   testWidgets(
     'real Android SQLite and Firebase adapter cross-platform acceptance',
     (tester) async {
+      await tester.pumpWidget(
+        const Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // Actual API 35 emulator, not a mocked Dart channel. No text field is
+      // focused, so native IME visibility must be known and hidden.
+      expect(
+        await androidViewportChannel.invokeMethod<bool>('imeVisible'),
+        isFalse,
+      );
       await crossPlatformAcceptance();
     },
     timeout: const Timeout(Duration(minutes: 5)),
