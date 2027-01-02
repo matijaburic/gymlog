@@ -319,13 +319,16 @@ class WorkoutDraft {
     );
   }
 
-  /// A duration-only compact view may safely display older or advanced
-  /// records, but must edit the existing set instead of replacing its map.
-  CompactExerciseInput? retainedDurationSlots(WorkoutExercise exercise) {
+  /// A primary-only compact view of advanced records. Editing an existing
+  /// slot must preserve its other measurements, not replace the set map.
+  CompactExerciseInput? retainedPrimarySlots(
+    WorkoutExercise exercise,
+    SetField primary,
+  ) {
     final ids = exercise.sets.map((set) => set.id).toList();
     if (ids.isEmpty || ids.length > CompactExerciseInput.slotCount) return null;
     final saved = compactInputs[exercise.exerciseId];
-    final order = saved?.primary == SetField.duration
+    final order = saved?.primary == primary
         ? saved?.slots.whereType<String>().toList()
         : null;
     final useSaved =
@@ -343,7 +346,7 @@ class WorkoutDraft {
                 null,
               ),
             ],
-      primary: SetField.duration,
+      primary: primary,
     );
   }
 

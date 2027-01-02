@@ -62,8 +62,9 @@ class _WorkoutExerciseEditorState extends State<WorkoutExerciseEditor> {
       primary: profile.primary,
       sharedWeight: profile.sharedWeight,
     );
-    final retained = compact == null && profile.primary.seconds
-        ? draft.retainedDurationSlots(exercise)
+    final retained =
+        compact == null && (profile.primary.seconds || profile.bodyweight)
+        ? draft.retainedPrimarySlots(exercise, profile.primary)
         : null;
     final name = exercise.exerciseName;
     final colors = Theme.of(context).colorScheme;
@@ -239,6 +240,13 @@ class _WorkoutExerciseEditorState extends State<WorkoutExerciseEditor> {
                   const WorkoutValidationMessage(
                     'Otvori serije i ispravi označene unose.',
                   ),
+                if (!_expanded && profile.bodyweight)
+                  _BodyweightResistanceSummary(
+                    exercise: exercise,
+                    draft: draft,
+                    onOpenDetails: () => setState(() => _expanded = true),
+                    slots: (compact ?? retained)?.slots,
+                  ),
                 if (widget.previousResult case final previous?)
                   PreviousExerciseResultPanel(result: previous),
               ],
@@ -353,10 +361,11 @@ class _CompactRow extends StatelessWidget {
                 : TextInputAction.next,
             onChanged: (text) {
               if (retained) {
-                controller.editRetainedDuration(
+                controller.editRetainedPrimary(
                   exercise.exerciseId,
                   index,
                   text,
+                  profile.primary,
                 );
               } else {
                 controller.editCompact(
@@ -402,7 +411,7 @@ class _CompactRow extends StatelessWidget {
             );
           },
         ),
-        if (retained)
+        if (retained && !profile.bodyweight)
           Text(
             'Ostali podaci u detaljima serija.',
             style: Theme.of(context).textTheme.labelSmall,
@@ -459,6 +468,88 @@ class _CompletionCheck extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Keep the resistance associated with its actual set even when four
+/// repetition slots cannot represent every extra measurement. No mode or
+/// weight is inferred for historical entries with missing metadata.
+class _BodyweightResistanceSummary extends StatelessWidget {
+  const _BodyweightResistanceSummary({
+    required this.exercise,
+    required this.draft,
+    required this.onOpenDetails,
+    required this.slots,
+  });
+
+  final WorkoutExercise exercise;
+  final WorkoutDraft draft;
+  final VoidCallback onOpenDetails;
+  final List<String?>? slots;
+  bool get showRepetitions => slots == null;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final hasResistance = exercise.sets.any(
+      (set) =>
+          set.resistanceMode != null ||
+          set.resistanceBand != null ||
+          draft.textFor(set, SetField.weight).isNotEmpty ||
+          draft.textFor(set, SetField.assistance).isNotEmpty,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextButton.icon(
+          onPressed: onOpenDetails,
+          icon: const Icon(Icons.tune, size: 18),
+          label: const Text('Vrsta otpora'),
+        ),
+        if (hasResistance || showRepetitions)
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              for (final (index, set) in exercise.sets.indexed)
+                Text(
+                  '${(slots?.indexOf(set.id) ?? index) + 1}. ${_setLabel(set)}',
+                  style: style,
+                ),
+            ],
+          )
+        else
+          Text('Otpor nije zabilježen.', style: style),
+      ],
+    );
+  }
+
+  String _setLabel(WorkoutSet set) {
+    final weight = draft.textFor(set, SetField.weight);
+    final assistance = draft.textFor(set, SetField.assistance);
+    final reps = draft.textFor(set, SetField.repetitions);
+    final mode = switch (set.resistanceMode) {
+      ResistanceMode.bodyweight => 'Vlastita težina',
+      ResistanceMode.assisted => 'Potpomognuto',
+      ResistanceMode.band =>
+        set.resistanceBand?.trim().isNotEmpty == true
+            ? 'Traka: ${set.resistanceBand}'
+            : 'Traka',
+      ResistanceMode.externalWeight => 'Dodatna težina',
+      null => 'Otpor nije zabilježen',
+    };
+    return [
+      if (showRepetitions) reps.isEmpty ? '— pon.' : '$reps pon.',
+      mode,
+      if (set.resistanceMode != ResistanceMode.band)
+        if (set.resistanceBand case final band? when band.trim().isNotEmpty)
+          'Traka: $band',
+      if (weight.isNotEmpty) '$weight kg',
+      if (assistance.isNotEmpty) 'Pomoć: $assistance kg',
+    ].join(' · ');
+  }
 }
 
 class _CompactField extends StatefulWidget {
@@ -685,7 +776,7 @@ class _SetEditorState extends State<_SetEditor> {
                           'bodyweight': 'Vlastita težina',
                           'assisted': 'Potpomognuto',
                           'band': 'Traka',
-                          'externalWeight': 'Vanjsko opterećenje',
+                          'externalWeight': 'Dodatna težina',
                         },
                       ),
                     ),
@@ -818,7 +909,11 @@ class _SetEditorState extends State<_SetEditor> {
     final valid = parseMeasurement(field, controller.text).valid;
     final label = switch (field) {
       SetField.weight =>
-        widget.profile.carry ? 'Ukupna težina (kg)' : 'Težina (kg)',
+        widget.profile.carry
+            ? 'Ukupna težina (kg)'
+            : widget.profile.bodyweight
+            ? 'Dodatna težina (kg)'
+            : 'Težina (kg)',
       SetField.repetitions => 'Ponavljanja',
       SetField.duration => 'Trajanje (s ili min:sek)',
       SetField.distance => 'Udaljenost (m)',

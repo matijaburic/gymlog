@@ -40,6 +40,13 @@ status.
 
 ## Phase 3 — local workout logging and compact entry
 
+- Candidate [#90](https://github.com/matijaburic/gymlog/issues/90): bodyweight
+  cards retain editable repetition slots and per-set resistance details after
+  selecting band assistance or added weight. Larger set lists show every
+  measurement summary. Existing set identities and other measurements are
+  preserved; pending review and owner approval for the next release.
+
+
 - Local workout drafts, per-set editing, completed history and prefill use
   transactional Android and web storage.
 - The compact exercise row uses one shared weight field and four repetition

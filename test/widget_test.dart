@@ -1203,6 +1203,106 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final (name, id) in [
+    ('Propadanja', 'propadanja'),
+    ('Zgibovi', 'zgibovi'),
+    ('Zgibovi – neutralni hvat', 'zgibovi-neutralni-hvat'),
+  ]) {
+    testWidgets(
+      '$name retains repetitions and mixed resistance when collapsed',
+      (tester) async {
+        final store = MemoryWorkoutStore();
+        await openApp(tester, const Size(360, 760), store: store);
+        await startExercise(tester, name);
+        await enter(tester, input('1'), '8,5');
+        await enter(tester, input('3'), '7');
+        await tapVisible(tester, find.text('Vrsta otpora'));
+        final modes = find.byWidgetPredicate(
+          (w) =>
+              w is DropdownButtonFormField<String> &&
+              w.key is ValueKey<String> &&
+              (w.key! as ValueKey<String>).value.endsWith('-resistanceMode'),
+        );
+        await tapVisible(tester, modes.first);
+        await tapVisible(tester, find.text('Traka').last);
+        await enter(tester, input('Elastična traka').first, 'Synthetic green');
+        await tapVisible(tester, modes.last);
+        await tapVisible(tester, find.text('Dodatna težina').last);
+        await enter(tester, input('Dodatna težina (kg)').last, '5,5');
+        await tapVisible(tester, find.byTooltip('Sakrij serije · $name'));
+        expect(tester.widget<TextField>(input('1')).controller!.text, '8,5');
+        expect(tester.widget<TextField>(input('3')).controller!.text, '7');
+        expect(find.text('1. Traka: Synthetic green'), findsOneWidget);
+        expect(find.text('3. Dodatna težina · 5,5 kg'), findsOneWidget);
+        await enter(tester, input('1'), '9,5');
+        await enter(tester, input('4'), '6');
+        // Blank repetition must not delete existing resistance metadata.
+        await enter(tester, input('3'), '');
+        await enter(tester, input('3'), '7,5');
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        await openApp(tester, const Size(360, 760), store: store);
+        await tapVisible(tester, find.text('Trening'));
+        final repo = LocalWorkoutRepository(store: store);
+        final sets =
+            (await repo.loadDraft()).draft!.session.exercises.single.sets;
+        expect(sets.map((set) => set.repetitions), [9.5, 7.5, 6]);
+        expect(sets.first.resistanceMode, ResistanceMode.band);
+        expect(sets.first.resistanceBand, 'Synthetic green');
+        expect(sets[1].resistanceMode, ResistanceMode.externalWeight);
+        expect(sets[1].weightKg, 5.5);
+        expect(sets.last.resistanceMode, isNull);
+        expect(sets.last.weightKg, isNull);
+        expect(tester.widget<TextField>(input('3')).controller!.text, '7,5');
+        await tapVisible(tester, find.text('Završi trening'));
+        final completed = (await repo.loadHistory()).single.exercises.single;
+        expect(completed.exerciseId, id);
+        expect(
+          completed.sets.map((set) => set.toMap()),
+          sets.map((set) => set.toMap()),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('Long bodyweight sets stay readable without expanding', (
+    tester,
+  ) async {
+    final store = MemoryWorkoutStore()
+      ..seed(
+        WorkoutSession(
+          id: 'synthetic-long-pullups',
+          startedAt: DateTime.utc(2025, 1, 1),
+          completedAt: DateTime.utc(2025, 1, 1, 1),
+          exercises: [
+            WorkoutExercise(
+              exerciseId: 'zgibovi',
+              exerciseName: 'Zgibovi',
+              sets: [
+                for (var i = 0; i < 6; i++)
+                  WorkoutSet(
+                    id: 'pull-$i',
+                    repetitions: i + 1,
+                    resistanceMode: ResistanceMode.assisted,
+                    assistanceKg: 20,
+                  ),
+              ],
+            ),
+          ],
+        ),
+      );
+    await openApp(tester, const Size(360, 760), store: store);
+    await startExercise(tester, 'Zgibovi');
+    expect(
+      find.text('6. 6 pon. · Potpomognuto · Pomoć: 20 kg'),
+      findsNWidgets(2),
+    );
+    await tapVisible(tester, find.text('Vrsta otpora'));
+    expect(input('Ponavljanja'), findsNWidgets(6));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'Carry retains total kg and unknown or recorded equipment metadata',
     (tester) async {
